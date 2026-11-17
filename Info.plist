@@ -27,7 +27,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>ChimpDAO uses the camera to scan the QR code of an address you want to send money to.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>ChimpDAO uses Face ID to lock the app, so only you can open it. Face ID never signs anything: your cards do.</string>
+	<string>ChimpDAO uses Face ID to lock the app, and to approve what you sign with a passkey.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
