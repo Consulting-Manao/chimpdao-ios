@@ -118,6 +118,15 @@ enum ChipAuthEncoding {
         ])
     }
 
+    /// Même valeur, à partir d'une ``PasskeySigner``.
+    static func passkeySigner(_ signer: PasskeySigner) throws(PasskeyError) -> SCValXDR {
+        try passkeySigner(
+            publicKey: signer.publicKey,
+            credentialID: signer.credentialID,
+            relyingPartyIDHash: signer.relyingPartyIDHash
+        )
+    }
+
     private static func checkPasskeyKey(_ key: Data) throws(PasskeyError) {
         guard key.count == 65, key.first == 0x04 else {
             throw .invalid("passkey key must be a 65-byte uncompressed SEC1 point")

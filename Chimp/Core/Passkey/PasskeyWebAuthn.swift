@@ -25,6 +25,29 @@ struct PasskeyError: Error, Equatable, Sendable {
     static func invalid(_ reason: String) -> PasskeyError { PasskeyError(fault: .invalid, reason: reason) }
 }
 
+/// `PasskeySigner { key, credential_id, rp_id_hash }` : une passkey telle que le compte la garde
+/// (CLIENT-INTEGRATION §4). Les trois valeurs sont publiques ; la clé privée ne quitte jamais
+/// l'authentificateur, exactement comme celle d'une carte ne quitte jamais sa puce.
+struct PasskeySigner: Equatable, Sendable {
+    /// Point SEC1 non compressé de 65 octets, `04 ‖ X ‖ Y`.
+    let publicKey: Data
+    let credentialID: Data
+    let relyingPartyIDHash: Data
+
+    /// Ce qu'une création de passkey vient d'apprendre, pris tel quel.
+    init(_ registration: PasskeyAttestation.Registration) {
+        publicKey = registration.publicKey
+        credentialID = registration.credentialID
+        relyingPartyIDHash = registration.relyingPartyIDHash
+    }
+
+    init(publicKey: Data, credentialID: Data, relyingPartyIDHash: Data) {
+        self.publicKey = publicKey
+        self.credentialID = credentialID
+        self.relyingPartyIDHash = relyingPartyIDHash
+    }
+}
+
 /// Fonctions pures de WebAuthn pour le signataire passkey : aucune entrée/sortie, aucune API du système,
 /// aucun stockage. Portage de `reference/terminal/src/chain/passkey/webauthn.ts`.
 ///
@@ -50,6 +73,10 @@ enum PasskeyWebAuthn {
     static let halfHandle = 32
     /// Longueurs d'un `credential_id` que le contrat accepte (§11, erreur `#510`).
     static let credentialIDBytes = 1...255
+    /// Nombre de passkeys qu'un compte peut tenir (`MAX_PASSKEYS` de `contracts/account/src/lib.rs`,
+    /// §11, erreur `#509`). **Huit**, pas trois : le plan reçu annonçait trois, les contrats disent huit
+    /// (DESIGN_NOTES §17). Une limite plus basse côté app serait un choix produit, à décider.
+    static let maxPasskeys = 8
     /// Longueurs d'`authenticator_data` que le contrat accepte (§11).
     static let authenticatorDataBytes = 37...512
     /// Longueur maximale de `client_data_json` que le contrat accepte (§11).

@@ -47,6 +47,54 @@ struct ChimpAccountClient {
         )
     }
 
+    /// Arguments du constructeur à **trois** arguments du code actuel du compte :
+    /// `__constructor(cards: Vec<CardSigner>, passkeys: Vec<PasskeySigner>, factory: Address)`
+    /// (CLIENT-INTEGRATION §5.8). Un compte né d'une passkey n'a aucune carte : `cards` est vide.
+    ///
+    /// Le contrat exige au moins un signataire en tout, aucune clé ni aucun `credential_id` en double,
+    /// au plus 16 cartes et **8** passkeys. On refuse ici, avant d'envoyer quoi que ce soit, pour que
+    /// l'erreur ait une raison au lieu d'être un `#505`, `#508` ou `#509` payé en frais.
+    static func constructorArguments(passkeys: [PasskeySigner], factory: String) throws -> [SCValXDR] {
+        guard !passkeys.isEmpty else {
+            throw PasskeyError.invalid("an account needs at least one signer")
+        }
+        guard passkeys.count <= PasskeyWebAuthn.maxPasskeys else {
+            throw PasskeyError.invalid("an account holds at most \(PasskeyWebAuthn.maxPasskeys) passkeys, got \(passkeys.count)")
+        }
+        guard Set(passkeys.map(\.publicKey)).count == passkeys.count else {
+            throw PasskeyError.invalid("the same passkey key is listed twice")
+        }
+        guard Set(passkeys.map(\.credentialID)).count == passkeys.count else {
+            throw PasskeyError.invalid("the same credential id is listed twice")
+        }
+        guard factory.hasPrefix("C") else {
+            throw PasskeyError.invalid("the factory must be a contract address")
+        }
+        return [
+            .vec([]),
+            .vec(try passkeys.map { try ChipAuthEncoding.passkeySigner($0) }),
+            .address(try SCAddressXDR(contractId: factory)),
+        ]
+    }
+
+    /// Naissance d'un compte sans carte : même opération que celle d'une carte, mais avec le
+    /// constructeur à trois arguments et un sel **tiré au hasard** (il n'y a pas de clé de puce d'où le
+    /// dériver). L'adresse en dépend, donc le sel est à garder dans la note de reprise avant d'envoyer.
+    ///
+    /// L'ancienne ``deployOperation(wasmHash:feePayer:publicKey:curve:salt:)`` ne bouge pas : le chemin
+    /// des cartes continue d'appeler le constructeur à un argument tant que sa bascule n'est pas décidée.
+    static func deployOperation(wasmHash: String, feePayer: String, passkeys: [PasskeySigner], factory: String, salt: Data) throws -> InvokeHostFunctionOperation {
+        guard salt.count == 32 else {
+            throw PasskeyError.invalid("salt must be 32 bytes, got \(salt.count)")
+        }
+        return try InvokeHostFunctionOperation.forCreatingContractWithConstructor(
+            wasmId: wasmHash,
+            address: try SCAddressXDR(accountId: feePayer),
+            constructorArguments: try constructorArguments(passkeys: passkeys, factory: factory),
+            salt: WrappedData32(salt)
+        )
+    }
+
     func predictedAddress(for publicKey: ChipPublicKey) throws -> String {
         try Self.predictedAddress(feePayer: config.feePayer, publicKey: publicKey, network: client.network)
     }
