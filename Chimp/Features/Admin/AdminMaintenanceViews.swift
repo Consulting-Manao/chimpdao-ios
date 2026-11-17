@@ -23,6 +23,7 @@ struct AdminMaintenanceView: View {
                 }
                 vaultSection
                 keySection
+                passkeySection
             }
             .padding(ChimpSpacing.screenMargin)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -163,6 +164,19 @@ struct AdminMaintenanceView: View {
             } else {
                 ChimpButton(untranslated("Change the key"), kind: .secondary) { isChangingKey = true }
                 ChimpButton(untranslated("Remove the key"), kind: .destructive) { isConfirmingRemove = true }
+            }
+        }
+    }
+
+    /// Barrière G1 : la seule vérification qui demande un vrai iPhone. Elle vit ici parce que Chimp
+    /// Admin est déjà l'app de l'équipe, et qu'elle ne doit pas se retrouver dans le wallet publié.
+    private var passkeySection: some View {
+        VStack(alignment: .leading, spacing: ChimpSpacing.m) {
+            Text(verbatim: "Passkeys").chimpFont(.displayS).foregroundStyle(.chimpTextPrimary)
+            Text(verbatim: "Check once, on a real iPhone, that iOS writes the exact bytes the contract compares.")
+                .chimpFont(.body).foregroundStyle(.chimpTextSecondary)
+            NavigationLink { AdminPasskeyCheckView() } label: {
+                Text(verbatim: "Open the passkey check").chimpFont(.buttonSmall)
             }
         }
     }

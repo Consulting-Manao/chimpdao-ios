@@ -206,6 +206,22 @@ struct AppLockTests {
         #expect(!lock.isLocked && face.faceIDRequests == 2)
     }
 
+    @Test("La feuille passkey ne fait jamais apparaître le verrou par-dessus")
+    func thePasskeySheetIsNeverCoveredByTheLock() async {
+        let face = FakeAuthenticator()
+        let (lock, _, _) = make(wallet(leoLocked: true), face)
+        await lock.didBecomeActive()
+        #expect(!lock.isLocked)
+
+        // Une signature par passkey ouvre la feuille d'`AuthenticationServices` : l'app devient inactive,
+        // jamais « arrière-plan ». Si le verrou se déclenchait là, il recouvrirait la feuille du système
+        // pendant que la personne regarde ce qu'elle signe. `AppLockModifier` ignore `.inactive` ;
+        // ce test est là pour que ça ne change pas par accident.
+        await lock.didBecomeActive()
+        #expect(!lock.isLocked, "Le verrou ne doit pas recouvrir la feuille passkey")
+        #expect(face.faceIDRequests == 1, "Et il ne doit pas demander un second Face ID pendant la signature")
+    }
+
     @Test("Face ID annulé : reste verrouillé, pas de nouvelle fenêtre en boucle")
     func cancelKeepsLockedWithoutLoop() async {
         let face = FakeAuthenticator()
