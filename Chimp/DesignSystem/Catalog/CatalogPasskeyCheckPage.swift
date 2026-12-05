@@ -199,7 +199,7 @@ struct CatalogPasskeyCheckPage: View {
                 Text(verbatim: born.transactionHash.map { "tx \($0)" } ?? "already deployed")
                     .chimpFont(.caption).foregroundStyle(.chimpTextSecondary).textSelection(.enabled)
                 if born.resumed {
-                    Text(verbatim: "Resumed from the note — no second deploy").chimpFont(.caption).foregroundStyle(.chimpTextSecondary)
+                    Text(verbatim: "Resumed from the note — same passkey, same address").chimpFont(.caption).foregroundStyle(.chimpTextSecondary)
                 }
             }
         }
