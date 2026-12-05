@@ -190,15 +190,19 @@ struct WalletView: View {
             } label: {
                 VStack(spacing: ChimpSpacing.xs) {
                     Image(systemName: "cart.fill")
-                        .font(.system(size: 22))
+                        .font(.system(size: 20))
                         .foregroundStyle(.chimpAccent)
                     Text("Buy a card")
                         .chimpFont(.buttonSecondary)
                         .foregroundStyle(.chimpTextPrimary)
-                    Text("No card here yet")
-                        .chimpFont(.caption)
-                        .foregroundStyle(.chimpTextSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
+                // Une carte fait 1,58 de large pour 1 de haut : à la moitié de la largeur, la place
+                // est basse. Deux éléments y tiennent à l'aise, trois s'y écrasaient contre les
+                // pointillés. Le pointillé dit déjà qu'il n'y a pas de carte.
+                .padding(.horizontal, ChimpSpacing.m)
+                .padding(.vertical, ChimpSpacing.s)
                 .frame(maxWidth: .infinity)
                 .aspectRatio(ChimpSize.cardAspectRatio, contentMode: .fit)
                 .background {
