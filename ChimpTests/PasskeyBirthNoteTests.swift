@@ -104,6 +104,38 @@ struct PasskeyBirthNoteTests {
         try PasskeyAccountBirth.checkWasmRecognised(fleet: fleet(head: nil), hash: hash)
     }
 
+    // MARK: Sur quel code le compte naît
+
+    /// La naissance se fait sur la **tête** de la flotte, jamais sur le hash livré avec l'app : ce
+    /// dernier est le premier wasm du compte, dont le constructeur ne prend que des cartes. L'appeler
+    /// avec trois arguments donne `Error(Context, InvalidAction)` dès la simulation — c'est l'erreur
+    /// relevée sur testnet le 2026-12-05.
+    @Test func theBirthUsesTheFleetHeadAndNotTheBundledHash() throws {
+        let bundled = ChimpNetworkConfig.testnet.contracts.accountWasmHash
+        let head = "4f2906b5"
+        let chosen = try PasskeyAccountBirth.birthWasmHash(fleet: fleet(head: head, history: [bundled]))
+        #expect(chosen == head)
+        #expect(chosen != bundled)
+    }
+
+    /// Aucune tête publiée : `readFleet` retombe sur le hash livré, marqué `legacy`. Il n'y a alors
+    /// aucun code connu qui gère les passkeys, donc on refuse au lieu de faire naître un compte qui
+    /// « trapperait ».
+    @Test func noAccountHeadMeansNoPasskeyBirth() throws {
+        let bundled = ChimpNetworkConfig.testnet.contracts.accountWasmHash
+        let legacy = Fleet(
+            epoch: nil,
+            pocket: FleetTarget(head: nil, history: [], legacy: true),
+            account: FleetTarget(head: bundled, history: [], legacy: true)
+        )
+        #expect(throws: PasskeyBirthError.noAccountHead) {
+            try PasskeyAccountBirth.birthWasmHash(fleet: legacy)
+        }
+        #expect(throws: PasskeyBirthError.noAccountHead) {
+            try PasskeyAccountBirth.birthWasmHash(fleet: fleet(head: nil))
+        }
+    }
+
     // MARK: Ce que le téléphone garde
 
     /// La note survit à un redémarrage, et ne contient que du public.

@@ -130,10 +130,13 @@ struct ChimpAccountClient {
 
     /// Transaction de naissance d'un compte **sans carte** : source = payeur de frais, sel tiré au hasard
     /// (il n'y a pas de clé de puce d'où le dériver, donc il est gardé dans la note de reprise).
-    func deployTransaction(passkeys: [PasskeySigner], salt: Data) async throws -> Transaction {
+    /// `wasmHash` est la **tête du compte publiée par la flotte**, pas le hash livré avec l'app : le
+    /// hash livré est le tout premier wasm du compte, dont le constructeur ne prend qu'un argument
+    /// (`cards`). L'appeler avec trois arguments le fait « trapper » dès la simulation.
+    func deployTransaction(passkeys: [PasskeySigner], salt: Data, wasmHash: String) async throws -> Transaction {
         let source = try await client.account(config.feePayer)
         let operation = try Self.deployOperation(
-            wasmHash: config.contracts.accountWasmHash,
+            wasmHash: wasmHash,
             feePayer: config.feePayer,
             passkeys: passkeys,
             factory: config.contracts.factory,
@@ -144,10 +147,12 @@ struct ChimpAccountClient {
 
     /// `ensureAccount` du chemin passkey : **idempotent sur le sel**. Si l'adresse que ce sel prédit est
     /// déjà déployée, on ne redéploie pas — c'est ce qui rend une création reprenable après une coupure.
-    func ensureAccount(passkeys: [PasskeySigner], salt: Data, feeSigner: FeeSigner) async throws -> (address: String, transactionHash: String?) {
+    func ensureAccount(passkeys: [PasskeySigner], salt: Data, wasmHash: String, feeSigner: FeeSigner) async throws -> (address: String, transactionHash: String?) {
         let address = try predictedAddress(salt: salt)
         if try await client.isDeployed(address) { return (address, nil) }
-        let hash = try await client.prepareAndSubmit(try await deployTransaction(passkeys: passkeys, salt: salt), feeSigner: feeSigner)
+        let hash = try await client.prepareAndSubmit(
+            try await deployTransaction(passkeys: passkeys, salt: salt, wasmHash: wasmHash), feeSigner: feeSigner
+        )
         return (address, hash)
     }
 
