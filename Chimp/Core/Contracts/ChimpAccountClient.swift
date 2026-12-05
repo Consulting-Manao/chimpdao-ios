@@ -128,6 +128,37 @@ struct ChimpAccountClient {
         return (address, hash)
     }
 
+    /// Transaction de naissance d'un compte **sans carte** : source = payeur de frais, sel tiré au hasard
+    /// (il n'y a pas de clé de puce d'où le dériver, donc il est gardé dans la note de reprise).
+    func deployTransaction(passkeys: [PasskeySigner], salt: Data) async throws -> Transaction {
+        let source = try await client.account(config.feePayer)
+        let operation = try Self.deployOperation(
+            wasmHash: config.contracts.accountWasmHash,
+            feePayer: config.feePayer,
+            passkeys: passkeys,
+            factory: config.contracts.factory,
+            salt: salt
+        )
+        return try client.singleOperation(source: source, operation: operation)
+    }
+
+    /// `ensureAccount` du chemin passkey : **idempotent sur le sel**. Si l'adresse que ce sel prédit est
+    /// déjà déployée, on ne redéploie pas — c'est ce qui rend une création reprenable après une coupure.
+    func ensureAccount(passkeys: [PasskeySigner], salt: Data, feeSigner: FeeSigner) async throws -> (address: String, transactionHash: String?) {
+        let address = try predictedAddress(salt: salt)
+        if try await client.isDeployed(address) { return (address, nil) }
+        let hash = try await client.prepareAndSubmit(try await deployTransaction(passkeys: passkeys, salt: salt), feeSigner: feeSigner)
+        return (address, hash)
+    }
+
+    /// `has_passkey(clé)` : le pendant de ``hasCard(account:publicKey:source:)``. Une simulation sans
+    /// valeur n'est pas `false` : elle lève, pour que l'appelant distingue « non » de « pas de réponse ».
+    func hasPasskey(account: String, key: Data, source: Account) async throws -> Bool {
+        let value = try await client.readValue(source: source, contract: account, function: "has_passkey", arguments: [.bytes(key)])
+        guard let member = value.bool else { throw StellarError.invalidResponse("has_passkey returned \(value)") }
+        return member
+    }
+
     /// `has_card(clé)` : un booléen. Une simulation sans valeur n'est pas `false` : elle lève une erreur, pour que
     /// l'appelant distingue « non » de « pas de réponse ». Sur une adresse qui n'est pas un compte, le contrat « trappe ».
     func hasCard(account: String, publicKey: ChipPublicKey, source: Account) async throws -> Bool {

@@ -29,6 +29,8 @@ final class PasskeyCheckModel {
     private(set) var account: String?
     private(set) var assertion: PasskeyAssertion?
     private(set) var failure: String?
+    /// Étape 3 : le compte réellement déployé sur la chaîne, et la transaction qui l'a fait naître.
+    private(set) var born: PasskeyAccountBirthResult?
 
     nonisolated init(authenticator: any PasskeyAuthenticator = SystemPasskeyAuthenticator()) {
         self.authenticator = authenticator
@@ -85,6 +87,36 @@ final class PasskeyCheckModel {
         }
     }
 
+    /// Étape 3 : la vraie naissance, de bout en bout et reprenable (§5.8). Elle crée sa **propre**
+    /// passkey — celle des boutons 1 et 2 sert à voir ce qu'iOS écrit, pas à garder un compte.
+    func birth(session: AppSession) async {
+        isWorking = true
+        failure = nil
+        defer { isWorking = false }
+        let config = session.config
+        let client = SorobanClient(config: config)
+        let birth = PasskeyAccountBirth(
+            accounts: ChimpAccountClient(client: client, config: config),
+            client: client,
+            config: config,
+            authenticator: authenticator,
+            feeSigner: WorkerFeeSigner(url: config.feeSignerURL),
+            fleetReader: ChainFleetReader(
+                reader: SimulationReader(client: client, source: config.feePayer),
+                factory: config.contracts.factory
+            ),
+            readNote: { session.passkeyBirthNote },
+            writeNote: { try session.savePasskeyBirthNote($0) }
+        )
+        do {
+            born = try await birth.run()
+        } catch let error as PasskeyError {
+            failure = "\(error.fault) — \(error.reason)"
+        } catch {
+            failure = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+        }
+    }
+
     /// Le compte rendu à coller dans le rapport. Tout y est public : aucune clé privée ne sort jamais
     /// de l'authentificateur.
     var report: String {
@@ -104,6 +136,13 @@ final class PasskeyCheckModel {
             lines.append("rawClientDataJSON: \(clientDataText ?? assertion.clientDataJSON.hexString)")
         }
         if let prefixMatches { lines.append("préfixe exact attendu: \(prefixMatches ? "OUI" : "NON")") }
+        if let born {
+            lines.append("--- étape 3 : compte déployé ---")
+            lines.append("compte: \(born.account)")
+            lines.append("transaction: \(born.transactionHash ?? "(déjà déployé)")")
+            lines.append("repris d'une note: \(born.resumed ? "oui" : "non")")
+            lines.append("has_passkey: vrai (vérifié sur la chaîne)")
+        }
         if let failure { lines.append("échec: \(failure)") }
         return lines.joined(separator: "\n")
     }
@@ -133,14 +172,36 @@ struct CatalogPasskeyCheckPage: View {
                         Task { await model.sign() }
                     }
                     .disabled(model.isWorking || model.created == nil)
+
+                    ChimpButton(untranslated("3. Create a real account on testnet"), kind: .secondary) {
+                        guard let session else { return }
+                        Task { await model.birth(session: session) }
+                    }
+                    .disabled(model.isWorking || session == nil)
                 }
 
                 if let failure = model.failure {
                     ChimpFieldMessage(text: untranslated(failure), kind: .error)
                 }
                 result
+                birthResult
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private var birthResult: some View {
+        if let born = model.born {
+            VStack(alignment: .leading, spacing: ChimpSpacing.s) {
+                Text(verbatim: "Account created").chimpFont(.displayS).foregroundStyle(.chimpTextPrimary)
+                Text(verbatim: born.account).chimpFont(.mono).foregroundStyle(.chimpTextPrimary).textSelection(.enabled)
+                Text(verbatim: born.transactionHash.map { "tx \($0)" } ?? "already deployed")
+                    .chimpFont(.caption).foregroundStyle(.chimpTextSecondary).textSelection(.enabled)
+                if born.resumed {
+                    Text(verbatim: "Resumed from the note — no second deploy").chimpFont(.caption).foregroundStyle(.chimpTextSecondary)
+                }
+            }
         }
     }
 

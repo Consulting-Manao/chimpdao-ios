@@ -29,6 +29,9 @@ struct LocalWallet: Codable, Equatable {
     /// par « Disconnect » n'y est pas : il faut une de ses cartes pour le rouvrir. Optionnel : un fichier écrit avant ce
     /// champ reste lisible.
     var otherAccounts: [SavedAccount]?
+    /// Création d'un compte par passkey commencée mais pas finie (§5.8). Optionnel : un fichier écrit
+    /// avant ce champ reste lisible.
+    var passkeyBirth: PasskeyBirthNote?
 
     /// Compte fermé sur ce téléphone, s'il y en a un à cette adresse.
     func disconnectedAccount(_ address: String) -> SavedAccount? {

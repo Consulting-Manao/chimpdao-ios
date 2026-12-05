@@ -335,6 +335,19 @@ final class AppSession {
     }
     #endif
 
+    // MARK: Création d'un compte par passkey (CLIENT-INTEGRATION §5.8)
+
+    /// La note de reprise, s'il y a une création commencée et pas finie sur ce téléphone.
+    var passkeyBirthNote: PasskeyBirthNote? { wallet.passkeyBirth }
+
+    /// Écrit la note avant le déploiement, l'efface quand la chaîne a confirmé. Rien de secret n'y
+    /// entre : un sel, une adresse, un credential id, une clé publique (règle 1).
+    func savePasskeyBirthNote(_ note: PasskeyBirthNote?) throws {
+        var next = wallet
+        next.passkeyBirth = note
+        try persist(next)
+    }
+
     private func persist(_ next: LocalWallet) throws {
         try store.save(next)
         wallet = next
