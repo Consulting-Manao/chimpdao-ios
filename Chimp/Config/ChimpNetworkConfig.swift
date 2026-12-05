@@ -52,6 +52,10 @@ struct ChimpNetworkConfig: Equatable, Sendable {
         let admin: String
     }
 
+    /// Boutique des cartes (« Buy a card » du Wallet). Même adresse quel que soit le réseau : c'est le
+    /// site, pas la chaîne. Seul endroit où elle est écrite.
+    static let cardShopURL = URL(string: "https://chimpdao.xyz/order/")!
+
     /// Page de l'explorateur pour une transaction (`explorerTx` dans `chain/env.ts`).
     func explorerURL(transactionHash: String) -> URL {
         endpoints.explorer.appending(path: "tx").appending(path: transactionHash)

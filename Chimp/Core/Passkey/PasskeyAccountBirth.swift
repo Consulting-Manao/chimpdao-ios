@@ -60,6 +60,16 @@ enum PasskeyBirthError: Error, Equatable, LocalizedError {
     }
 }
 
+/// Où en est une naissance, pour que l'écran le montre au lieu d'une roue muette.
+enum PasskeyBirthStep: Int, CaseIterable, Sendable {
+    /// Créer la passkey : c'est là que la feuille du système et Face ID apparaissent.
+    case passkey
+    /// Déployer le compte, aux frais du Worker.
+    case deploying
+    /// Relire la chaîne : `has_passkey` doit répondre vrai.
+    case confirming
+}
+
 /// Ce qu'une naissance rapporte.
 struct PasskeyAccountBirthResult: Equatable, Sendable {
     let account: String
@@ -92,6 +102,8 @@ struct PasskeyAccountBirth {
     /// Lit et écrit la note. Le magasin local de l'app en vrai, un faux dans les tests.
     let readNote: @MainActor () throws -> PasskeyBirthNote?
     let writeNote: @MainActor (PasskeyBirthNote?) throws -> Void
+    /// Appelé à chaque étape franchie. Par défaut, rien.
+    var onStep: @MainActor (PasskeyBirthStep) -> Void = { _ in }
 
     /// Crée le compte, ou reprend une création interrompue. Sûr à rappeler : il ne déploie jamais deux fois.
     func run() async throws -> PasskeyAccountBirthResult {
@@ -142,6 +154,7 @@ struct PasskeyAccountBirth {
 
     /// Première fois : vérifier le code, tirer un sel, prédire l'adresse, créer la passkey, écrire la note.
     private func create() async throws -> PasskeyBirthNote {
+        onStep(.passkey)
         let salt = Self.randomSalt()
         let account = try accounts.predictedAddress(salt: salt)
         let handle = try PasskeyWebAuthn.userHandle(salt: salt, account: account)
@@ -166,10 +179,12 @@ struct PasskeyAccountBirth {
 
     private func finish(_ note: PasskeyBirthNote, wasmHash: String, resumed: Bool) async throws -> PasskeyAccountBirthResult {
         let signer = note.signer
+        onStep(.deploying)
         let (address, hash) = try await accounts.ensureAccount(
             passkeys: [signer], salt: note.salt, wasmHash: wasmHash, feeSigner: feeSigner
         )
         // La chaîne décide : tant qu'elle n'a pas confirmé, la note reste.
+        onStep(.confirming)
         let source = try await client.account(config.feePayer)
         guard try await accounts.hasPasskey(account: address, key: signer.publicKey, source: source) else {
             throw PasskeyBirthError.passkeyNotOnChain(account: address)

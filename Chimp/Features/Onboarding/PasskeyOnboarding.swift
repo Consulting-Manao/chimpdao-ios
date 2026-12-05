@@ -23,6 +23,9 @@ final class PasskeyOnboardingModel: FirstNameEditing {
 
     var firstName = ""
     private(set) var phase: Phase = .idle
+    /// Étape atteinte, pour l'afficher. La dernière atteinte est gardée même après un échec, pour
+    /// montrer *où* ça a cassé plutôt qu'une liste vierge.
+    private(set) var step: PasskeyBirthStep?
 
     private let session: AppSession
     private let authenticator: any PasskeyAuthenticator
@@ -52,6 +55,7 @@ final class PasskeyOnboardingModel: FirstNameEditing {
     /// création a été interrompue, elle repart de sa note au lieu d'en commencer une seconde (§5.8).
     func create() async {
         phase = .working
+        step = nil
         let config = session.config
         let client = SorobanClient(config: config)
         let birth = PasskeyAccountBirth(
@@ -65,7 +69,8 @@ final class PasskeyOnboardingModel: FirstNameEditing {
                 factory: config.contracts.factory
             ),
             readNote: { [session] in session.passkeyBirthNote },
-            writeNote: { [session] in try session.savePasskeyBirthNote($0) }
+            writeNote: { [session] in try session.savePasskeyBirthNote($0) },
+            onStep: { [weak self] in self?.step = $0 }
         )
         do {
             let born = try await birth.run()
@@ -119,6 +124,25 @@ final class PasskeyOnboardingModel: FirstNameEditing {
     }
 }
 
+extension PasskeyOnboardingModel {
+    /// L'état de chaque étape pour ``ChimpProgressSteps`` : faite, en cours, ratée, à venir.
+    func state(of step: PasskeyBirthStep) -> ChimpProgressStep.State {
+        guard let reached = self.step else { return .todo }
+        if step.rawValue < reached.rawValue { return .done }
+        if step.rawValue > reached.rawValue { return .todo }
+        if failure != nil { return .failed }
+        return createdAccount == nil ? .current : .done
+    }
+
+    static func label(_ step: PasskeyBirthStep) -> LocalizedStringKey {
+        switch step {
+        case .passkey: "Setting up Face ID"
+        case .deploying: "Opening your account"
+        case .confirming: "Checking it's really yours"
+        }
+    }
+}
+
 /// L'écran derrière « I don't have a card yet » : créer un compte, ou rouvrir le sien. Les deux sont
 /// présentés à égalité, sans qu'aucun soit l'option « normale ».
 struct PasskeyStartView: View {
@@ -130,23 +154,39 @@ struct PasskeyStartView: View {
         VStack(spacing: 0) {
             ChimpHeader(title: "No card? No problem.", onBack: onBack)
             ScrollView {
-                VStack(alignment: .leading, spacing: ChimpSpacing.m) {
+                VStack(alignment: .leading, spacing: ChimpSpacing.l) {
                     ChimpySays(text: "You can open an account with Face ID. A card can join it any time.", pose: .head)
-                    Text("Your account is yours either way: a card and Face ID are two ways to sign, not a main one and a spare.")
-                        .chimpFont(.bodyM)
-                        .foregroundStyle(.chimpTextSecondary)
-                        .padding(.top, ChimpSpacing.s)
+
+                    VStack(alignment: .leading, spacing: ChimpSpacing.m) {
+                        point("faceid", "Face ID opens it", "Your iPhone keeps the key. Nothing to write down, nothing to lose.")
+                        point("creditcard.fill", "A card can join later", "Add one whenever you like. Both sign for the same account.")
+                        point("icloud.fill", "It follows your iPhone", "Reinstall the app and sign back in with Face ID.")
+                    }
+
                     if let failure = model.failure {
                         ChimpFieldMessage(text: untranslated(failure), kind: .error)
                     }
+
+                    Image(.chimpyStand)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity)
+                        .frame(maxHeight: 190)
+                        .chimpBob(duration: 4.5)
+                        .accessibilityHidden(true)
+                        .padding(.top, ChimpSpacing.s)
                 }
+                .padding(.top, ChimpSpacing.xl)
                 .padding(.horizontal, ChimpSpacing.screenMargin)
+                .padding(.bottom, ChimpSpacing.l)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            VStack(spacing: ChimpSpacing.m) {
+            .scrollBounceBehavior(.basedOnSize)
+
+            VStack(spacing: ChimpSpacing.xs) {
                 ChimpButton("Create an account with Face ID", size: .large, action: onCreate)
                     .disabled(model.isWorking)
-                ChimpButton("I already have one", kind: .secondary) {
+                ChimpButton("I already have one", kind: .link) {
                     Task { await model.signIn() }
                 }
                 .disabled(model.isWorking)
@@ -156,44 +196,86 @@ struct PasskeyStartView: View {
         }
         .background(Color(.chimpBackground))
     }
+
+    /// Une raison, avec son icône. Même grammaire que les listes du reste de l'app.
+    private func point(_ symbol: String, _ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {
+        HStack(alignment: .top, spacing: ChimpSpacing.m) {
+            Image(systemName: symbol)
+                .font(.system(size: 18))
+                .foregroundStyle(.chimpAccent)
+                .frame(width: 26)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).chimpFont(.rowTitle).foregroundStyle(.chimpTextPrimary)
+                Text(detail).chimpFont(.bodyM).foregroundStyle(.chimpTextSecondary)
+            }
+        }
+    }
 }
 
-/// « On crée ton compte » : rien à faire, c'est la chaîne qui travaille.
+/// « On ouvre ton compte » : les mêmes étapes visibles que pour une carte, pour qu'on sache où on en
+/// est au lieu de regarder une roue muette.
 struct PasskeyCreatingView: View {
     @Bindable var model: PasskeyOnboardingModel
     let onDone: (String) -> Void
     let onStartOver: () -> Void
 
     var body: some View {
-        VStack(spacing: ChimpSpacing.l) {
-            Spacer()
-            if let failure = model.failure {
-                Text("Your account was not created")
-                    .chimpFont(.displayS)
-                    .foregroundStyle(.chimpTextPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Text(verbatim: failure)
-                    .chimpFont(.bodyM)
-                    .foregroundStyle(.chimpTextSecondary)
-                    .multilineTextAlignment(.center)
-                VStack(spacing: ChimpSpacing.m) {
-                    ChimpButton("Try again", size: .large) { Task { await model.create() } }
-                    ChimpButton("Start over", kind: .link, action: onStartOver)
+        VStack(spacing: 0) {
+            ChimpHeader(title: title, subtitle: subtitle)
+            ScrollView {
+                VStack(alignment: .leading, spacing: ChimpSpacing.l) {
+                    ChimpProgressSteps(steps: PasskeyBirthStep.allCases.map { step in
+                        ChimpProgressStep(
+                            id: step.rawValue,
+                            label: Text(PasskeyOnboardingModel.label(step)),
+                            state: model.state(of: step)
+                        )
+                    })
+                    if let failure = model.failure {
+                        ChimpySays(text: untranslated(failure), pose: .head)
+                    } else {
+                        ChimpySays(text: "Hang on, I'm setting everything up. It takes a few seconds.", pose: .banana)
+                    }
                 }
-            } else {
-                ChimpySays(text: "Hang on, I'm opening your account...", pose: .head)
-                ProgressView().tint(Color(.chimpAccent))
+                .padding(.top, ChimpSpacing.xl)
+                .padding(.horizontal, ChimpSpacing.xxl)
+                .padding(.bottom, ChimpSpacing.l)
             }
-            Spacer()
+            .scrollBounceBehavior(.basedOnSize)
+
+            actions
+                .padding(.horizontal, ChimpSpacing.xxl)
+                .padding(.vertical, ChimpSpacing.l)
         }
-        .padding(.horizontal, ChimpSpacing.screenMargin)
-        .frame(maxWidth: .infinity)
         .background(Color(.chimpBackground))
+        .blocksSwipeBack(true)
         .task {
             if case .idle = model.phase { await model.create() }
         }
         .onChange(of: model.createdAccount) { _, account in
             if let account { onDone(account) }
+        }
+    }
+
+    private var title: LocalizedStringKey {
+        model.failure == nil ? "Setting up your account" : "Not quite there"
+    }
+
+    private var subtitle: LocalizedStringKey {
+        model.failure == nil ? "Keep the app open" : "Nothing is lost"
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if model.failure != nil {
+            VStack(spacing: ChimpSpacing.xs) {
+                ChimpButton("Try again") { Task { await model.create() } }
+                ChimpButton("Start over", kind: .link, action: onStartOver)
+            }
+        } else {
+            ChimpButton("Continue", isLoading: true) {}
+                .disabled(true)
         }
     }
 }

@@ -9,6 +9,7 @@ struct WalletView: View {
     @Environment(\.chimpFeatures) private var features
     /// Testnet : bandeau permanent « TESTNET » (Chimp Test sur l'App Store).
     @Environment(\.chimpNetwork) private var network
+    @Environment(\.openURL) private var openURL
     let model: WalletViewModel
     /// Roue dentée affichée seulement si une action est fournie.
     var onSettings: (() -> Void)?
@@ -180,19 +181,48 @@ struct WalletView: View {
         }
     }
 
-    @ViewBuilder
-    private func cards(_ cards: [WalletContent.Card], perAsset: Bool) -> some View {
-        if cards.isEmpty {
-            // Filet de sécurité : d'après le contrat, un compte a toujours au moins une carte.
-            Text("No card here yet")
-                .chimpFont(.buttonSecondary)
-                .foregroundStyle(.chimpTextSecondary)
+    /// Place vide à la forme d'une carte : la moitié de la largeur, comme une vraie carte de la
+    /// grille, et un appui mène à la boutique du site.
+    private var emptyCardSlot: some View {
+        HStack(spacing: ChimpSpacing.m) {
+            Button {
+                openURL(ChimpNetworkConfig.cardShopURL)
+            } label: {
+                VStack(spacing: ChimpSpacing.xs) {
+                    Image(systemName: "cart.fill")
+                        .font(.system(size: 22))
+                        .foregroundStyle(.chimpAccent)
+                    Text("Buy a card")
+                        .chimpFont(.buttonSecondary)
+                        .foregroundStyle(.chimpTextPrimary)
+                    Text("No card here yet")
+                        .chimpFont(.caption)
+                        .foregroundStyle(.chimpTextSecondary)
+                }
                 .frame(maxWidth: .infinity)
-                .aspectRatio(ChimpSize.cardAspectRatio * 2, contentMode: .fit)
+                .aspectRatio(ChimpSize.cardAspectRatio, contentMode: .fit)
                 .background {
                     RoundedRectangle(cornerRadius: ChimpRadius.chimpCard)
                         .strokeBorder(Color(.chimpOutline), style: StrokeStyle(lineWidth: ChimpBorder.regular, dash: [8, 6]))
                 }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Buy a card"))
+            .accessibilityHint(Text("Opens the ChimpDAO shop"))
+
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .aspectRatio(ChimpSize.cardAspectRatio, contentMode: .fit)
+                .accessibilityHidden(true)
+        }
+    }
+
+    @ViewBuilder
+    private func cards(_ cards: [WalletContent.Card], perAsset: Bool) -> some View {
+        if cards.isEmpty {
+            // Un compte ouvert par passkey n'a aucune carte, et c'est un état normal depuis le
+            // 2026-12-05 : une place de carte en pointillés, à la bonne forme, qui mène à la boutique.
+            emptyCardSlot
         } else {
             LazyVGrid(
                 columns: [GridItem(.flexible(), spacing: ChimpSpacing.m), GridItem(.flexible(), spacing: ChimpSpacing.m)],
