@@ -1,4 +1,4 @@
-#if CHIMP_ADMIN
+#if DESIGN_CATALOG
 import CryptoKit
 import SwiftUI
 import UIKit
@@ -11,19 +11,18 @@ import stellarsdk
 /// navigateurs de bureau et l'authentificateur virtuel qui a servi aux essais suivent cet ordre, mais
 /// **aucun iPhone réel n'a encore signé** (CLIENT-INTEGRATION §13, « Not verified »). Si iOS ordonnait
 /// ses champs autrement, toutes les passkeys iOS seraient rejetées et le correctif serait dans le
-/// contrat, pas dans l'app : c'est pour ça que rien ne doit se construire par-dessus avant cette
-/// capture.
+/// contrat, pas dans l'app.
 ///
-/// L'écran crée une vraie passkey sur ce téléphone, lui fait signer un paiement connu, et montre
-/// l'octet près ce qu'iOS a produit.
+/// Cette page vit dans le catalogue de **Chimp Dev**, et pas dans Chimp Admin : seul
+/// `com.consulting-manao.chimp` est associé au domaine (le fichier d'association ne liste pas
+/// `…chimp.admin`, délibérément). Une passkey ne s'ouvre que dans une app que le domaine reconnaît.
 @MainActor
 @Observable
-final class AdminPasskeyCheckModel {
+final class PasskeyCheckModel {
     /// Paiement de test, fixe pour que la capture soit reproductible : `sha256("chimp.g1")`.
     static let payload = Data(SHA256.hash(data: Data("chimp.g1".utf8)))
 
     private let authenticator: any PasskeyAuthenticator
-    private let config: ChimpNetworkConfig
 
     private(set) var isWorking = false
     private(set) var created: PasskeyAttestation.Registration?
@@ -31,9 +30,8 @@ final class AdminPasskeyCheckModel {
     private(set) var assertion: PasskeyAssertion?
     private(set) var failure: String?
 
-    init(authenticator: any PasskeyAuthenticator = SystemPasskeyAuthenticator(), config: ChimpNetworkConfig = .testnet) {
+    nonisolated init(authenticator: any PasskeyAuthenticator = SystemPasskeyAuthenticator()) {
         self.authenticator = authenticator
-        self.config = config
     }
 
     /// Le verdict : le `clientDataJSON` commence-t-il par les octets exacts que le contrat exige ?
@@ -48,8 +46,9 @@ final class AdminPasskeyCheckModel {
     }
 
     /// Crée une passkey avec une poignée de la vraie forme : un sel au hasard, et l'adresse que ce sel
-    /// prédit pour le compte de frais du réseau (§5.3 et §5.8).
-    func createPasskey() async {
+    /// prédit pour le compte de frais du réseau (§5.3 et §5.8). Le compte n'est pas déployé : cette
+    /// passkey ne garde donc aucun argent, elle sert à voir ce qu'iOS écrit.
+    func createPasskey(config: ChimpNetworkConfig) async {
         isWorking = true
         failure = nil
         defer { isWorking = false }
@@ -110,43 +109,38 @@ final class AdminPasskeyCheckModel {
     }
 }
 
-/// L'écran lui-même, dans l'onglet Maintenance de Chimp Admin.
-struct AdminPasskeyCheckView: View {
-    @State private var model = AdminPasskeyCheckModel()
+/// La page du catalogue.
+struct CatalogPasskeyCheckPage: View {
+    @Bindable var settings: CatalogSettings
+    @State private var model = PasskeyCheckModel()
+    /// Le réseau vient de la session, jamais d'une valeur par défaut (règle de `NetworkConfigTests`).
+    @Environment(AppSession.self) private var session: AppSession?
 
     var body: some View {
-        ScrollView {
+        CatalogPage("Passkey check (G1)", settings: settings) {
             VStack(alignment: .leading, spacing: ChimpSpacing.sectionGap) {
-                VStack(alignment: .leading, spacing: ChimpSpacing.s) {
-                    Text(verbatim: "Gate G1").chimpFont(.overline).textCase(.uppercase).foregroundStyle(.chimpTextSecondary)
-                    Text(verbatim: "Passkey check").chimpFont(.displayL).foregroundStyle(.chimpTextPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(verbatim: "Creates a real passkey on this iPhone, signs a known payload, and shows whether iOS writes the exact bytes the contract compares. Needed once, on a real device.")
-                        .chimpFont(.body).foregroundStyle(.chimpTextSecondary)
+                Text(verbatim: "Creates a real passkey on this iPhone, signs a known payload, and shows whether iOS writes the exact bytes the contract compares. Needed once, on a real device.")
+                    .chimpFont(.body).foregroundStyle(.chimpTextSecondary)
+
+                VStack(alignment: .leading, spacing: ChimpSpacing.m) {
+                    ChimpButton(untranslated(model.created == nil ? "1. Create a passkey" : "1. Passkey created ✓"), kind: .secondary) {
+                        guard let session else { return }
+                        Task { await model.createPasskey(config: session.config) }
+                    }
+                    .disabled(model.isWorking || model.created != nil || session == nil)
+
+                    ChimpButton(untranslated("2. Sign the test payload"), kind: .secondary) {
+                        Task { await model.sign() }
+                    }
+                    .disabled(model.isWorking || model.created == nil)
                 }
-                steps
+
                 if let failure = model.failure {
                     ChimpFieldMessage(text: untranslated(failure), kind: .error)
                 }
                 result
             }
-            .padding(ChimpSpacing.screenMargin)
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .background(Color(.chimpBackground))
-    }
-
-    private var steps: some View {
-        VStack(alignment: .leading, spacing: ChimpSpacing.m) {
-            ChimpButton(untranslated(model.created == nil ? "1. Create a passkey" : "1. Passkey created ✓"), kind: .secondary) {
-                Task { await model.createPasskey() }
-            }
-            .disabled(model.isWorking || model.created != nil)
-
-            ChimpButton(untranslated("2. Sign the test payload"), kind: .secondary) {
-                Task { await model.sign() }
-            }
-            .disabled(model.isWorking || model.created == nil)
         }
     }
 

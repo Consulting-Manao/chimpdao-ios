@@ -91,6 +91,7 @@ struct DesignSystemCatalogView: View {
                     link("Grow", systemImage: "leaf.fill") { GrowCatalogPage(settings: settings) }
                     link("Updates", systemImage: "arrow.triangle.2.circlepath") { UpdatesCatalogPage(settings: settings) }
                     link("Activity states", systemImage: "list.bullet.rectangle.portrait.fill") { ActivityStatesCatalogPage(settings: settings) }
+                    link("Passkey check (G1)", systemImage: "person.badge.key.fill") { CatalogPasskeyCheckPage(settings: settings) }
                 }
                 .listRowBackground(Color(.chimpSurface))
             }
