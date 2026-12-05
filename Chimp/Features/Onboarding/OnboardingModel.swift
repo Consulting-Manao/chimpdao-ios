@@ -28,6 +28,10 @@ enum OnboardingRoute: Hashable {
     case unlockCode
     case creating
     case welcome
+    /// Parcours sans carte : A1 → ce choix → prénom → création (états dans `OnboardingModel.passkey`).
+    case passkeyStart
+    case passkeyName
+    case passkeyCreating
     #if CHIMP_ADMIN
     /// Répétition à blanc : vérifications (Debug et Testing).
     case setupCheck
@@ -123,6 +127,11 @@ final class OnboardingModel {
     private(set) var reconnection: ReconnectModel?
     /// Rejoindre un compte (A3 « Join an account I already have »), `nil` sinon.
     private(set) var join: AddCardModel?
+    /// Parcours sans carte (« I don't have a card yet »), `nil` tant qu'il n'est pas commencé.
+    private(set) var passkey: PasskeyOnboardingModel?
+    /// La flotte publie-t-elle un code de compte qui gère les passkeys ? Lu une fois au démarrage ;
+    /// tant que c'est faux, le lien de l'accueil reste caché plutôt que montré puis refusé.
+    private(set) var canCreateWithoutCard = false
 
     /// D'où vient le parcours.
     enum Mode: Equatable {
@@ -544,6 +553,42 @@ final class OnboardingModel {
     func back() {
         guard !path.isEmpty else { return }
         path.removeLast()
+    }
+
+    // MARK: Sans carte (§5.8 et §5.9)
+
+    /// Lit la flotte pour savoir si la création sans carte a un sens sur ce réseau. Silencieux : une
+    /// lecture ratée laisse simplement le lien caché.
+    func refreshPasskeyAvailability() async {
+        guard mode == .onboarding, PasskeyAvailability.isConfigured(session.config) else { return }
+        let config = session.config
+        let reader = ChainFleetReader(
+            reader: SimulationReader(client: SorobanClient(config: config), source: config.feePayer),
+            factory: config.contracts.factory
+        )
+        guard let fleet = try? await FleetClient.readFleet(reader, bundledAccount: config.contracts.accountWasmHash) else { return }
+        canCreateWithoutCard = PasskeyAvailability.canCreate(fleet: fleet)
+    }
+
+    /// « I don't have a card yet ».
+    func startWithoutCard() {
+        passkey = passkey ?? PasskeyOnboardingModel(session: session)
+        path.append(.passkeyStart)
+    }
+
+    func continueToPasskeyName() {
+        path.append(.passkeyName)
+    }
+
+    func continueFromPasskeyName() {
+        path.append(.passkeyCreating)
+    }
+
+    /// Repartir du choix après un échec : la note de reprise, elle, reste — une passkey déjà créée
+    /// n'est jamais abandonnée.
+    func startPasskeyOver() {
+        passkey?.dismissFailure()
+        path = [.passkeyStart]
     }
 
     private func popTo(_ route: OnboardingRoute) {

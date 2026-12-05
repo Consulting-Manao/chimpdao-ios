@@ -1,9 +1,14 @@
 import SwiftUI
 
 /// A1 · Welcome : premier écran de l'app tant qu'aucun compte n'est ouvert sur ce téléphone.
-/// « I don't have a card yet » est masqué tant qu'il n'a pas de destination (décision du 2026-09-29).
+/// « I don't have a card yet » n'apparaît que là où un compte sans carte peut naître : la flotte du
+/// réseau doit publier un code de compte qui gère les passkeys (§5.8). Ailleurs — le mainnet
+/// aujourd'hui — le lien reste caché, plutôt que montré puis refusé. Masqué faute de destination
+/// depuis le 2026-09-29, il en a une depuis le 2026-12-05.
 struct WelcomeView: View {
     let onStart: () -> Void
+    /// `nil` : pas de création sans carte sur ce réseau, le lien ne s'affiche pas.
+    var onWithoutCard: (() -> Void)?
     /// Roue dentée du catalogue et du mode admin (Debug et Testing) ; `nil` en Release.
     var onDeveloper: (() -> Void)?
 
@@ -52,7 +57,12 @@ struct WelcomeView: View {
             .padding(.bottom, ChimpSpacing.xxs)
             .frame(maxWidth: .infinity)
 
-            ChimpButton("Let's start", size: .large, action: onStart)
+            VStack(spacing: ChimpSpacing.xs) {
+                ChimpButton("Let's start", size: .large, action: onStart)
+                if let onWithoutCard {
+                    ChimpButton("I don't have a card yet", kind: .linkOnHeader, action: onWithoutCard)
+                }
+            }
                 .padding(.top, ChimpSpacing.l)
                 .padding(.horizontal, ChimpSpacing.fullScreenMargin)
                 .padding(.bottom, ChimpSpacing.l)

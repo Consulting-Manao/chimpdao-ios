@@ -10,8 +10,9 @@ struct OnboardingFlow: View {
 
     var body: some View {
         NavigationStack(path: $model.path) {
-            WelcomeView(onStart: model.start, onDeveloper: developerAction)
+            WelcomeView(onStart: model.start, onWithoutCard: withoutCardAction, onDeveloper: developerAction)
                 .toolbar(.hidden, for: .navigationBar)
+                .task { await model.refreshPasskeyAvailability() }
                 .navigationDestination(for: OnboardingRoute.self) { route in
                     destination(route)
                         .toolbar(.hidden, for: .navigationBar)
@@ -22,6 +23,12 @@ struct OnboardingFlow: View {
             NavigationStack { DesignSystemCatalogView() }
         }
         #endif
+    }
+
+    /// `nil` tant que la flotte ne publie pas de code de compte : le lien reste caché.
+    private var withoutCardAction: (() -> Void)? {
+        guard model.canCreateWithoutCard else { return nil }
+        return { model.startWithoutCard() }
     }
 
     @ViewBuilder
@@ -46,6 +53,18 @@ struct OnboardingFlow: View {
             )
         case .notAChimpCard:
             NotAChimpCardView(onTryAnother: model.tryAnotherCard)
+        case .passkeyStart:
+            if let passkey = model.passkey {
+                PasskeyStartView(model: passkey, onBack: model.back, onCreate: model.continueToPasskeyName)
+            }
+        case .passkeyName:
+            if let passkey = model.passkey {
+                YourNameView(model: passkey, step: 1, steps: 1, onBack: model.back, onContinue: model.continueFromPasskeyName)
+            }
+        case .passkeyCreating:
+            if let passkey = model.passkey {
+                PasskeyCreatingView(model: passkey, onDone: { _ in }, onStartOver: model.startPasskeyOver)
+            }
         case .reconnectPIN:
             if let reconnection = model.reconnection {
                 ReconnectPINView(

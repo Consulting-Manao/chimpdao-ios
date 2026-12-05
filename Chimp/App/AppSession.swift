@@ -116,6 +116,36 @@ final class AppSession {
         try persist(next)
     }
 
+    /// Ouvrir un compte **sans carte**, par sa passkey (§5.9). Même logique que ``signIn(account:card:firstName:at:)``
+    /// — compte précédent rangé dans les autres comptes, prénom et réglage Face ID retrouvés — mais la
+    /// liste des cartes est celle que ce téléphone connaît déjà, souvent vide. Les passkeys passées
+    /// viennent de la **chaîne** ; elles ne sont gardées que comme indice d'affichage.
+    func signIn(account: String, passkeys: [PasskeySigner], firstName: String? = nil) throws {
+        if let current = wallet.account, current.address != account, wallet.pendingSend != nil {
+            throw SettingsError.pendingPayment
+        }
+        var next = wallet
+        next.firstName = firstName ?? wallet.firstName(for: account)
+        next.disconnectedAccounts = Self.removing(account, from: next.disconnectedAccounts)
+        next.otherAccounts = Self.removing(account, from: next.otherAccounts)
+        if var previous = wallet.account, previous.address != account {
+            previous.firstName = wallet.firstName
+            next.otherAccounts = [previous] + (next.otherAccounts ?? [])
+        }
+        let known = wallet.knownAccount(account)
+        // Garder les noms déjà donnés aux passkeys de ce compte sur ce téléphone.
+        let saved = passkeys.map { signer in
+            SavedPasskey(signer, name: known?.passkeys?.first { $0.credentialID == signer.credentialID.hexString }?.name)
+        }
+        next.account = SavedAccount(
+            address: account,
+            cards: Self.knownCards(of: account, in: wallet),
+            opensWithFaceID: known?.opensWithFaceID,
+            passkeys: saved.isEmpty ? nil : saved
+        )
+        try persist(next)
+    }
+
     /// « Face ID to open the app » (I2) pour le compte affiché. Lève une erreur si aucun compte n'est ouvert ou si le
     /// téléphone n'a pas pu l'écrire.
     func setOpensWithFaceID(_ isOn: Bool) throws {
