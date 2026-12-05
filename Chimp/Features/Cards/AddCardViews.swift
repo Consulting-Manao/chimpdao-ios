@@ -115,6 +115,7 @@ struct AddCardTapScreen: View {
     let target: Target
     let onScan: () -> Void
     let onCancel: () -> Void
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(spacing: 0) {
@@ -163,6 +164,16 @@ struct AddCardTapScreen: View {
 
             ChimpButton(model.problem == nil ? "Scan my card" : "Try again", size: .large, isLoading: model.isReading, action: onScan)
                 .padding(.horizontal, ChimpSpacing.fullScreenMargin)
+            // Celui qui ajoute une carte est justement celui qui peut en vouloir une de plus
+            // (demande de Barth du 2026-12-05). Le lien ne s'affiche que là où l'on attend une carte
+            // neuve : sur « tape une carte du compte », la personne en a déjà une en main.
+            if target == .newCard {
+                ChimpButton("Want another one? Buy a card", kind: .linkOnHeader) {
+                    openURL(ChimpNetworkConfig.cardShopURL)
+                }
+                .disabled(model.isReading)
+                .padding(.top, ChimpSpacing.xxs)
+            }
             ChimpButton(target == .newCard ? "Cancel" : "Back", kind: .linkOnHeader, action: onCancel)
                 .disabled(model.isReading)
                 .padding(.bottom, ChimpSpacing.l)
