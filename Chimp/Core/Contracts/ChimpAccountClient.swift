@@ -177,6 +177,34 @@ struct ChimpAccountClient {
         try Self.decodeCards(try await client.readValue(source: source, contract: account, function: "cards"))
     }
 
+    /// `passkeys()` : les passkeys que le compte liste. C'est **la** source de vérité pour une
+    /// connexion (§5.9) ; rien de local ne fait foi.
+    func passkeys(account: String, source: Account) async throws -> [PasskeySigner] {
+        try Self.decodePasskeys(try await client.readValue(source: source, contract: account, function: "passkeys"))
+    }
+
+    /// `Vec<PasskeySigner { credential_id, key, rp_id_hash }>`. Une forme inattendue est une erreur,
+    /// jamais une liste raccourcie : une passkey qu'on n'aurait pas su lire ferait refuser à tort une
+    /// connexion légitime.
+    static func decodePasskeys(_ value: SCValXDR) throws -> [PasskeySigner] {
+        guard case .vec(let items) = value else { throw StellarError.invalidResponse("passkeys returned \(value)") }
+        return try (items ?? []).map { item in
+            guard case .map(let entries) = item else { throw StellarError.invalidResponse("Malformed passkey \(item)") }
+            func bytes(_ name: String) throws -> Data {
+                let field = entries?.first { if case .symbol(name) = $0.key { true } else { false } }?.val
+                guard case .bytes(let data) = field else {
+                    throw StellarError.invalidResponse("Malformed passkey: no \(name) in \(item)")
+                }
+                return data
+            }
+            return PasskeySigner(
+                publicKey: try bytes("key"),
+                credentialID: try bytes("credential_id"),
+                relyingPartyIDHash: try bytes("rp_id_hash")
+            )
+        }
+    }
+
     /// `Vec<CardSigner { curve, key }>` → cartes. Une forme inattendue ou une courbe inconnue est une erreur,
     /// jamais une liste raccourcie (`Malformed card`, `Unknown curve on account card`).
     static func decodeCards(_ value: SCValXDR) throws -> [(publicKey: ChipPublicKey, curve: ChipCurve)] {

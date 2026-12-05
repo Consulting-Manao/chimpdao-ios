@@ -130,6 +130,36 @@ struct SavedAccount: Codable, Equatable {
     /// ouvert, compte fermé par « Disconnect », reconnexion). `nil` : désactivé (par défaut). Optionnel : un fichier écrit
     /// avant ce champ reste lisible.
     var opensWithFaceID: Bool? = nil
+    /// Les passkeys du compte, **en indice seulement** : elles évitent une lecture de la chaîne pour
+    /// afficher la liste des moyens de connexion, mais la chaîne est relue avant toute écriture
+    /// (§12, « No local storage as a source of truth »). Un compte sans carte n'a que ça.
+    /// Optionnel : un fichier écrit avant ce champ reste lisible.
+    var passkeys: [SavedPasskey]? = nil
+}
+
+/// Une passkey du compte, telle que le téléphone la retient. Que du public, comme ``SavedCard``.
+struct SavedPasskey: Codable, Equatable, Identifiable {
+    /// `credential_id`, en hexadécimal : c'est lui qui identifie la passkey auprès du système.
+    var credentialID: String
+    /// Point SEC1 de 65 octets, en hexadécimal : la clé que le contrat stocke.
+    var publicKey: String
+    /// Nom donné par la personne (« iPhone de Léo »), purement local, comme le nom d'une carte.
+    var name: String?
+
+    var id: String { credentialID }
+
+    init(credentialID: String, publicKey: String, name: String? = nil) {
+        self.credentialID = credentialID
+        self.publicKey = publicKey
+        self.name = name
+    }
+
+    /// Depuis ce que la chaîne liste.
+    init(_ signer: PasskeySigner, name: String? = nil) {
+        credentialID = signer.credentialID.hexString
+        publicKey = signer.publicKey.hexString
+        self.name = name
+    }
 }
 
 /// Une carte du compte : données publiques (clé, puce, NFT, Pocket) et données locales (nom, couleur).
