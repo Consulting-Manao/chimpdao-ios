@@ -22,6 +22,7 @@ struct SettingsView: View {
     @State private var pinCard: PINCard?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppLock.self) private var lock
+    @Environment(\.chimpSwitchNetwork) private var chimpSwitchNetwork
     /// L'activation de Face ID n'a pas abouti (pas de code sur l'iPhone, échec technique). Rien pour une annulation.
     @State private var lockProblem: (message: LocalizedStringKey, details: String?)?
 
@@ -384,7 +385,7 @@ struct SettingsView: View {
                     lockedHint: row.comingSoon.contains(network) ? "Coming soon" : nil
                 )
             },
-            selection: .constant(row.current),
+            selection: Binding(get: { row.current }, set: { switchNetwork($0) }),
             onDisabledTap: { _ in showNetworkBubble() }
         )
         .task(id: model.isShowingNetworkBubble) {
@@ -392,6 +393,14 @@ struct SettingsView: View {
             try? await Task.sleep(for: .seconds(3))
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { model.isShowingNetworkBubble = false }
         }
+    }
+
+    /// Bascule réelle, builds de développement seulement : `ChimpApp` reconstruit la session sur l'autre
+    /// réseau, avec ses propres fichiers. En Release l'action de l'environnement ne fait rien, et de toute
+    /// façon la ligne n'offre qu'un segment.
+    private func switchNetwork(_ network: StellarNetwork) {
+        guard network != model.networkRow.current else { return }
+        chimpSwitchNetwork(network)
     }
 
     private func showNetworkBubble() {

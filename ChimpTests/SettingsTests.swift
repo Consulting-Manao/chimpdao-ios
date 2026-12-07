@@ -318,14 +318,33 @@ struct SettingsTests {
     }
 }
 
-/// « Network » (I2) : affichage seulement, le réseau vient de la configuration de build (session « Réglages », point 5).
+/// « Network » (I2). Affichage seulement en Release ; depuis le 2026-12-07 la bascule est réelle dans les
+/// builds de développement, le mainnet étant configuré.
 struct NetworkRowTests {
-    @Test("Debug et Testing : Testnet choisi, Mainnet grisé « Coming soon »")
+    @Test("Debug et Testing : les deux réseaux proposés, aucun grisé puisque les deux sont configurés")
     func developerBuild() {
         let row = SettingsModel.networkRow(current: .testnet, isDeveloperBuild: true)
         #expect(row.options == [.testnet, .mainnet])
         #expect(row.current == .testnet)
-        #expect(row.comingSoon == [.mainnet])
+        #expect(row.comingSoon.isEmpty, "Le mainnet est configuré : plus de « Coming soon »")
+    }
+
+    /// Un réseau dont la configuration serait incomplète resterait grisé, plutôt que de laisser démarrer
+    /// une app incapable de rien faire. Les deux le sont aujourd'hui.
+    @Test("Un réseau n'est proposé que si sa configuration est complète")
+    func onlyReadyNetworksAreOffered() {
+        #expect(SettingsModel.isReady(.testnet))
+        #expect(SettingsModel.isReady(.mainnet), "Il manque : \(ChimpNetworkConfig.mainnetDraft.missing)")
+    }
+
+    /// Le choix de réseau n'existe pas en Release : une app publiée ne bascule pas par un réglage.
+    @Test func theNetworkChoiceIsDeveloperOnly() {
+        #if DESIGN_CATALOG
+        #expect(ChimpNetworkChoice.isAllowed)
+        #else
+        #expect(!ChimpNetworkChoice.isAllowed)
+        #expect(ChimpNetworkChoice.current == nil, "En Release, aucun choix enregistré ne peut être lu")
+        #endif
     }
 
     @Test("Release : seulement le réseau réellement utilisé, sans autre option ni « Coming soon »")
@@ -336,7 +355,7 @@ struct NetworkRowTests {
         #expect(mainnet.options == [.mainnet] && mainnet.comingSoon.isEmpty)
     }
 
-    @Test("La ligne des réglages suit le réseau de la session ; Debug et Testing montrent l'autre réseau, verrouillé")
+    @Test("La ligne des réglages suit le réseau de la session, et montre l'autre réseau")
     func rowFollowsSession() {
         let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet)
         let model = SettingsModel(session: session, walletCards: [])

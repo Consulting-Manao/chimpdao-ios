@@ -349,12 +349,23 @@ final class SettingsModel {
         let comingSoon: Set<StellarNetwork>
     }
 
-    /// Debug et Testing : Testnet (le réseau utilisé) et Mainnet grisé « Coming soon ». Release : **seulement** le réseau
-    /// réellement utilisé, sans autre option ni « Coming soon » (décision de Barth du 2026-09-30).
+    /// Release : **seulement** le réseau réellement utilisé, sans autre option ni « Coming soon » (décision
+    /// de Barth du 2026-09-30). Debug et Testing : les deux réseaux, et l'on peut vraiment basculer depuis
+    /// que le mainnet est configuré (2026-12-07). Un réseau dont la configuration est incomplète reste
+    /// grisé « Coming soon » plutôt que de laisser démarrer une app qui ne saurait rien faire.
     static func networkRow(current: StellarNetwork, isDeveloperBuild: Bool) -> NetworkRow {
         guard isDeveloperBuild else { return NetworkRow(options: [current], current: current, comingSoon: []) }
         let options: [StellarNetwork] = [.testnet, .mainnet]
-        return NetworkRow(options: options, current: current, comingSoon: Set(options.filter { $0 != current }))
+        let unavailable = options.filter { $0 != current && !Self.isReady($0) }
+        return NetworkRow(options: options, current: current, comingSoon: Set(unavailable))
+    }
+
+    /// Un réseau est prêt quand sa configuration est complète.
+    static func isReady(_ network: StellarNetwork) -> Bool {
+        switch network {
+        case .testnet: true
+        case .mainnet: ChimpNetworkConfig.mainnetDraft.missing.isEmpty
+        }
     }
 
     /// Build de développement (Debug, Testing) : ceux qui ont le catalogue et le mode admin.

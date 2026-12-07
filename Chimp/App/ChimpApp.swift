@@ -35,6 +35,23 @@ struct ChimpApp: App {
         }
     }
 
+    /// Reconstruit la session sur un autre réseau (builds de développement seulement). Chaque réseau a ses
+    /// propres fichiers, donc on retrouve le compte de celui qu'on rejoint, s'il y en a un.
+    private func switchNetwork(to network: StellarNetwork) {
+        guard ChimpNetworkChoice.isAllowed, ChimpNetworkChoice.current != network else { return }
+        ChimpNetworkChoice.current = network
+        do {
+            let session = AppSession.live(config: try ChimpNetworkConfig.forThisBuild())
+            let preferences = session.preferences
+            ChimpSoundPlayer.shared.isEnabled = { preferences.soundsEnabled }
+            launch = .ready(session, AppLock(session: session, alwaysLocked: Self.isAdminApp))
+        } catch let error as NetworkConfigError {
+            launch = .misconfigured(error)
+        } catch {
+            launch = .misconfigured(.incomplete(network: network, missing: ["\(error)"]))
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             switch launch {
@@ -45,6 +62,7 @@ struct ChimpApp: App {
                     .chimpReadsScreenInsets()
                     .environment(\.chimpFeatures, session.config.features)
                     .environment(\.chimpNetwork, session.network)
+                    .environment(\.chimpSwitchNetwork, switchNetwork)
                 #else
                 RootView(session: session, lock: lock)
                     .chimpReadsScreenInsets()
@@ -58,6 +76,7 @@ struct ChimpApp: App {
                     // Les fonctions du réseau (Swap, Grow, Add money, CETES), pour tous les écrans, démos comprises.
                     .environment(\.chimpFeatures, session.config.features)
                     .environment(\.chimpNetwork, session.network)
+                    .environment(\.chimpSwitchNetwork, switchNetwork)
                 #endif
             case .misconfigured(let error):
                 MisconfiguredBuildView(error: error)

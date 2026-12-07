@@ -145,6 +145,14 @@ extension ChimpNetworkConfig {
     /// future : retirer ces deux conditions de la Release, et il démarre avec `mainnetDraft`. Mainnet incomplet : une
     /// erreur qui empêche l'app de démarrer, **jamais** un retour au testnet.
     static func forThisBuild() throws -> ChimpNetworkConfig {
+        // Build de développement : le réseau choisi dans les réglages l'emporte (`ChimpNetworkChoice`).
+        // En Release, ce choix n'existe pas et le réseau reste celui de la compilation.
+        if let chosen = ChimpNetworkChoice.current {
+            switch chosen {
+            case .mainnet: return try mainnetDraft.complete()
+            case .testnet: return ChimpNetworkConfig.testnet
+            }
+        }
         #if CHIMP_TESTNET
         var config = ChimpNetworkConfig.testnet
         #if CHIMP_TESTNET_STORE
@@ -169,25 +177,31 @@ extension ChimpNetworkConfig {
         horizon: URL(string: "https://horizon.stellar.org")!,
         explorer: URL(string: "https://stellar.expert/explorer/public")!,
         friendbot: nil,
-        // `make contract_deploy_factory network=mainnet`.
-        factory: nil,
-        // L'ancienne collection mainnet (`CCWQBP7U…7Y5Z`) est oubliée par la migration : la nouvelle vient du redéploiement.
-        collection: nil,
-        // `make contract_create_collection symbol=<campagne> network=mainnet` (l'ancien `chi1` est incompatible).
-        nfcNft: nil,
-        // `make contract_upload_account network=mainnet`.
-        accountWasmHash: nil,
-        // `make contract_deploy_router network=mainnet`.
-        router: nil,
+        // Valeurs relevées le 2026-12-07 dans `reference/chimp-contracts/.config/stellar/*_mainnet*`, après la
+        // migration mainnet que `docs/MAINNET-MIGRATION.md` donne comme « run as written, and verified on chain ».
+        factory: "CDD4EK5ILEECEZKTON3PC5YWQFMFODMG4X27TTNIZ7WQT3KUR5C7DWYU",
+        // La collection n'a pas été redéployée : la migration l'a **mise à jour sur place**, donc elle garde son
+        // adresse. Son registre `collections()` liste désormais les deux campagnes, `chi1` et `og`.
+        collection: "CCWQBP7UOTSHMNEVE2P2DCLNI37CFA4WNPMUBNES5BH7QEEEUBXL7Y5Z",
+        // `og` (« Chimp OG »), celle qui est câblée au factory — même choix que sur le testnet. `chi1`
+        // (« Palta Chimpy », 14 jetons migrés) reste trouvée par le registre.
+        nfcNft: "CD6TCEK4DUGLZJ77YGOIVLNHTQ2HDVBULNAX7MOKPMHCPB6LKSDNMEWA",
+        // Le **premier** wasm du compte, celui d'avant les passkeys : son historique n'a qu'une entrée et la
+        // factory mainnet ne publie pas de tête de compte. La création sans carte reste donc cachée sur ce
+        // réseau, par la barrière de `PasskeyAvailability` — rien à éteindre à la main.
+        accountWasmHash: "51ab668924feb73e1c875cc769f293a8573d9126fa050d4ad4bcee7f7fdf90ce",
+        router: "CAQZ4SWXVCSWMXP42TGMAFVMOPWSIBI27AUL3VHEOOEIEW6L4RXX2Y7W",
         // Admin mainnet actuel (ARCHITECTURE §2.4) ; seulement pour l'avertissement du mode admin, absent de la Release.
         admin: "GAEUFBE244A4MFUCMGUPMHJ26MPHMDJSY4XX3UMKNVT4QTLSQHDPTN23",
-        // Serveur de frais de production (URL ChimpDAO) et son payeur de frais : à fournir par Pamphile.
-        feeSignerURL: nil,
-        feePayer: nil,
+        // Même Worker que le testnet : c'est le champ `network` de la requête qui choisit le réseau
+        // (Pamphile, 2026-12-07). Seul le payeur de frais diffère.
+        feeSignerURL: URL(string: "https://chimpdao-signer.tansu-964.workers.dev/")!,
+        // Vérifié sur Horizon le 2026-12-07 : le compte existe et porte 20 XLM.
+        feePayer: "GATMYDU4FEPGJUGFPAE4ADAWZPDUVLNSIX5A2QJ2JC67BNQV5LPGPCLW",
         usdcIssuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
         usdcFaucet: nil,
-        // Un ledger mainnet et son heure de fermeture, lus sur la chaîne.
-        ledgerAnchor: nil,
+        // Lu sur le RPC mainnet le 2026-12-07 : ledger 65 875 703, fermé à 18:05:56 UTC.
+        ledgerAnchor: LedgerAnchor(ledger: 65_875_703, time: Date(timeIntervalSince1970: 1_796_666_756)),
         // Swap, Grow, Add money et CETES éteints sur le mainnet pour l'instant, DUOX refusées tant que F1 n'est pas fait
         // (décisions du 2026-10-19).
         features: .none

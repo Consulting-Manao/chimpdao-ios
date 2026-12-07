@@ -17,31 +17,54 @@ struct NetworkConfigTests {
         #expect(try ChimpNetworkConfig.forThisBuild() == .testnet)
         #expect(try ChimpNetworkConfig.forThisBuild().features.addMoney, "Chimp Dev garde « Add money »")
         #else
-        // Un futur build mainnet (sans CHIMP_TESTNET) : jamais de repli sur le testnet.
-        #expect(throws: NetworkConfigError.incomplete(network: .mainnet, missing: ChimpNetworkConfig.mainnetDraft.missing)) {
-            try ChimpNetworkConfig.forThisBuild()
-        }
+        // Un build mainnet (sans CHIMP_TESTNET) : jamais de repli sur le testnet, et depuis le
+        // 2026-12-07 la configuration est complète, donc il démarre.
+        #expect(try ChimpNetworkConfig.forThisBuild().network == .mainnet)
         #endif
     }
 
-    @Test("Mainnet prêt pour plus tard : tant qu'une valeur manque, il refuse de démarrer, dans tous les builds")
-    func mainnetStillRefused() {
-        #expect(throws: NetworkConfigError.incomplete(network: .mainnet, missing: ChimpNetworkConfig.mainnetDraft.missing)) {
-            try ChimpNetworkConfig.mainnetDraft.complete()
-        }
+    @Test("Mainnet : plus rien ne manque, il se résout (valeurs du 2026-12-07)")
+    func mainnetIsComplete() throws {
+        let draft = ChimpNetworkConfig.mainnetDraft
+        #expect(draft.missing.isEmpty, "Il manque : \(draft.missing)")
+        let config = try draft.complete()
+        #expect(config.network == .mainnet)
+        #expect(config.passphrase == "Public Global Stellar Network ; September 2015")
     }
 
-    @Test("Mainnet : les contrats ChimpDAO, le serveur de frais et le repère de l'horloge manquent, et c'est dit")
-    func mainnetIncomplete() {
-        let draft = ChimpNetworkConfig.mainnetDraft
-        #expect(draft.network == .mainnet)
-        #expect(draft.passphrase == "Public Global Stellar Network ; September 2015")
-        #expect(draft.friendbot == nil && draft.usdcFaucet == nil, "Ni friendbot ni robinet sur le mainnet")
-        #expect(draft.missing == [
-            "contracts.factory", "contracts.collection", "contracts.nfcNft", "contracts.accountWasmHash", "contracts.router",
-            "feeSignerURL", "feePayer", "ledgerAnchor",
-        ])
-        #expect(throws: NetworkConfigError.incomplete(network: .mainnet, missing: draft.missing)) { try draft.complete() }
+    /// Ces valeurs engagent de l'argent **réel**. Le test les épingle pour qu'une modification soit un
+    /// geste conscient et non un accident : elles viennent de
+    /// `reference/chimp-contracts/.config/stellar/*_mainnet*` et de `docs/MAINNET-MIGRATION.md`.
+    @Test("Mainnet : les contrats migrés, le Worker partagé et le payeur de frais")
+    func mainnetValues() throws {
+        let config = try ChimpNetworkConfig.mainnetDraft.complete()
+        #expect(config.contracts.factory == "CDD4EK5ILEECEZKTON3PC5YWQFMFODMG4X27TTNIZ7WQT3KUR5C7DWYU")
+        #expect(config.contracts.collection == "CCWQBP7UOTSHMNEVE2P2DCLNI37CFA4WNPMUBNES5BH7QEEEUBXL7Y5Z")
+        #expect(config.contracts.nfcNft == "CD6TCEK4DUGLZJ77YGOIVLNHTQ2HDVBULNAX7MOKPMHCPB6LKSDNMEWA")
+        #expect(config.contracts.accountWasmHash == "51ab668924feb73e1c875cc769f293a8573d9126fa050d4ad4bcee7f7fdf90ce")
+        #expect(config.contracts.router == "CAQZ4SWXVCSWMXP42TGMAFVMOPWSIBI27AUL3VHEOOEIEW6L4RXX2Y7W")
+        #expect(config.contracts.admin == "GAEUFBE244A4MFUCMGUPMHJ26MPHMDJSY4XX3UMKNVT4QTLSQHDPTN23")
+        #expect(config.feePayer == "GATMYDU4FEPGJUGFPAE4ADAWZPDUVLNSIX5A2QJ2JC67BNQV5LPGPCLW")
+        #expect(config.endpoints.rpc.absoluteString == "https://rpc.lightsail.network")
+        // Le même Worker que le testnet : c'est le champ `network` de la requête qui choisit le réseau.
+        #expect(config.feeSignerURL == ChimpNetworkConfig.testnet.feeSignerURL)
+        // Mais jamais le même payeur de frais.
+        #expect(config.feePayer != ChimpNetworkConfig.testnet.feePayer)
+    }
+
+    @Test("Mainnet : aucun robinet, et aucune création sans carte")
+    func mainnetHasNoFaucetAndNoPasskeys() throws {
+        let config = try ChimpNetworkConfig.mainnetDraft.complete()
+        #expect(config.endpoints.friendbot == nil && config.usdcFaucet == nil, "Ni friendbot ni robinet sur le mainnet")
+        // Le compte mainnet tourne sur le premier wasm, celui d'avant les passkeys : sa factory ne publie
+        // pas de tête de compte, donc `readFleet` retombe sur le hash livré en le marquant `legacy`, et la
+        // barrière refuse la naissance. Le lien « I don't have a card yet » reste caché.
+        let legacy = Fleet(
+            epoch: nil,
+            pocket: FleetTarget(head: nil, history: [], legacy: true),
+            account: FleetTarget(head: config.contracts.accountWasmHash, history: [], legacy: true)
+        )
+        #expect(!PasskeyAvailability.canCreate(fleet: legacy))
     }
 
     /// Le même chemin que le mainnet, rempli avec les valeurs du testnet : il rend exactement `.testnet`.
