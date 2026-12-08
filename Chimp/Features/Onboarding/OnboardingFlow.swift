@@ -13,6 +13,7 @@ struct OnboardingFlow: View {
             WelcomeView(onStart: model.start, onWithoutCard: withoutCardAction, onDeveloper: developerAction)
                 .toolbar(.hidden, for: .navigationBar)
                 .task { await model.refreshPasskeyAvailability() }
+                .task { await model.findAccountFromKnownCards() }
                 .navigationDestination(for: OnboardingRoute.self) { route in
                     destination(route)
                         .toolbar(.hidden, for: .navigationBar)

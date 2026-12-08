@@ -570,6 +570,17 @@ final class OnboardingModel {
         canCreateWithoutCard = PasskeyAvailability.canCreate(fleet: fleet)
     }
 
+    /// Arrivée sur un réseau où ce téléphone n'a pas de compte : essayer les cartes qu'il connaît d'un
+    /// autre réseau, et ouvrir le compte de la première qui en a un ici. Silencieux — sans résultat,
+    /// l'accueil normal reste.
+    ///
+    /// C'est la réponse au « je veux garder mon compte en changeant de réseau » : l'adresse ne peut pas
+    /// être la même (voir ``CrossNetworkAccountFinder``), mais la carte, elle, l'est.
+    func findAccountFromKnownCards() async {
+        guard mode == .onboarding, session.wallet.account == nil else { return }
+        await CrossNetworkSignIn(session: session, resolver: ChainCardResolver(config: session.config)).run()
+    }
+
     /// « I don't have a card yet ».
     func startWithoutCard() {
         passkey = passkey ?? PasskeyOnboardingModel(session: session)
