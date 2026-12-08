@@ -129,6 +129,8 @@ final class OnboardingModel {
     private(set) var join: AddCardModel?
     /// Parcours sans carte (« I don't have a card yet »), `nil` tant qu'il n'est pas commencé.
     private(set) var passkey: PasskeyOnboardingModel?
+    /// Ce que la recherche des cartes connues d'un autre réseau a conclu, `nil` tant qu'elle n'a pas eu lieu.
+    private(set) var crossNetwork: CrossNetworkOutcome?
     /// La flotte publie-t-elle un code de compte qui gère les passkeys ? Lu une fois au démarrage ;
     /// tant que c'est faux, le lien de l'accueil reste caché plutôt que montré puis refusé.
     private(set) var canCreateWithoutCard = false
@@ -578,7 +580,36 @@ final class OnboardingModel {
     /// être la même (voir ``CrossNetworkAccountFinder``), mais la carte, elle, l'est.
     func findAccountFromKnownCards() async {
         guard mode == .onboarding, session.wallet.account == nil else { return }
-        await CrossNetworkSignIn(session: session, resolver: ChainCardResolver(config: session.config)).run()
+        crossNetwork = await CrossNetworkSignIn(
+            session: session, resolver: ChainCardResolver(config: session.config)
+        ).run()
+    }
+
+    /// Ce que l'accueil dit à l'arrivée sur un réseau, quand ce téléphone connaît des cartes d'ailleurs.
+    /// `nil` : l'accueil normal.
+    var crossNetworkNote: CrossNetworkNote? {
+        guard let crossNetwork else { return nil }
+        let network = session.network.displayName
+        switch crossNetwork {
+        case .nothingKnown, .opened:
+            return nil
+        case .noAccountYet(let cards):
+            return CrossNetworkNote(
+                title: String(localized: "No account on \(network) yet"),
+                detail: cards.count == 1
+                    ? String(localized: "Tap \(Self.name(of: cards[0])) to create one. Your other network is untouched.")
+                    : String(localized: "Tap one of your cards to create one. Your other network is untouched.")
+            )
+        case .several(let accounts, _):
+            return CrossNetworkNote(
+                title: String(localized: "Your cards are on \(accounts.count) different accounts here"),
+                detail: String(localized: "Tap the card whose account you want to open.")
+            )
+        }
+    }
+
+    private static func name(of card: SavedCard) -> String {
+        card.name ?? String(localized: "your card")
     }
 
     /// « I don't have a card yet ».

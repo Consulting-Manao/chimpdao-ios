@@ -37,6 +37,20 @@ enum CrossNetworkAccountFinder {
     }
 }
 
+/// Ce que la recherche a conclu, pour que l'écran le **dise** au lieu de laisser deviner.
+enum CrossNetworkOutcome: Equatable {
+    /// Ce téléphone ne connaît aucune carte d'un autre réseau : accueil normal.
+    case nothingKnown
+    /// Le compte a été retrouvé et ouvert.
+    case opened(account: String)
+    /// Les cartes connues existent, mais aucune n'a encore de compte **ici**. C'est le cas courant
+    /// d'un premier passage sur un réseau : il n'y a rien à retrouver, il y a un compte à créer.
+    case noAccountYet(cards: [SavedCard])
+    /// Les cartes connues désignent ici **plusieurs** comptes différents. On n'en choisit aucun : la
+    /// personne tape celle qu'elle veut ouvrir.
+    case several(accounts: [String], cards: [SavedCard])
+}
+
 /// Le geste lui-même : à l'arrivée sur un réseau où ce téléphone n'a pas de compte, essayer les cartes
 /// qu'il connaît d'ailleurs, et ouvrir le compte de la première qui en a un ici.
 @MainActor
@@ -46,27 +60,26 @@ struct CrossNetworkSignIn {
     /// Injecté dans les tests ; en vrai, les fichiers des autres réseaux.
     var otherWallets: (StellarNetwork) -> [LocalWallet] = CrossNetworkAccountFinder.otherNetworkWallets
 
-    /// L'adresse ouverte, ou `nil` si aucune carte connue n'a de compte ici — ou si elles n'en
-    /// désignent pas le **même**.
+    /// Ce que la recherche a trouvé, et ce qu'elle en a fait.
     ///
-    /// Ce dernier cas est la raison pour laquelle on interroge **toutes** les cartes au lieu de
-    /// s'arrêter à la première. Deux cartes réunies sur un compte d'un réseau ne le sont pas
-    /// forcément sur un autre : le regroupement des cartes en compte est un fait **propre à chaque
-    /// chaîne**, écrit par une signature sur cette chaîne. Si les cartes connues désignent ici deux
-    /// comptes différents, en ouvrir un au hasard cacherait l'autre. On laisse alors l'accueil
-    /// normal : la personne tape la carte qu'elle veut, et choisit elle-même.
+    /// On interroge **toutes** les cartes au lieu de s'arrêter à la première. Deux cartes réunies sur
+    /// un compte d'un réseau ne le sont pas forcément sur un autre : le regroupement des cartes en
+    /// compte est un fait **propre à chaque chaîne**, écrit par une signature sur cette chaîne. Si les
+    /// cartes connues désignent ici deux comptes différents, en ouvrir un au hasard cacherait l'autre.
     ///
-    /// Silencieux : une lecture ratée laisse simplement l'onboarding se présenter, elle ne montre
-    /// jamais d'erreur.
+    /// Jamais d'erreur à l'écran : une lecture ratée compte comme « cette carte n'a rien dit ».
     @discardableResult
-    func run() async -> String? {
+    func run() async -> CrossNetworkOutcome {
         // Un compte est déjà ouvert sur ce réseau : il n'y a rien à retrouver.
-        guard session.wallet.account == nil else { return nil }
+        guard session.wallet.account == nil else { return .nothingKnown }
 
         let cards = otherWallets(session.network).flatMap(CrossNetworkAccountFinder.knownCards(in:))
         var seen = Set<String>()
+        let known = cards.filter { seen.insert($0.publicKey).inserted }
+        guard !known.isEmpty else { return .nothingKnown }
+
         var found: [(account: String, card: SavedCard)] = []
-        for card in cards where seen.insert(card.publicKey).inserted {
+        for card in known {
             guard let bytes = Data(hex: card.publicKey), let key = try? ChipPublicKey(bytes) else { continue }
             // Aucun indice : le compte d'un autre réseau n'existe pas ici, le proposer ferait perdre
             // une lecture et pourrait faire conclure à tort.
@@ -76,10 +89,39 @@ struct CrossNetworkSignIn {
         }
 
         let accounts = Set(found.map(\.account))
-        guard accounts.count == 1, let account = accounts.first else { return nil }
-        // La carte garde le nom et la couleur qu'elle avait sur l'autre réseau : c'est le même objet
-        // dans la main de la personne. Les autres cartes du même compte viendront de la chaîne.
-        try? session.signIn(account: account, card: found[0].card)
-        return account
+        switch accounts.count {
+        case 0:
+            return .noAccountYet(cards: known)
+        case 1:
+            guard let account = accounts.first else { return .noAccountYet(cards: known) }
+            // La carte garde le nom et la couleur qu'elle avait sur l'autre réseau : c'est le même
+            // objet dans la main de la personne. Les autres cartes du compte viendront de la chaîne.
+            try? session.signIn(account: account, card: found[0].card)
+            return .opened(account: account)
+        default:
+            return .several(accounts: accounts.sorted(), cards: found.map(\.card))
+        }
+    }
+}
+
+/// Ce que l'accueil dit à l'arrivée sur un réseau, pour que personne n'ait à deviner.
+struct CrossNetworkNote: Equatable {
+    let title: String
+    let detail: String
+}
+
+extension CrossNetworkAccountFinder {
+    /// Les cartes que ce téléphone connaît d'un **autre** réseau et qui ne sont pas sur le compte
+    /// ouvert ici. Sert au rappel du Wallet : raccorder une carte est une écriture signée sur la
+    /// chaîne, jamais automatique, mais on peut au moins éviter d'avoir à y penser.
+    ///
+    /// Comparaison sur la clé publique, en ignorant la casse : c'est la carte physique qui compte,
+    /// pas la façon dont un fichier l'a écrite.
+    static func cardsMissingFromAccount(_ account: SavedAccount?, others: [LocalWallet]) -> [SavedCard] {
+        let here = Set((account?.cards ?? []).map { $0.publicKey.lowercased() })
+        var seen = Set<String>()
+        return others
+            .flatMap(knownCards(in:))
+            .filter { !here.contains($0.publicKey.lowercased()) && seen.insert($0.publicKey.lowercased()).inserted }
     }
 }

@@ -10,6 +10,10 @@ struct WalletView: View {
     /// Testnet : bandeau permanent « TESTNET » (Chimp Test sur l'App Store).
     @Environment(\.chimpNetwork) private var network
     @Environment(\.openURL) private var openURL
+    @Environment(AppSession.self) private var session: AppSession?
+    /// Cartes connues d'un autre réseau qui ne sont pas sur ce compte (rappel, demande de Barth du
+    /// 2026-12-08). Lues une fois à l'ouverture : c'est un fichier local, pas la chaîne.
+    @State private var missingCards: [SavedCard] = []
     let model: WalletViewModel
     /// Roue dentée affichée seulement si une action est fournie.
     var onSettings: (() -> Void)?
@@ -178,6 +182,48 @@ struct WalletView: View {
 
             cards(content.cards, perAsset: content.isShowingAssetAmounts)
                 .padding(.top, 11)
+            missingCardsReminder
+        }
+        .task {
+            guard let session else { return }
+            missingCards = CrossNetworkAccountFinder.cardsMissingFromAccount(
+                session.wallet.account,
+                others: CrossNetworkAccountFinder.otherNetworkWallets(besides: session.network)
+            )
+        }
+    }
+
+    /// « Ta carte X n'est pas sur ce compte » : un rappel, pas une action automatique. Raccorder une
+    /// carte demande deux signatures sur la chaîne, donc ça passe par le parcours « + Add » habituel.
+    @ViewBuilder
+    private var missingCardsReminder: some View {
+        if !missingCards.isEmpty {
+            Button(action: onAddCard) {
+                HStack(spacing: ChimpSpacing.m) {
+                    Image(systemName: "creditcard.fill")
+                        .foregroundStyle(.chimpAccent)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(missingCards.count == 1
+                            ? "\(missingCards[0].name ?? String(localized: "Your other card")) isn't on this account"
+                            : "\(missingCards.count) of your cards aren't on this account")
+                            .chimpFont(.rowTitle)
+                            .foregroundStyle(.chimpTextPrimary)
+                        Text("Tap + Add to put it here too.")
+                            .chimpFont(.caption)
+                            .foregroundStyle(.chimpTextSecondary)
+                    }
+                    Spacer()
+                }
+                .padding(ChimpSpacing.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background {
+                    RoundedRectangle(cornerRadius: ChimpRadius.panel)
+                        .fill(Color(.chimpSurface))
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.top, ChimpSpacing.m)
         }
     }
 

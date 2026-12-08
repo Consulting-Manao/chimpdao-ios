@@ -82,7 +82,7 @@ struct CrossNetworkAccountTests {
             session: session, resolver: resolver, otherWallets: { _ in [other] }
         ).run()
 
-        #expect(found == mainnetAccount)
+        #expect(found == .opened(account: mainnetAccount))
         #expect(session.wallet.account?.address == mainnetAccount)
         // La carte garde son nom et sa couleur : c'est le même objet dans la main.
         #expect(session.wallet.account?.cards.first?.name == "Ma carte")
@@ -99,7 +99,8 @@ struct CrossNetworkAccountTests {
             session: session, resolver: FakeResolver(), otherWallets: { _ in [other] }
         ).run()
 
-        #expect(found == nil)
+        guard case .noAccountYet(let cards) = found else { Issue.record("Attendu : pas encore de compte, reçu \(found)"); return }
+        #expect(cards.count == 1, "La carte connue est rendue, pour pouvoir la nommer à l'écran")
         #expect(session.wallet.account == nil)
     }
 
@@ -117,7 +118,7 @@ struct CrossNetworkAccountTests {
             session: session, resolver: resolver, otherWallets: { _ in [other] }
         ).run()
 
-        #expect(found == mainnetAccount)
+        #expect(found == .opened(account: mainnetAccount))
         #expect(resolver.asked == [key(0x11), key(0x22)])
     }
 
@@ -135,7 +136,7 @@ struct CrossNetworkAccountTests {
             session: session, resolver: resolver, otherWallets: { _ in [other] }
         ).run()
 
-        #expect(found == nil)
+        #expect(found == .nothingKnown)
         #expect(session.wallet.account?.address == mainnetAccount)
         #expect(resolver.asked.isEmpty, "Aucune lecture inutile")
     }
@@ -157,7 +158,8 @@ struct CrossNetworkAccountTests {
             session: session, resolver: resolver, otherWallets: { _ in [other] }
         ).run()
 
-        #expect(found == nil, "Deux comptes possibles : on ne choisit pas à la place de la personne")
+        guard case .several(let accounts, _) = found else { Issue.record("Attendu : plusieurs comptes, reçu \(found)"); return }
+        #expect(accounts.count == 2, "Deux comptes possibles : on ne choisit pas à la place de la personne")
         #expect(session.wallet.account == nil)
         #expect(resolver.asked.count == 2, "Les deux cartes ont été interrogées, pas seulement la première")
     }
@@ -174,7 +176,7 @@ struct CrossNetworkAccountTests {
         let session = session()
         #expect(await CrossNetworkSignIn(
             session: session, resolver: resolver, otherWallets: { _ in [other] }
-        ).run() == mainnetAccount)
+        ).run() == .opened(account: mainnetAccount))
     }
 
     /// Une seule des deux cartes a un compte ici : pas d'ambiguïté, il s'ouvre.
@@ -188,7 +190,37 @@ struct CrossNetworkAccountTests {
         let session = session()
         #expect(await CrossNetworkSignIn(
             session: session, resolver: resolver, otherWallets: { _ in [other] }
-        ).run() == mainnetAccount)
+        ).run() == .opened(account: mainnetAccount))
+    }
+
+    // MARK: Le rappel des cartes absentes
+
+    /// Raccorder une carte est une écriture signée, donc jamais automatique. Mais l'app sait dire
+    /// qu'une carte connue d'ailleurs n'est pas sur ce compte.
+    @Test func aCardKnownElsewhereIsReportedMissing() {
+        var other = LocalWallet()
+        other.account = SavedAccount(address: testnetAccount, cards: [card(0x11, name: "Verte"), card(0x22, name: "Rouge")])
+        let here = SavedAccount(address: mainnetAccount, cards: [card(0x11)])
+
+        let missing = CrossNetworkAccountFinder.cardsMissingFromAccount(here, others: [other])
+        #expect(missing.map(\.name) == ["Rouge"], "Seule celle qui n'est pas déjà là")
+    }
+
+    /// La casse de l'écriture d'une clé ne doit pas faire croire à une carte manquante.
+    @Test func theSameCardInAnotherCaseIsNotMissing() {
+        var other = LocalWallet()
+        other.account = SavedAccount(address: testnetAccount, cards: [card(0x11)])
+        var upper = card(0x11)
+        upper.publicKey = upper.publicKey.uppercased()
+        let here = SavedAccount(address: mainnetAccount, cards: [upper])
+
+        #expect(CrossNetworkAccountFinder.cardsMissingFromAccount(here, others: [other]).isEmpty)
+    }
+
+    @Test func noAccountMeansEveryKnownCardIsMissing() {
+        var other = LocalWallet()
+        other.account = SavedAccount(address: testnetAccount, cards: [card(0x11), card(0x22)])
+        #expect(CrossNetworkAccountFinder.cardsMissingFromAccount(nil, others: [other]).count == 2)
     }
 
     /// Les fichiers sont bien séparés par réseau : on ne lit jamais celui du réseau courant.

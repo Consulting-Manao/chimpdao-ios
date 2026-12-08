@@ -9,6 +9,8 @@ struct WelcomeView: View {
     let onStart: () -> Void
     /// `nil` : pas de création sans carte sur ce réseau, le lien ne s'affiche pas.
     var onWithoutCard: (() -> Void)?
+    /// Ce qui a été trouvé des cartes connues d'un autre réseau, `nil` pour l'accueil normal.
+    var note: CrossNetworkNote?
     /// Roue dentée du catalogue et du mode admin (Debug et Testing) ; `nil` en Release.
     var onDeveloper: (() -> Void)?
 
@@ -41,6 +43,29 @@ struct WelcomeView: View {
                 .padding(.top, ChimpSpacing.xxxl)
                 .padding(.horizontal, ChimpSpacing.fullScreenMargin)
                 .accessibilityAddTraits(.isHeader)
+
+            if let note {
+                // Arrivée sur un réseau où ce téléphone connaît des cartes mais pas de compte : on dit
+                // ce qui se passe, au lieu de laisser l'accueil générique donner l'impression qu'on
+                // repart de zéro (retour de Barth du 2026-12-08).
+                VStack(alignment: .leading, spacing: ChimpSpacing.xxs) {
+                    Text(verbatim: note.title)
+                        .chimpFont(.rowTitle)
+                        .foregroundStyle(.chimpOnHeaderPrimary)
+                    Text(verbatim: note.detail)
+                        .chimpFont(.bodyM)
+                        .foregroundStyle(.chimpOnHeaderSecondary)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(ChimpSpacing.m)
+                .background {
+                    RoundedRectangle(cornerRadius: ChimpRadius.panel)
+                        .fill(Color(.chimpHeaderShade))
+                }
+                .padding(.top, ChimpSpacing.l)
+                .padding(.horizontal, ChimpSpacing.fullScreenMargin)
+            }
 
             VStack(spacing: ChimpSpacing.lg) {
                 Spacer(minLength: ChimpSpacing.l)

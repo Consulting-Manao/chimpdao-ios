@@ -10,7 +10,10 @@ struct OnboardingFlow: View {
 
     var body: some View {
         NavigationStack(path: $model.path) {
-            WelcomeView(onStart: model.start, onWithoutCard: withoutCardAction, onDeveloper: developerAction)
+            WelcomeView(
+                onStart: model.start, onWithoutCard: withoutCardAction,
+                note: model.crossNetworkNote, onDeveloper: developerAction
+            )
                 .toolbar(.hidden, for: .navigationBar)
                 .task { await model.refreshPasskeyAvailability() }
                 .task { await model.findAccountFromKnownCards() }
