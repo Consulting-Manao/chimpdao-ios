@@ -230,12 +230,6 @@ extension AdminView {
     }
 }
 
-/// Clé de texte construite à l'exécution : Xcode ne l'extrait pas vers le String Catalog.
-/// Pour les composants du design system qui attendent une `LocalizedStringKey`.
-func untranslated(_ text: String) -> LocalizedStringKey {
-    LocalizedStringKey(text)
-}
-
 /// Encadré d'un résultat du mode admin.
 struct AdminPanel<Content: View>: View {
     enum Tone { case neutral, negative }

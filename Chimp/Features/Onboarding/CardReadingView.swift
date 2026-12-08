@@ -11,6 +11,15 @@ struct CardReadingView: View {
     var isReturning = false
     /// « + Add an account » (I6) : un lien « Cancel » ramène aux réglages.
     var onCancel: (() -> Void)?
+    /// « + Add an account » (I6) : rouvrir un compte par sa passkey, à côté du tap. Cartes et passkeys
+    /// sont des pairs (§5.11), donc aucun des deux n'est présenté comme l'entrée normale. `nil` : pas
+    /// de passkey ici.
+    var onUsePasskey: (() -> Void)?
+    /// Un refus de la connexion par passkey, déjà mis en mots. Un problème de carte prend sa place :
+    /// un seul message à la fois, celui du dernier geste.
+    var passkeyFailure: String?
+    /// La feuille du système est ouverte : les boutons attendent.
+    var isUsingPasskey = false
     let onScan: () -> Void
 
     var body: some View {
@@ -54,12 +63,25 @@ struct CardReadingView: View {
                 }
                 .padding(.horizontal, ChimpSpacing.fullScreenMargin)
                 .padding(.bottom, ChimpSpacing.m)
+            } else if let passkeyFailure {
+                ChimpySays(text: untranslated(passkeyFailure), pose: .head)
+                    .padding(.horizontal, ChimpSpacing.fullScreenMargin)
+                    .padding(.bottom, ChimpSpacing.m)
             }
 
             if showsScanButton {
                 ChimpButton(scanTitle, size: .large, action: onScan)
+                    .disabled(isUsingPasskey)
                     .padding(.horizontal, ChimpSpacing.fullScreenMargin)
-                    .padding(.bottom, onCancel == nil ? ChimpSpacing.lg : ChimpSpacing.xs)
+                    .padding(.bottom, onCancel == nil && onUsePasskey == nil ? ChimpSpacing.lg : ChimpSpacing.xs)
+            }
+
+            if let onUsePasskey, showsScanButton {
+                // Pas « instead of a card » : les deux ouvrent le même compte, aucun n'est le repli de l'autre.
+                ChimpButton("Open it with a passkey", kind: .linkOnHeader, action: onUsePasskey)
+                    .disabled(isUsingPasskey)
+                    .padding(.horizontal, ChimpSpacing.fullScreenMargin)
+                    .padding(.bottom, onCancel == nil ? ChimpSpacing.lg : 0)
             }
 
             if let onCancel {

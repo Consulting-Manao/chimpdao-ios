@@ -22,6 +22,10 @@ final class PasskeyOnboardingModel: FirstNameEditing {
     }
 
     var firstName = ""
+    /// « + Add an account » (I6) : la passkey choisie peut très bien être celle du compte **déjà
+    /// affiché**. Il n'y a alors rien à ouvrir, et réenregistrer le même compte ferait disparaître
+    /// l'écran sans un mot. Hors de ce parcours, rouvrir le compte courant est inoffensif.
+    var refusesCurrentAccount = false
     private(set) var phase: Phase = .idle
     /// Étape atteinte, pour l'afficher. La dernière atteinte est gardée même après un échec, pour
     /// montrer *où* ça a cassé plutôt qu'une liste vierge.
@@ -98,10 +102,14 @@ final class PasskeyOnboardingModel: FirstNameEditing {
         )
         do {
             let result = try await signIn.run()
+            if refusesCurrentAccount, session.wallet.account?.address == result.account {
+                phase = .failed(Self.alreadyOpenWording)
+                return
+            }
             try session.signIn(account: result.account, passkeys: result.passkeys)
             phase = .done(account: result.account)
         } catch {
-            phase = .failed(Self.wording(error))
+            phase = .failed(Self.signInWording(error))
         }
     }
 
@@ -121,6 +129,22 @@ final class PasskeyOnboardingModel: FirstNameEditing {
             }
         }
         return (error as? LocalizedError)?.errorDescription ?? "\(error)"
+    }
+
+    /// Les mêmes fautes, dites pour une **connexion** : rien n'était en train d'être créé, donc
+    /// « rien n'a été créé » serait à côté. Les refus de la chaîne gardent leur phrase.
+    static func signInWording(_ error: any Error) -> String {
+        guard let error = error as? PasskeyError else { return wording(error) }
+        switch error.fault {
+        case .cancelled: return String(localized: "No passkey was chosen. You can try again whenever you like.")
+        case .unsupported: return String(localized: "This iPhone cannot use passkeys. Check that it has a passcode.")
+        case .timeout, .invalid: return wording(error)
+        }
+    }
+
+    /// Le refus du compte déjà affiché. À part, pour qu'un test puisse le relire.
+    static var alreadyOpenWording: String {
+        String(localized: "That passkey opens the account you're already in. Pick another one, or tap a card.")
     }
 }
 

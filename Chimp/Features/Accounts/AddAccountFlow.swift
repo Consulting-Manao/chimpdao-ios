@@ -3,13 +3,22 @@ import SwiftUI
 /// « + Add an account · tap one of its cards » (I6) : la reconnexion de l'onboarding (A2, PIN d'une Infineon, « Welcome
 /// back! »), par-dessus le compte affiché. Quand le compte s'ouvre, l'app affiche son Wallet (l'écran principal est
 /// reconstruit pour le nouveau compte, ce parcours disparaît avec lui). Rien n'est signé ni payé.
+///
+/// Un compte ouvert par passkey se rouvre ici par sa passkey (« Open it with a passkey ») : cartes et passkeys sont
+/// des pairs (§5.11), donc aucune des deux n'est l'entrée normale de ce parcours.
 struct AddAccountFlow: View {
     @State var model: OnboardingModel
     let onCancel: () -> Void
 
     var body: some View {
         NavigationStack(path: $model.path) {
-            CardReadingView(state: model.readingState, onCancel: onCancel) {
+            CardReadingView(
+                state: model.readingState,
+                onCancel: onCancel,
+                onUsePasskey: model.canSignInWithPasskey ? { Task { await model.signInWithPasskey() } } : nil,
+                passkeyFailure: model.passkey?.failure,
+                isUsingPasskey: model.passkey?.isWorking == true
+            ) {
                 Task { await model.scan() }
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -19,6 +28,8 @@ struct AddAccountFlow: View {
             }
         }
         .task { model.openReading() }
+        // La flotte dit si ce réseau a des comptes à passkey ; sans ça, le lien reste caché.
+        .task { await model.refreshPasskeyAvailability() }
     }
 
     @ViewBuilder

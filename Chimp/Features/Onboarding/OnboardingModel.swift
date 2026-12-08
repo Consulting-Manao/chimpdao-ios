@@ -131,8 +131,9 @@ final class OnboardingModel {
     private(set) var passkey: PasskeyOnboardingModel?
     /// Ce que la recherche des cartes connues d'un autre réseau a conclu, `nil` tant qu'elle n'a pas eu lieu.
     private(set) var crossNetwork: CrossNetworkOutcome?
-    /// La flotte publie-t-elle un code de compte qui gère les passkeys ? Lu une fois au démarrage ;
-    /// tant que c'est faux, le lien de l'accueil reste caché plutôt que montré puis refusé.
+    /// La flotte publie-t-elle un code de compte qui gère les passkeys ? Lu une fois à l'ouverture de
+    /// l'écran ; tant que c'est faux, les liens « sans carte » restent cachés plutôt que montrés puis
+    /// refusés — ceux de l'accueil comme celui de « + Add an account ».
     private(set) var canCreateWithoutCard = false
 
     /// D'où vient le parcours.
@@ -151,6 +152,9 @@ final class OnboardingModel {
     /// Vérification du PIN à la reconnexion (second tap).
     private let signer: ChipSigner
     private let makeSetup: (CardChoice) throws -> AccountSetupModel
+    /// La feuille des passkeys. `SystemPasskeyAuthenticator` dans l'app, un faux dans les tests —
+    /// comme chaque service de `Core/`, pour que les écrans tournent sans vraie passkey.
+    private let passkeyAuthenticator: any PasskeyAuthenticator
     /// Chaîne de l'ajout d'une carte ; `nil` : « Join » reste grisé (« Coming soon »).
     private let joinService: AddCardService?
     /// Prix en dollars des soldes d'une carte cadeau (H1) ; `nil` : montants par actif.
@@ -164,9 +168,11 @@ final class OnboardingModel {
         joinService: AddCardService? = nil,
         oracle: PriceOracle? = nil,
         mode: Mode = .onboarding,
+        passkeyAuthenticator: any PasskeyAuthenticator = SystemPasskeyAuthenticator(),
         makeSetup: @escaping (CardChoice) throws -> AccountSetupModel
     ) {
         self.mode = mode
+        self.passkeyAuthenticator = passkeyAuthenticator
         self.oracle = oracle
         self.session = session
         self.reader = reader
@@ -249,6 +255,8 @@ final class OnboardingModel {
     /// Lit la carte, puis demande au réseau qui elle est (lecture seule, rien n'est signé ni payé).
     func scan() async {
         guard !isBusy else { return }
+        // Un seul message à la fois : un refus de passkey ne survit pas au geste suivant.
+        passkey?.dismissFailure()
         readingState = .scanning
         let card: ChipKeyInfo
         do {
@@ -559,10 +567,10 @@ final class OnboardingModel {
 
     // MARK: Sans carte (§5.8 et §5.9)
 
-    /// Lit la flotte pour savoir si la création sans carte a un sens sur ce réseau. Silencieux : une
-    /// lecture ratée laisse simplement le lien caché.
+    /// Lit la flotte pour savoir si les comptes sans carte ont un sens sur ce réseau — en créer un
+    /// comme en rouvrir un. Silencieux : une lecture ratée laisse simplement le lien caché.
     func refreshPasskeyAvailability() async {
-        guard mode == .onboarding, PasskeyAvailability.isConfigured(session.config) else { return }
+        guard PasskeyAvailability.isConfigured(session.config) else { return }
         let config = session.config
         let reader = ChainFleetReader(
             reader: SimulationReader(client: SorobanClient(config: config), source: config.feePayer),
@@ -612,9 +620,42 @@ final class OnboardingModel {
         card.name ?? String(localized: "your card")
     }
 
+    // MARK: Sans carte, depuis « + Add an account » (I6)
+
+    /// La connexion par passkey est-elle proposée à côté du tap ?
+    ///
+    /// Cartes et passkeys sont des **pairs** (§5.11) : un compte ouvert par passkey doit pouvoir se
+    /// rouvrir ici, sinon la seule façon d'y revenir serait d'avoir une carte — ce qui ferait de la
+    /// carte l'entrée « normale ».
+    ///
+    /// Même signal que la création, pour une raison simple : une passkey ne peut exister sur un réseau
+    /// que si un compte a pu y naître. Là où la flotte ne publie pas de code de compte — le mainnet
+    /// aujourd'hui —, il n'y a aucun compte à passkey à rouvrir, donc le lien reste caché plutôt que
+    /// montré puis refusé.
+    var canSignInWithPasskey: Bool {
+        Self.offersPasskeySignIn(mode: mode, networkHasPasskeyAccounts: canCreateWithoutCard)
+    }
+
+    /// La décision, sans réseau ni écran. Dans l'onboarding la passkey a ses propres écrans
+    /// (« I don't have a card yet », puis « I already have one ») : A2 n'a pas à la proposer deux fois.
+    static func offersPasskeySignIn(mode: Mode, networkHasPasskeyAccounts: Bool) -> Bool {
+        mode == .addAccount && networkHasPasskeyAccounts
+    }
+
+    /// « Use a passkey instead » : la personne choisit sa passkey, la chaîne dit quel compte elle
+    /// ouvre, et ce compte s'ouvre sur ce téléphone (le Wallet remplace ce parcours).
+    func signInWithPasskey() async {
+        guard canSignInWithPasskey else { return }
+        let model = passkey ?? PasskeyOnboardingModel(session: session, authenticator: passkeyAuthenticator)
+        // Ici, la passkey du compte déjà affiché est un refus à expliquer, pas un rechargement muet.
+        model.refusesCurrentAccount = true
+        passkey = model
+        await model.signIn()
+    }
+
     /// « I don't have a card yet ».
     func startWithoutCard() {
-        passkey = passkey ?? PasskeyOnboardingModel(session: session)
+        passkey = passkey ?? PasskeyOnboardingModel(session: session, authenticator: passkeyAuthenticator)
         path.append(.passkeyStart)
     }
 
