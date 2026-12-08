@@ -140,6 +140,57 @@ struct CrossNetworkAccountTests {
         #expect(resolver.asked.isEmpty, "Aucune lecture inutile")
     }
 
+    /// Le cas que Barth a soulevé : deux cartes réunies sur un compte du testnet peuvent très bien
+    /// appartenir à **deux comptes différents** sur le mainnet, parce que le regroupement des cartes
+    /// en compte est propre à chaque chaîne. En ouvrir un au hasard cacherait l'autre : on n'ouvre
+    /// rien et on laisse la personne taper la carte qu'elle veut.
+    @Test func cardsPointingToDifferentAccountsOpenNothing() async {
+        var other = LocalWallet()
+        other.account = SavedAccount(address: testnetAccount, cards: [card(0x11), card(0x22)])
+
+        let resolver = FakeResolver()
+        resolver.accounts[key(0x11)] = mainnetAccount
+        resolver.accounts[key(0x22)] = "CDIFFERENT"
+
+        let session = session()
+        let found = await CrossNetworkSignIn(
+            session: session, resolver: resolver, otherWallets: { _ in [other] }
+        ).run()
+
+        #expect(found == nil, "Deux comptes possibles : on ne choisit pas à la place de la personne")
+        #expect(session.wallet.account == nil)
+        #expect(resolver.asked.count == 2, "Les deux cartes ont été interrogées, pas seulement la première")
+    }
+
+    /// Deux cartes qui, ici aussi, sont sur le même compte : aucune ambiguïté, il s'ouvre.
+    @Test func twoCardsOnTheSameAccountOpenIt() async {
+        var other = LocalWallet()
+        other.account = SavedAccount(address: testnetAccount, cards: [card(0x11), card(0x22)])
+
+        let resolver = FakeResolver()
+        resolver.accounts[key(0x11)] = mainnetAccount
+        resolver.accounts[key(0x22)] = mainnetAccount
+
+        let session = session()
+        #expect(await CrossNetworkSignIn(
+            session: session, resolver: resolver, otherWallets: { _ in [other] }
+        ).run() == mainnetAccount)
+    }
+
+    /// Une seule des deux cartes a un compte ici : pas d'ambiguïté, il s'ouvre.
+    @Test func oneCardWithAnAccountIsEnough() async {
+        var other = LocalWallet()
+        other.account = SavedAccount(address: testnetAccount, cards: [card(0x11), card(0x22)])
+
+        let resolver = FakeResolver()
+        resolver.accounts[key(0x22)] = mainnetAccount
+
+        let session = session()
+        #expect(await CrossNetworkSignIn(
+            session: session, resolver: resolver, otherWallets: { _ in [other] }
+        ).run() == mainnetAccount)
+    }
+
     /// Les fichiers sont bien séparés par réseau : on ne lit jamais celui du réseau courant.
     @Test func onlyOtherNetworksAreRead() async {
         let session = session()

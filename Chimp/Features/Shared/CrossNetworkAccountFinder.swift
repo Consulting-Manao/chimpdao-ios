@@ -46,8 +46,18 @@ struct CrossNetworkSignIn {
     /// Injecté dans les tests ; en vrai, les fichiers des autres réseaux.
     var otherWallets: (StellarNetwork) -> [LocalWallet] = CrossNetworkAccountFinder.otherNetworkWallets
 
-    /// L'adresse ouverte, ou `nil` si aucune carte connue n'a de compte ici. Silencieux : une lecture
-    /// ratée laisse simplement l'onboarding normal se présenter, elle ne montre jamais d'erreur.
+    /// L'adresse ouverte, ou `nil` si aucune carte connue n'a de compte ici — ou si elles n'en
+    /// désignent pas le **même**.
+    ///
+    /// Ce dernier cas est la raison pour laquelle on interroge **toutes** les cartes au lieu de
+    /// s'arrêter à la première. Deux cartes réunies sur un compte d'un réseau ne le sont pas
+    /// forcément sur un autre : le regroupement des cartes en compte est un fait **propre à chaque
+    /// chaîne**, écrit par une signature sur cette chaîne. Si les cartes connues désignent ici deux
+    /// comptes différents, en ouvrir un au hasard cacherait l'autre. On laisse alors l'accueil
+    /// normal : la personne tape la carte qu'elle veut, et choisit elle-même.
+    ///
+    /// Silencieux : une lecture ratée laisse simplement l'onboarding se présenter, elle ne montre
+    /// jamais d'erreur.
     @discardableResult
     func run() async -> String? {
         // Un compte est déjà ouvert sur ce réseau : il n'y a rien à retrouver.
@@ -55,17 +65,21 @@ struct CrossNetworkSignIn {
 
         let cards = otherWallets(session.network).flatMap(CrossNetworkAccountFinder.knownCards(in:))
         var seen = Set<String>()
+        var found: [(account: String, card: SavedCard)] = []
         for card in cards where seen.insert(card.publicKey).inserted {
             guard let bytes = Data(hex: card.publicKey), let key = try? ChipPublicKey(bytes) else { continue }
             // Aucun indice : le compte d'un autre réseau n'existe pas ici, le proposer ferait perdre
             // une lecture et pourrait faire conclure à tort.
             guard let resolution = try? await resolver.resolve(key, hint: nil) else { continue }
             guard case .signIn(let account, _) = resolution else { continue }
-            // La carte garde le nom et la couleur qu'elle avait sur l'autre réseau : c'est le même
-            // objet dans la main de la personne.
-            try? session.signIn(account: account, card: card)
-            return account
+            found.append((account, card))
         }
-        return nil
+
+        let accounts = Set(found.map(\.account))
+        guard accounts.count == 1, let account = accounts.first else { return nil }
+        // La carte garde le nom et la couleur qu'elle avait sur l'autre réseau : c'est le même objet
+        // dans la main de la personne. Les autres cartes du même compte viendront de la chaîne.
+        try? session.signIn(account: account, card: found[0].card)
+        return account
     }
 }
