@@ -91,8 +91,14 @@ enum ChipError: Error, Equatable, Sendable {
     case invalidPINLength
     /// Infineon : mauvais PIN (`63 Cx`, x = essais restants).
     case wrongPIN(retriesLeft: Int)
-    /// Infineon : PIN bloqué (`69 83`).
+    /// Infineon : PIN bloqué (`69 83`). Il reste le PUK (UNLOCK PIN).
     case pinLocked
+    /// Infineon : le PUK saisi ne fait pas 8 octets (16 caractères hexadécimaux). Rien n'a été envoyé à la carte.
+    case invalidPUK
+    /// Infineon : mauvais PUK à UNLOCK PIN (`63 Cx`, x = essais restants). Chaque essai se compte.
+    case wrongPUK(retriesLeft: Int)
+    /// Infineon : `69 83` à UNLOCK PIN, trop de PUK faux. La carte ne se rouvrira plus, par aucun code.
+    case cardLockedForGood
     /// Infineon : la carte a un PIN et il n'a pas été donné (`69 85` au SIGN).
     case pinRequired
     /// Infineon : SET PIN refusé d'avance, la carte a déjà un PIN (rien n'a été envoyé).
@@ -132,6 +138,9 @@ extension ChipError: LocalizedError {
         case .invalidPINLength: "The PIN must be 4 to 62 characters."
         case .wrongPIN(let retries): "Wrong PIN, \(retries) tries left."
         case .pinLocked: "The PIN is locked."
+        case .invalidPUK: "The unlock code is 16 hex characters. Nothing was sent to the card."
+        case .wrongPUK(let retries): "Wrong unlock code, \(retries) tries left."
+        case .cardLockedForGood: "This card is locked for good: no unlock code will open it any more."
         case .pinRequired: "This card needs its PIN to sign."
         case .pinAlreadySet: "This card already has a PIN. Nothing was changed."
         case .pinUnsupported: "This chip has no PIN."
