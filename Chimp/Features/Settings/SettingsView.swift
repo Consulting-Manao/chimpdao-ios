@@ -408,7 +408,7 @@ struct SettingsView: View {
         AccessibilityNotification.Announcement(String(localized: "Real bananas are coming soon!")).post()
     }
 
-    // MARK: Liens (maquette : « Terms Privacy Licenses Help » ; « Terms » remplacé par « Support », 2026-10-20)
+    // MARK: Liens (maquette : « Terms Privacy Licenses Help » ; l'aide est la page Support du site, 2026-12-11)
 
     private var links: some View {
         ViewThatFits(in: .horizontal) {
@@ -420,14 +420,11 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var linkItems: some View {
-        webLink("Support", PublicPages.support)
-        webLink("Privacy", PublicPages.privacy)
+        Link(destination: PublicPages.terms) { linkLabel("Terms") }
+        Link(destination: PublicPages.privacy) { linkLabel("Privacy") }
         Button { isShowingLicenses = true } label: { linkLabel("Licenses") }
             .buttonStyle(ChimpPressableStyle())
-        if let help = SettingsModel.helpURL {
-            Link(destination: help) { linkLabel("Help") }
-                .accessibilityHint(Text("Writes an email to \(SettingsModel.helpEmail)"))
-        }
+        Link(destination: PublicPages.support) { linkLabel("Support") }
     }
 
     private func linkLabel(_ title: LocalizedStringKey) -> some View {
@@ -435,24 +432,6 @@ struct SettingsView: View {
             .chimpFont(.buttonSmall)
             .underline()
             .foregroundStyle(.chimpTextPrimary)
-            .frame(minHeight: ChimpSize.minimumTouchTarget)
-    }
-
-    /// Une page web publique, ou « to add » tant que son adresse manque.
-    @ViewBuilder
-    private func webLink(_ title: LocalizedStringKey, _ url: URL?) -> some View {
-        if let url {
-            Link(destination: url) { linkLabel(title) }
-        } else {
-            toAdd(title)
-        }
-    }
-
-    /// Lien prévu dont l'URL manque encore : affiché pour qu'on y pense, pas un bouton.
-    private func toAdd(_ title: LocalizedStringKey) -> some View {
-        (Text(title) + Text(verbatim: " · ") + Text("to add"))
-            .chimpFont(.captionS)
-            .foregroundStyle(.chimpTextSecondary)
             .frame(minHeight: ChimpSize.minimumTouchTarget)
     }
 

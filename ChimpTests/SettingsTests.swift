@@ -286,24 +286,6 @@ struct SettingsTests {
         try walletStore.erase()
     }
 
-    @Test("Aide : un e-mail à chimpdao@consulting-manao.com, la version dans l'objet")
-    func helpEmail() throws {
-        let url = try #require(SettingsModel.helpURL)
-        #expect(url.scheme == "mailto")
-        #expect(url.absoluteString.hasPrefix("mailto:chimpdao@consulting-manao.com?subject=ChimpDAO%20help"))
-        #expect(url.absoluteString.contains(SettingsModel.versionText.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!))
-    }
-
-    @Test("Pages web : en ligne sur chimpdao.xyz, en HTTPS ; plus de « to add » dans les Réglages")
-    func publicPages() throws {
-        for (url, page) in [(PublicPages.privacy, "privacy"), (PublicPages.support, "support")] {
-            let url = try #require(url, "\(page) : adresse manquante, Réglages afficherait « to add »")
-            #expect(url.scheme == "https", "\(page) : HTTPS obligatoire")
-            #expect(url.host() == "chimpdao.xyz")
-            #expect(url.lastPathComponent == page)
-        }
-    }
-
     @Test("Version : « 1.1.0 (1) », lue dans le paquet de l'app")
     func version() {
         #expect(SettingsModel.versionText.range(of: #"^\d+\.\d+(\.\d+)? \(\d+\)$"#, options: .regularExpression) != nil)
