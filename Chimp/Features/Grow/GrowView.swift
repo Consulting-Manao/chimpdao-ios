@@ -49,7 +49,7 @@ struct GrowView: View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    GrowHeader(total: total, onToggleAmounts: onToggleAmounts)
+                    GrowHeader(total: total, isLoss: isLoss, onToggleAmounts: onToggleAmounts)
                         .onGeometryChange(for: CGFloat.self) { max(0, $0.frame(in: .global).minY) } action: { pull.distance = $0 }
                     pills
                     content
@@ -86,6 +86,8 @@ struct GrowView: View {
     private var pots: [GrowPot] { model.pots }
     private var drawers: [SendDrawer] { model.potDrawers }
     private var total: Decimal? { pots.isEmpty ? nil : GrowPots.totalUSD(pots, xlmUSD: model.xlmUSD, btcUSD: model.btcUSD) }
+    /// Le total en rouge seulement s'il est négatif à cause d'une vraie baisse, jamais pour les centimes d'un dépôt.
+    private var isLoss: Bool { (total?.truncated(to: 2) ?? 0) < 0 && pots.contains { Self.trend($0) == .down } }
 
     // MARK: Pastilles
 
@@ -190,7 +192,7 @@ struct GrowView: View {
             if let value = pot.value {
                 // Le CETES montre l'évolution de son prix en pourcentage : pas un montant, toujours visible.
                 ChimpPotAmount(
-                    amount: Self.amount(value, pot: pot, locale: locale), chip: Self.chip(pot, locale: locale), isNegative: Self.isNegative(pot),
+                    amount: Self.amount(value, pot: pot, locale: locale), chip: Self.chip(pot, locale: locale), trend: Self.trend(pot),
                     chipIsAmount: !pot.mark.tracksPrice
                 )
             }
@@ -311,24 +313,43 @@ struct GrowView: View {
         return pot.growth.map { changeText($0, asset: pot.asset, locale: locale) }
     }
 
-    static func isNegative(_ pot: GrowPot) -> Bool {
-        (pot.mark.tracksPrice ? pot.priceChange : pot.growth).map { $0 < 0 } ?? false
+    /// Un creux de moins de 1 % sous ce qui est entré n'a rien d'alarmant : au dépôt, la part est arrondie vers le bas, et
+    /// un prix bouge un peu chaque jour. Il s'affiche avec son signe, sans rouge (Pamphile, 2026-12-11).
+    static let dipTolerance = Decimal(string: "0.01")!
+
+    /// Ce qu'a fait le pot, jugé sur ce qui s'affiche : un « 0 » est plat, un petit creux aussi, le rouge est pour une
+    /// vraie baisse.
+    static func trend(_ pot: GrowPot) -> ChimpTrend {
+        guard let shown = shownChange(pot), shown != 0 else { return .flat }
+        if shown > 0 { return .up }
+        guard !pot.mark.tracksPrice else { return -shown > dipTolerance ? .down : .flat }
+        guard let putIn = pot.putIn, putIn > 0 else { return .down }
+        return -shown / putIn > dipTolerance ? .down : .flat
     }
 
-    /// « +0.62% », « −0.10% ».
+    /// Le changement tel que l'écran le montre (tronqué) : en fraction du prix pour CETES et USDY, dans l'actif du pot
+    /// sinon.
+    static func shownChange(_ pot: GrowPot) -> Decimal? {
+        pot.mark.tracksPrice
+            ? pot.priceChange?.truncated(to: 4)
+            : pot.growth?.truncated(to: SendAsset.displayedDigits(code: pot.asset.code))
+    }
+
+    /// « + », « − » (moins typographique) ou rien : le signe de ce qui s'affiche, jamais « −0 ».
+    private static func sign(_ shown: Decimal) -> String {
+        shown > 0 ? "+" : (shown < 0 ? "\u{2212}" : "")
+    }
+
+    /// « +0.62% », « −0.10% », « 0.00% » (tronqué au centième de point).
     static func percent(_ fraction: Decimal, locale: Locale) -> String {
-        let value = NSDecimalNumber(decimal: abs(fraction) * 100).doubleValue
-        let sign = fraction > 0 ? "+" : (fraction < 0 ? "\u{2212}" : "")
-        return sign + value.formatted(.number.precision(.fractionLength(2)).locale(locale)) + "%"
+        let shown = fraction.truncated(to: 4)
+        return sign(shown) + NSDecimalNumber(decimal: abs(shown) * 100).doubleValue.formatted(.number.precision(.fractionLength(2)).locale(locale)) + "%"
     }
 
-    /// « +$1.51 », « −$0.20 » (tronqué au centime).
+    /// « +$1.51 », « −$0.20 », « $0.00 » (tronqué au centime).
     static func dollars(_ amount: Decimal, locale: Locale) -> String {
-        var value = abs(amount)
-        var cents = Decimal()
-        NSDecimalRound(&cents, &value, 2, .down)
-        let sign = amount > 0 ? "+" : (amount < 0 ? "\u{2212}" : "")
-        return sign + "$" + NSDecimalNumber(decimal: cents).doubleValue.formatted(.number.precision(.fractionLength(2)).locale(locale))
+        let cents = amount.truncated(to: 2)
+        return sign(cents) + "$" + NSDecimalNumber(decimal: abs(cents)).doubleValue.formatted(.number.precision(.fractionLength(2)).locale(locale))
     }
 
     static func shortTitle(_ drawer: SendDrawer) -> String {
@@ -338,8 +359,8 @@ struct GrowView: View {
 
     /// « +0.12 XLM », « −0.03 XLM », « 0 XLM » : l'évolution réelle, en quantité (2 décimales, tronquée).
     static func changeText(_ change: Decimal, asset: SendAsset, locale: Locale) -> String {
-        let sign = change > 0 ? "+" : (change < 0 ? "\u{2212}" : "")
-        return sign + asset.displayedWithCode(abs(change), locale: locale)
+        let shown = change.truncated(to: SendAsset.displayedDigits(code: asset.code))
+        return sign(shown) + asset.displayedWithCode(abs(shown), locale: locale)
     }
 }
 
@@ -348,6 +369,7 @@ struct GrowView: View {
 struct GrowHeader: View {
     static let patternOpacity = 0.14
     let total: Decimal?
+    var isLoss = false
     var onToggleAmounts: (() -> Void)? = nil
 
     @Environment(\.locale) private var locale
@@ -365,7 +387,7 @@ struct GrowHeader: View {
                 if let total {
                     Text(verbatim: ChimpPrivacy.amount(GrowView.dollars(total, locale: locale), hidden: hidesAmounts))
                         .chimpFont(.growTotal)
-                        .foregroundStyle(total < 0 ? Color(.chimpNegative) : Color(.chimpTicketPaper))
+                        .foregroundStyle(isLoss ? Color(.chimpNegative) : Color(.chimpTicketPaper))
                         .shadow(color: Color(.chimpGrowShade), radius: 0, x: 0, y: 4)
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)

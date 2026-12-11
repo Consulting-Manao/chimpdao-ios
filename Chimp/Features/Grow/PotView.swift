@@ -83,6 +83,14 @@ struct PotView: View {
         .chimpSheet(isPresented: $isShowingInfo, fitsContent: true) { info }
     }
 
+    private static func color(_ trend: ChimpTrend) -> Color {
+        switch trend {
+        case .up: Color(.chimpPositive)
+        case .flat: Color(.chimpTicketInk)
+        case .down: Color(.chimpNegative)
+        }
+    }
+
     // MARK: En-tête et courbe
 
     private var header: some View {
@@ -144,7 +152,7 @@ struct PotView: View {
                     if let line = PotText.sinceLine(pot, locale: locale) {
                         Text(verbatim: ChimpPrivacy.amount(line, hidden: hidesAmounts))
                             .chimpFont(.rowTitle)
-                            .foregroundStyle(GrowView.isNegative(pot) ? Color(.chimpNegative) : Color(.chimpPositive))
+                            .foregroundStyle(Self.color(GrowView.trend(pot)))
                             .padding(.top, 6)
                     }
                 } else {
@@ -362,10 +370,14 @@ enum PotText {
             return String(localized: "I don't know what you put in from this phone, so I only show what you have now.")
         }
         let change = GrowView.changeText(growth, asset: pot.asset, locale: locale)
-        if growth < 0 {
-            return String(localized: "It went down by \(pot.asset.displayedWithCode(-growth, locale: locale)). I show it as it is: it can go back up, or not.")
+        let shown = GrowView.shownChange(pot) ?? growth
+        if GrowView.trend(pot) == .down {
+            return String(localized: "It went down by \(pot.asset.displayedWithCode(-shown, locale: locale)). I show it as it is: it can go back up, or not.")
         }
-        if growth == 0 {
+        if shown < 0 {
+            return String(localized: "A tiny bit under what you put in. Right after planting that's normal: your share is rounded down when it goes in.")
+        }
+        if shown == 0 {
             return String(localized: "Nothing has grown yet. I'll only show what really happens.")
         }
         switch pot.mark {

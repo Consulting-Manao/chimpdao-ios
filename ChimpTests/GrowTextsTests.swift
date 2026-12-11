@@ -43,14 +43,21 @@ struct GrowTextsTests {
         #expect(GrowView.potNumber(Decimal(string: "500.849")!, asset: .usdc, locale: us) == "500.84", "Les autres pots gardent deux décimales")
     }
 
-    @Test("Pastille : croissance réelle en quantité, évolution du prix pour les CETES, rouge si négative, rien sans base")
+    @Test("Pastille : un dépôt qui arrondit à 0 est un 0 neutre, un petit creux reste neutre, le rouge pour une vraie baisse")
     func chip() {
         let up = pot(.defindex, value: "50.12", putIn: 50)
         #expect(GrowView.chip(up, locale: us) == "+0.12 XLM")
-        #expect(!GrowView.isNegative(up))
-        let down = pot(.xoxno, value: "19.97", putIn: 20)
-        #expect(GrowView.chip(down, locale: us)?.hasPrefix("\u{2212}") == true)
-        #expect(GrowView.isNegative(down))
+        #expect(GrowView.trend(up) == .up)
+        let rounded = pot(.xoxno, value: "19.9999999", putIn: 20)
+        #expect(GrowView.chip(rounded, locale: us) == "0 USDC")
+        #expect(GrowView.trend(rounded) == .flat)
+        let dip = pot(.xoxno, value: "19.97", putIn: 20)
+        #expect(GrowView.chip(dip, locale: us) == "\u{2212}0.03 USDC")
+        #expect(GrowView.trend(dip) == .flat, "−0,15 % : l'arrondi d'un dépôt, pas une alerte")
+        let down = pot(.xoxno, value: "19.5", putIn: 20)
+        #expect(GrowView.trend(down) == .down)
+        #expect(GrowView.trend(pot(.etherfuse, value: "100", basis: 1, price: Decimal(string: "0.99999"))) == .flat)
+        #expect(GrowView.trend(pot(.etherfuse, value: "100", basis: 1, price: Decimal(string: "0.98"))) == .down)
         let cetes = pot(.etherfuse, value: "100", basis: 1, price: Decimal(string: "1.0063"))
         #expect(GrowView.chip(cetes, locale: us) == "Price +0.63%")
         #expect(GrowView.chip(pot(.defindex, value: "50"), locale: us) == nil)
@@ -60,8 +67,10 @@ struct GrowTextsTests {
     func signs() {
         #expect(GrowView.percent(Decimal(string: "-0.001")!, locale: us) == "\u{2212}0.10%")
         #expect(GrowView.percent(0, locale: us) == "0.00%")
+        #expect(GrowView.percent(Decimal(string: "-0.00001")!, locale: us) == "0.00%", "Jamais « −0.00% »")
         #expect(GrowView.dollars(Decimal(string: "5.689")!, locale: us) == "+$5.68")
         #expect(GrowView.dollars(Decimal(string: "-0.209")!, locale: us) == "\u{2212}$0.20")
         #expect(GrowView.dollars(0, locale: us) == "$0.00")
+        #expect(GrowView.dollars(Decimal(string: "-0.004")!, locale: us) == "$0.00", "Jamais « −$0.00 »")
     }
 }

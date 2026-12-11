@@ -47,8 +47,9 @@ struct PotTextTests {
         #expect(PotText.chimpyLine(pot(.defindex, value: "50.12", putIn: 50), locale: us) == "That +0.12 XLM really happened. Next week it could be more, or less.")
         #expect(PotText.chimpyLine(pot(.xoxno, value: "500.84", putIn: 500), locale: us) == "Borrowers paid that +0.84 USDC back. No promises about next week.")
         #expect(PotText.chimpyLine(pot(.xoxno, value: "500", putIn: 500), locale: us).hasPrefix("Nothing has grown yet"))
-        let down = PotText.chimpyLine(pot(.defindex, value: "49.97", putIn: 50), locale: us)
-        #expect(down.hasPrefix("It went down by 0.03 XLM"))
+        #expect(PotText.chimpyLine(pot(.defindex, value: "49.97", putIn: 50), locale: us).hasPrefix("A tiny bit under"))
+        #expect(PotText.chimpyLine(pot(.defindex, value: "49.9999999", putIn: 50), locale: us).hasPrefix("Nothing has grown yet"))
+        #expect(PotText.chimpyLine(pot(.defindex, value: "48", putIn: 50), locale: us).hasPrefix("It went down by 2 XLM"))
         #expect(PotText.chimpyLine(pot(.xoxno, value: nil, state: .needsRenewal), locale: us).contains("still there"))
     }
 

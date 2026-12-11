@@ -62,19 +62,22 @@ struct ChimpProtocolLogo: View {
     }
 }
 
-/// « +0.12 XLM » dans sa pastille verte (rouge si la valeur a baissé).
+/// Ce qu'a fait une valeur : montée (vert), plate ou à peine en dessous (neutre), vraiment baissée (rouge).
+enum ChimpTrend { case up, flat, down }
+
+/// « +0.12 XLM » dans sa pastille : verte, neutre (« 0 XLM », un petit creux) ou rouge.
 struct ChimpGrowthChip: View {
     let text: String
-    var isNegative = false
+    var trend = ChimpTrend.up
 
     var body: some View {
         Text(verbatim: text)
             .chimpFont(.chip)
             .lineLimit(1)
-            .foregroundStyle(isNegative ? Color(.chimpTicketPaper) : Color(.chimpTicketInk))
+            .foregroundStyle(trend == .down ? Color(.chimpTicketPaper) : Color(.chimpTicketInk))
             .padding(.horizontal, 9)
             .padding(.vertical, 2)
-            .background(Capsule().fill(isNegative ? Color(.chimpNegative) : Color(.chimpCardLeaf)))
+            .background(Capsule().fill(trend == .up ? Color(.chimpCardLeaf) : (trend == .down ? Color(.chimpNegative) : Color(.chimpTicketPaper))))
             .overlay { Capsule().strokeBorder(Color(.chimpOutline), lineWidth: ChimpBorder.thin) }
     }
 }
@@ -107,7 +110,7 @@ struct ChimpPotCard<Trailing: View>: View {
 struct ChimpPotAmount: View {
     let amount: String
     var chip: String?
-    var isNegative = false
+    var trend = ChimpTrend.up
     /// La pastille dit un montant (« +0.12 XLM ») : masquée aussi par l'œil. Un pourcentage reste visible.
     var chipIsAmount = true
     @Environment(\.chimpHidesAmounts) private var hidesAmounts
@@ -115,7 +118,7 @@ struct ChimpPotAmount: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
             Text(verbatim: ChimpPrivacy.amount(amount, hidden: hidesAmounts)).chimpFont(.potAmount).foregroundStyle(.chimpTextPrimary).lineLimit(1).fixedSize()
-            if let chip { ChimpGrowthChip(text: chipIsAmount ? ChimpPrivacy.amount(chip, hidden: hidesAmounts) : chip, isNegative: isNegative).fixedSize() }
+            if let chip { ChimpGrowthChip(text: chipIsAmount ? ChimpPrivacy.amount(chip, hidden: hidesAmounts) : chip, trend: trend).fixedSize() }
         }
         // Le montant garde sa taille : c'est le nom du protocole qui cède la place.
         .layoutPriority(1)
