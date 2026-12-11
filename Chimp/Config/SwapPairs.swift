@@ -5,8 +5,8 @@ import Foundation
 /// avec tout.
 ///
 /// Testnet : relevé le 2026-11-05 en demandant un devis pour chaque paire à Soroswap et Aquarius (les copies de
-/// `tools/grow-testnet` n'ont de pool qu'avec l'USDC, et xSolvBTC seulement avec SolvBTC). Mainnet : rien de restreint
-/// tant que ses routes ne sont pas relevées de la même façon.
+/// `tools/grow-testnet` n'ont de pool qu'avec l'USDC, et xSolvBTC seulement avec SolvBTC). Mainnet, relevé le 2026-12-11 :
+/// XLM ↔ USDC seulement ; la paire CETES de Soroswap est vide (0,06 USDC), donc les CETES s'y voient sans s'échanger.
 enum SwapPairs {
     /// Code de l'actif → ses partenaires, le préféré d'abord.
     static func restricted(on network: StellarNetwork) -> [String: [String]] {
@@ -19,8 +19,13 @@ enum SwapPairs {
                 "xSolvBTC": ["SolvBTC"],
             ]
         case .mainnet:
-            [:]
+            ["CETES": []]
         }
+    }
+
+    /// Cet actif a-t-il au moins une route ? Sinon l'app le montre (solde, pot, prix) mais ne propose jamais de l'échanger.
+    static func isSwappable(_ code: String, on network: StellarNetwork) -> Bool {
+        restricted(on: network)[code]?.isEmpty != true
     }
 
     /// Les deux actifs ont-ils une route l'un vers l'autre (dans les deux sens) ?

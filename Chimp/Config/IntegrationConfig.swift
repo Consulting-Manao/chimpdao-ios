@@ -43,7 +43,7 @@ struct IntegrationConfig: Equatable, Sendable {
 
     /// Etherfuse, version légère : stablebonds obtenus par swap et affichés ; ni émission ni rachat (KYC).
     struct Etherfuse: Equatable, Sendable {
-        /// Émetteur sandbox (`sand.etherfuse.com`). Clawback activé : l'émetteur peut reprendre ou geler les jetons.
+        /// Testnet : émetteur sandbox (`sand.etherfuse.com`) ; mainnet : `etherfuse.com`. Clawback activé : l'émetteur peut reprendre ou geler les jetons.
         let issuer: String
         let stablebonds: [Stablebond]
         /// API publique d'Etherfuse, sans clé (points d'accès `/lookup/…`, « Public. No API key required. » dans
@@ -301,7 +301,14 @@ struct IntegrationConfig: Equatable, Sendable {
                 assetCode: "XLM", name: "XLM vault", underlyingProtocols: ["DeFindex", "Blend"],
                 strategy: "CDPWNUW7UMCSVO36VAJSQHQECISPJLCVPDASKHRC5SEROAAZDUQ5DG2Z"
             ),
-        ]
+        ],
+        // Les CETES d'Etherfuse, **montrés mais pas échangeables** (`SwapPairs`) : leur pool Soroswap est vide. L'émetteur
+        // est celui du `stellar.toml` d'etherfuse.com ; il peut geler et reprendre (clawback), relu sur Horizon.
+        etherfuse: Etherfuse(
+            issuer: "GCRYUGD5NVARGXT56XEZI5CIFCQETYHAPQQTHO2O3IQZTHDH4LATMYWC",
+            stablebonds: [Stablebond(code: "CETES", contract: "CAL6ER2TI6CTRAY6BFXWNWA7WTYXUXTQCHUBCIBU5O6KM3HJFG6Z6VXV")],
+            priceAPI: URL(string: "https://api.etherfuse.com")!
+        )
     )
 
     /// Les intégrations du réseau.

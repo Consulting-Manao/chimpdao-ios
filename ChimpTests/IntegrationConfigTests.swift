@@ -49,6 +49,12 @@ struct IntegrationConfigTests {
         #expect(integrations.defindexVaults[0].underlyingProtocols == ["DeFindex", "Blend"])
         #expect(mainnet.vaultLabels[integrations.defindexVaults[0].vault]?.name == "DeFindex XLM")
 
+        // CETES : le contrat est bien le SAC de cet émetteur sur ce réseau, et le prix vient de la production.
+        #expect(integrations.etherfuse?.issuer == "GCRYUGD5NVARGXT56XEZI5CIFCQETYHAPQQTHO2O3IQZTHDH4LATMYWC")
+        #expect(integrations.etherfuse?.stablebonds.map(\.contract) == ["CAL6ER2TI6CTRAY6BFXWNWA7WTYXUXTQCHUBCIBU5O6KM3HJFG6Z6VXV"])
+        #expect(integrations.etherfuse?.priceAPI.absoluteString == "https://api.etherfuse.com")
+        #expect(mainnet.issuedAssets.map(\.code) == ["CETES"])
+
         #expect(integrations.aquarius == nil && integrations.xoxno == nil && integrations.sentora == nil)
         #expect(integrations.ondo == nil && integrations.solv == nil && integrations.redstone == nil)
         #expect(integrations.cctp == nil && integrations.nearIntents == nil && integrations.rozo == nil)
@@ -87,11 +93,11 @@ struct IntegrationConfigTests {
     @Test("Le swap ne propose que les actifs connus du réseau : tous sur le testnet, XLM et USDC sur le mainnet")
     func swapAssetsFollowTheNetwork() throws {
         func offered(_ config: ChimpNetworkConfig) throws -> [SendAsset] {
-            SendAsset.swappable(amongCodes: try SACClient.stellarAssets(config: config).map(\.code))
+            SendAsset.swappable(amongCodes: try SACClient.stellarAssets(config: config).map(\.code), on: config.network)
         }
         #expect(try offered(.testnet) == SendAsset.swappable)
         #expect(try offered(try ChimpNetworkConfig.mainnetDraft.complete()) == [.xlm, .usdc])
-        #expect(SendAsset.swappable(amongCodes: []).isEmpty)
+        #expect(SendAsset.swappable(amongCodes: [], on: .testnet).isEmpty)
     }
 
     @Test("Problèmes détectés : adresse mal formée, adresse répétée ou de ChimpDAO, actif inconnu, SAC qui ne correspond pas")

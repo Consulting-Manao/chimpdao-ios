@@ -131,6 +131,29 @@ struct SavingsTests {
 
     // MARK: Grow
 
+    /// Les mêmes CETES, lus sur le mainnet.
+    private final class MainnetSavings: SavingsService {
+        let mock = MockSavingsService(delay: .zero)
+        var marks: [ChimpPotProtocol] { mock.marks }
+        func fetchSavings() async throws -> [SavingsContext] {
+            try await mock.fetchSavings().map {
+                SavingsContext(network: .mainnet, asset: $0.asset, drawers: $0.drawers, holdings: $0.holdings, price: $0.price, issuerPowers: $0.issuerPowers)
+            }
+        }
+    }
+
+    @Test("CETES sans route de swap (mainnet) : leur pot se voit, mais on ne propose jamais d'en planter")
+    func cetesShownNotPlanted() async {
+        let testnet = GrowModel(service: MockVaultService(delay: .zero), savingsService: MockSavingsService(delay: .zero))
+        await testnet.refresh()
+        #expect(testnet.plantable == [.defindex, .etherfuse])
+
+        let mainnet = GrowModel(service: MockVaultService(delay: .zero), savingsService: MainnetSavings())
+        await mainnet.refresh()
+        #expect(mainnet.plantable == [.defindex])
+        #expect(mainnet.pots.contains { $0.mark == .etherfuse }, "La position reste affichée")
+    }
+
     @Test("Grow : CETES du Main (1 820,40), prix +0,62 % depuis le swap ; une ligne par tiroir ; gel ; prix indisponible")
     func growModel() async throws {
         func load(_ scenario: MockSavingsService.Scenario) async -> GrowModel {

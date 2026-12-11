@@ -202,9 +202,9 @@ extension ChimpNetworkConfig {
         usdcFaucet: nil,
         // Lu sur le RPC mainnet le 2026-12-07 : ledger 65 875 703, fermé à 18:05:56 UTC.
         ledgerAnchor: LedgerAnchor(ledger: 65_875_703, time: Date(timeIntervalSince1970: 1_796_666_756)),
-        // Allumé pour la tranche 3 (plan validé par Barth le 2026-12-11) : le swap et Grow. Add money reste éteint, et
-        // les DUOX refusées tant que F1 n'est pas fait (décisions du 2026-10-19).
-        features: NetworkFeatures(swap: true, grow: true, addMoney: false, cetes: false, duoxCards: false)
+        // Allumé pour la tranche 3 (plan validé par Barth le 2026-12-11) : le swap, Grow et les CETES (montrés,
+        // pas échangés). Add money reste éteint, et les DUOX refusées tant que F1 n'est pas fait (décisions du 2026-10-19).
+        features: NetworkFeatures(swap: true, grow: true, addMoney: false, cetes: true, duoxCards: false)
     )
 }
 

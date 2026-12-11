@@ -114,7 +114,7 @@ struct NetworkConfigTests {
     @Test("Testnet : tout est allumé ; mainnet : ce que demande la tranche 3, sans Add money ni DUOX")
     func features() {
         #expect(ChimpNetworkConfig.testnet.features == .all)
-        #expect(ChimpNetworkConfig.mainnetDraft.features == NetworkFeatures(swap: true, grow: true, addMoney: false, cetes: false, duoxCards: false))
+        #expect(ChimpNetworkConfig.mainnetDraft.features == NetworkFeatures(swap: true, grow: true, addMoney: false, cetes: true, duoxCards: false))
     }
 
     @Test("CETES éteint : ni configuration Etherfuse ni actif CETES, le reste des actifs inchangé")

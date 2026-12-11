@@ -65,9 +65,9 @@ final class ChainSwapService: SwapService {
         return adapters
     }
 
-    /// Ce que le swap propose : seulement les actifs que l'app connaît sur ce réseau (jamais un CETES ou un USDY dont
-    /// `Config/` n'a pas le contrat).
-    var assets: [SendAsset] { SendAsset.swappable(amongCodes: (try? SACClient.stellarAssets(config: config))?.map(\.code) ?? []) }
+    /// Ce que le swap propose : seulement les actifs que l'app connaît sur ce réseau et qui y ont une route (jamais un
+    /// USDY dont `Config/` n'a pas le contrat, ni les CETES du mainnet).
+    var assets: [SendAsset] { SendAsset.swappable(amongCodes: (try? SACClient.stellarAssets(config: config))?.map(\.code) ?? [], on: config.network) }
 
     var protocolNames: [String] { registry.swapAdapters.map(\.name) }
 
