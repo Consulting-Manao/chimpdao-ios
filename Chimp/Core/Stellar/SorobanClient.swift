@@ -70,6 +70,12 @@ struct SorobanClient {
     static let confirmationBudget: Duration = .seconds(60)
     /// Durée de validité d'une transaction construite (`TX_TIMEOUT_S` = 60 s dans `chain/env.ts`).
     static let transactionTimeout: UInt64 = 60
+    /// Ce que chaque transaction envoyée offre pour être incluse, en stroops : 0,0200200 XLM plutôt que le minimum de
+    /// 100, pour passer quand les ledgers sont pleins (`INCLUSION_FEE` du terminal, `inclusion_fee` du Makefile des
+    /// contrats). En période chargée, toutes les transactions d'un même groupe paient le même prix de dégagement : l'offre
+    /// est un plafond, pas un prix. Les frais de ressources de la simulation s'y ajoutent. Les simulations gardent le
+    /// minimum : elles ne sont jamais incluses.
+    static let inclusionFee: UInt32 = 200_200
 
     /// Une seule session pour toute l'app (comme `WorkerFeeSigner`) : les connexions au RPC sont réutilisées d'un appel à
     /// l'autre au lieu d'être rouvertes (TLS) à chaque client créé.
@@ -160,7 +166,7 @@ struct SorobanClient {
         return try singleOperation(source: source, operation: operation)
     }
 
-    /// Transaction à une seule opération, frais de base 100 stroops, valable `transactionTimeout` secondes
+    /// Transaction à une seule opération, offre d'inclusion `inclusionFee`, valable `transactionTimeout` secondes
     /// (`setTimeout(60)` du terminal).
     func singleOperation(source: Account, operation: InvokeHostFunctionOperation) throws -> Transaction {
         let now = UInt64(Date().timeIntervalSince1970)
@@ -168,7 +174,8 @@ struct SorobanClient {
             sourceAccount: source,
             operations: [operation],
             memo: Memo.none,
-            preconditions: TransactionPreconditions(timeBounds: TimeBounds(minTime: 0, maxTime: now + Self.transactionTimeout))
+            preconditions: TransactionPreconditions(timeBounds: TimeBounds(minTime: 0, maxTime: now + Self.transactionTimeout)),
+            maxOperationFee: Self.inclusionFee
         )
     }
 
@@ -180,11 +187,22 @@ struct SorobanClient {
         let request = SimulateTransactionRequest(transaction: transaction, authMode: authMode)
         switch await server.simulateTransaction(simulateTxRequest: request) {
         case .success(let response):
-            if let error = response.error { throw StellarError.simulationFailed(error) }
+            if let failure = Self.failure(of: response) { throw failure }
             return response
         case .failure(let error):
             throw StellarError.rpc(Self.describe(error))
         }
+    }
+
+    /// L'erreur d'une simulation : le texte du RPC, suivi de ce que l'hôte a dit dans ses événements de diagnostic.
+    /// Les RPC ne rendent que la première ligne (`HostError: Error(Auth, InvalidAction)`) ; la raison n'est que dans
+    /// `events`. C'est le cas d'une signature refusée par une Pocket ou un Main account : l'hôte enveloppe l'erreur de
+    /// `__check_auth` en `Error(Auth, InvalidAction)`, et le code du contrat (`#402`, `#502`…) n'est que dans
+    /// l'événement « failed account authentication with error » (relevé sur testnet le 2026-12-11).
+    static func failure(of response: SimulateTransactionResponse) -> StellarError? {
+        guard let error = response.error else { return nil }
+        let diagnostics = diagnosticText((response.events ?? []).compactMap { try? DiagnosticEventXDR(xdr: $0) })
+        return .simulationFailed(diagnostics.isEmpty ? error : "\(error) — \(diagnostics)")
     }
 
     /// Lecture seule : simule un appel et renvoie sa valeur, `nil` si la simulation n'a rendu aucune valeur.
@@ -518,22 +536,32 @@ struct SorobanClient {
     /// Plafond de requêtes de `eventTransactions` (100 événements ou ~10 000 ledgers chacune).
     static let maxEventPages = 30
 
-    /// `diagnosticText` : les données des événements de diagnostic dont un sujet est `error`, lisibles.
+    /// `diagnosticText` : les messages de l'hôte dans les événements de diagnostic dont un sujet est `error`, écrits
+    /// comme l'hôte les écrit (`failed account authentication with error: CB…, Error(Contract, #402)`). Les messages
+    /// de plomberie (« escalating … ») ne disent rien de plus que l'erreur qu'ils accompagnent : ils sont omis.
     static func diagnosticText(_ events: [DiagnosticEventXDR]) -> String {
         events.compactMap { event -> String? in
             guard case .v0(let body) = event.event.body else { return nil }
             guard body.topics.contains(where: { $0.symbol == "error" }) else { return nil }
-            return readable(body.data)
+            let text = readable(body.data)
+            return text.hasPrefix("escalating") ? nil : text
         }.joined(separator: "; ")
     }
 
     private static func readable(_ value: SCValXDR) -> String {
         switch value {
         case .symbol(let text), .string(let text): return text
+        case .vec(let items?) where items.first.map({ if case .string = $0 { true } else { false } }) == true:
+            return readable(items[0]) + ": " + items.dropFirst().map { readable($0) }.joined(separator: ", ")
         case .vec(let items): return "[" + (items ?? []).map { readable($0) }.joined(separator: ", ") + "]"
         case .u32(let number): return String(number)
         case .i32(let number): return String(number)
-        case .error(let error): return "\(error)"
+        case .address(let address): return (try? address.toStrKey()) ?? "?"
+        case .error(.contract(let code)): return "Error(Contract, #\(code))"
+        case .error(let error):
+            // Comme l'hôte l'écrit : `Error(Auth, InvalidAction)`, `Error(Crypto, InvalidInput)`.
+            guard let (type, code) = Mirror(reflecting: error).children.first.map({ ($0.label ?? "?", "\($0.value)") }) else { return "\(error)" }
+            return "Error(\(type.prefix(1).uppercased() + type.dropFirst()), \(code.prefix(1).uppercased() + code.dropFirst()))"
         default: return value.xdrEncoded ?? "?"
         }
     }

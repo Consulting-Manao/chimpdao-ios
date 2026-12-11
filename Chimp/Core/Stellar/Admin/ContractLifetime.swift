@@ -84,7 +84,8 @@ struct ContractLifetime {
         let now = UInt64(Date().timeIntervalSince1970)
         let transaction = try Transaction(
             sourceAccount: try await client.account(source), operations: [operation], memo: Memo.none,
-            preconditions: TransactionPreconditions(timeBounds: TimeBounds(minTime: 0, maxTime: now + SorobanClient.transactionTimeout))
+            preconditions: TransactionPreconditions(timeBounds: TimeBounds(minTime: 0, maxTime: now + SorobanClient.transactionTimeout)),
+            maxOperationFee: SorobanClient.inclusionFee
         )
         let footprint = LedgerFootprintXDR(readOnly: [try Self.instanceKey(entry.contract), try Self.codeKey(entry.wasmHash)], readWrite: [])
         transaction.setSorobanTransactionData(data: SorobanTransactionDataXDR(

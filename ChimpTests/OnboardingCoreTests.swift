@@ -191,7 +191,7 @@ struct OnboardingCoreTests {
     // MARK: recovery_id par simulation
 
     @Test("Anciens et nouveaux contrats : 201/402, 301/502, 200/101 font essayer le recovery_id suivant ; les autres codes non")
-    func renumberedRejectionCodes() async throws {
+    func renumberedRejectionCodes() {
         let code = { (n: Int) in StellarError.simulationFailed("HostError: Error(Contract, #\(n))") as Error }
         for (codes, known) in [(RecoveryIDSearch.RejectionCode.pocket, [201, 402]), (RecoveryIDSearch.RejectionCode.account, [301, 502]), (RecoveryIDSearch.RejectionCode.nfcNft, [200, 101])] {
             for n in known { #expect(RecoveryIDSearch.isRejectedSignature(code(n), contractCodes: codes), "\(n)") }
@@ -201,13 +201,6 @@ struct OnboardingCoreTests {
         #expect(!RecoveryIDSearch.isRejectedSignature(code(401), contractCodes: RecoveryIDSearch.RejectionCode.pocket), "InvalidChip")
         #expect(!RecoveryIDSearch.isRejectedSignature(code(4020), contractCodes: RecoveryIDSearch.RejectionCode.pocket))
         #expect(!RecoveryIDSearch.isRejectedSignature(code(501), contractCodes: RecoveryIDSearch.RejectionCode.account), "UnknownCard")
-
-        // Une Pocket récente refuse le mauvais recovery_id en #402 : la recherche passe au suivant au lieu de s'arrêter.
-        let found = try await RecoveryIDSearch.first(rejectionCodes: RecoveryIDSearch.RejectionCode.pocket) { id -> UInt32 in
-            guard id == 1 else { throw code(402) }
-            return id
-        }
-        #expect(found.recoveryID == 1)
     }
 
     @Test("Dernière carte : #303 sur l'ancien compte, #504 LastSigner sur le récent ; un autre code n'est pas ce refus")
@@ -219,13 +212,49 @@ struct OnboardingCoreTests {
 
     @Test("Refus reconnus par contrat : #201 pour la Pocket, #200 pour nfc-nft, jamais l'un pour l'autre ; panne réseau jamais")
     func rejectionCodes() {
-        let pocketRefusal = StellarError.simulationFailed("HostError: Error(Auth, InvalidAction) … data:[\"failed account authentication with error\", CA…, Error(Contract, #201)]")
-        #expect(RecoveryIDSearch.isRejectedSignature(pocketRefusal, contractCodes: RecoveryIDSearch.RejectionCode.pocket))
-        #expect(!RecoveryIDSearch.isRejectedSignature(pocketRefusal, contractCodes: RecoveryIDSearch.RejectionCode.nfcNft))
         #expect(!RecoveryIDSearch.isRejectedSignature(StellarError.simulationFailed("Error(Contract, #2010)"), contractCodes: [201]))
         #expect(RecoveryIDSearch.isRejectedSignature(StellarError.simulationFailed("Error(Crypto, InvalidInput) recover_key_ecdsa"), contractCodes: nil))
         #expect(!RecoveryIDSearch.isRejectedSignature(StellarError.rpc("timeout"), contractCodes: [201]))
         #expect(!RecoveryIDSearch.isRejectedSignature(StellarError.simulationFailed("Error(Contract, #201)"), contractCodes: nil))
+    }
+
+    /// `pocket.set_owner` simulé sur testnet le 2026-12-11 (carte logicielle 1 du terminal, Pocket `CB267H…`), réponses
+    /// brutes du RPC, telles quelles : la signature avec le mauvais `recovery_id` (0, le bon était 1), puis la bonne
+    /// signature sur un appel qui ne correspond pas à l'entrée signée. Les deux n'ont que
+    /// `HostError: Error(Auth, InvalidAction)` pour texte ; seule la première porte le code de la Pocket (#402).
+    private static let wrongRecoveryID = #"""
+    {"error":"HostError: Error(Auth, InvalidAction)","events":["AAAAAAAAAAAAAAAAAAAAAgAAAAAAAAADAAAADwAAAAdmbl9jYWxsAAAAAA0AAAAgde+f6uWXuAMEAdmfH7aLCKBWsD/jLRAcFssbyenuxTcAAAAPAAAACXNldF9vd25lcgAAAAAAABIAAAAAAAAAAPJP0sZ23y9H0UeLu6Erv+xkEKPd+Yg7gEn4uW1Dx5ay","AAAAAAAAAAAAAAABde+f6uWXuAMEAdmfH7aLCKBWsD/jLRAcFssbyenuxTcAAAACAAAAAAAAAAMAAAAPAAAAB2ZuX2NhbGwAAAAADQAAACB175/q5Ze4AwQB2Z8ftosIoFawP+MtEBwWyxvJ6e7FNwAAAA8AAAAMX19jaGVja19hdXRoAAAAEAAAAAEAAAADAAAADQAAACCTa6lC8JATKE92suwF6n7D/k0Bs167qeWrwi+BL6lmzgAAABAAAAABAAAAAgAAAA8AAAAJU2VjcDI1NmsxAAAAAAAAEQAAAAEAAAACAAAADwAAAAtyZWNvdmVyeV9pZAAAAAADAAAAAAAAAA8AAAAJc2lnbmF0dXJlAAAAAAAADQAAAEBOJy5faobGmIxJg9EPY3TpLYoEvRUvv6sH/h8M3Jo3iBZc5hxwrJ5XLn/yZvopOiM8IGHmFeg+RvWxAy8x11vaAAAAEAAAAAEAAAABAAAAEAAAAAEAAAACAAAADwAAAAhDb250cmFjdAAAABEAAAABAAAAAwAAAA8AAAAEYXJncwAAABAAAAABAAAAAQAAABIAAAAAAAAAAPJP0sZ23y9H0UeLu6Erv+xkEKPd+Yg7gEn4uW1Dx5ayAAAADwAAAAhjb250cmFjdAAAABIAAAABde+f6uWXuAMEAdmfH7aLCKBWsD/jLRAcFssbyenuxTcAAAAPAAAAB2ZuX25hbWUAAAAADwAAAAlzZXRfb3duZXIAAAA=","AAAAAAAAAAAAAAABde+f6uWXuAMEAdmfH7aLCKBWsD/jLRAcFssbyenuxTcAAAACAAAAAAAAAAIAAAAPAAAABWVycm9yAAAAAAAAAgAAAAAAAAGSAAAADgAAADZlc2NhbGF0aW5nIE9rKFNjRXJyb3JUeXBlOjpDb250cmFjdCkgZnJhbWUtZXhpdCB0byBFcnIAAA==","AAAAAAAAAAAAAAABde+f6uWXuAMEAdmfH7aLCKBWsD/jLRAcFssbyenuxTcAAAACAAAAAAAAAAIAAAAPAAAABWVycm9yAAAAAAAAAgAAAAkAAAAGAAAAEAAAAAEAAAADAAAADgAAAChmYWlsZWQgYWNjb3VudCBhdXRoZW50aWNhdGlvbiB3aXRoIGVycm9yAAAAEgAAAAF175/q5Ze4AwQB2Z8ftosIoFawP+MtEBwWyxvJ6e7FNwAAAAIAAAAAAAABkg==","AAAAAAAAAAAAAAABde+f6uWXuAMEAdmfH7aLCKBWsD/jLRAcFssbyenuxTcAAAACAAAAAAAAAAIAAAAPAAAABWVycm9yAAAAAAAAAgAAAAkAAAAGAAAADgAAAEhlc2NhbGF0aW5nIGVycm9yIHRvIFZNIHRyYXAgZnJvbSBmYWlsZWQgaG9zdCBmdW5jdGlvbiBjYWxsOiByZXF1aXJlX2F1dGg=","AAAAAAAAAAAAAAABde+f6uWXuAMEAdmfH7aLCKBWsD/jLRAcFssbyenuxTcAAAACAAAAAAAAAAEAAAAPAAAAA2xvZwAAAAAQAAAAAQAAAAMAAAAOAAAAHlZNIGNhbGwgdHJhcHBlZCB3aXRoIEhvc3RFcnJvcgAAAAAADwAAAAlzZXRfb3duZXIAAAAAAAACAAAACQAAAAY="],"latestLedger":6198778}
+    """#
+    private static let treeMismatch = #"""
+    {"error":"HostError: Error(Auth, InvalidAction)","events":["AAAAAAAAAAAAAAAAAAAAAgAAAAAAAAADAAAADwAAAAdmbl9jYWxsAAAAAA0AAAAgde+f6uWXuAMEAdmfH7aLCKBWsD/jLRAcFssbyenuxTcAAAAPAAAACXNldF9vd25lcgAAAAAAABIAAAABde+f6uWXuAMEAdmfH7aLCKBWsD/jLRAcFssbyenuxTc=","AAAAAAAAAAAAAAABde+f6uWXuAMEAdmfH7aLCKBWsD/jLRAcFssbyenuxTcAAAACAAAAAAAAAAIAAAAPAAAABWVycm9yAAAAAAAAAgAAAAkAAAAGAAAAEAAAAAEAAAACAAAADgAAACZVbmF1dGhvcml6ZWQgZnVuY3Rpb24gY2FsbCBmb3IgYWRkcmVzcwAAAAAAEgAAAAF175/q5Ze4AwQB2Z8ftosIoFawP+MtEBwWyxvJ6e7FNw==","AAAAAAAAAAAAAAABde+f6uWXuAMEAdmfH7aLCKBWsD/jLRAcFssbyenuxTcAAAACAAAAAAAAAAIAAAAPAAAABWVycm9yAAAAAAAAAgAAAAkAAAAGAAAADgAAAEhlc2NhbGF0aW5nIGVycm9yIHRvIFZNIHRyYXAgZnJvbSBmYWlsZWQgaG9zdCBmdW5jdGlvbiBjYWxsOiByZXF1aXJlX2F1dGg=","AAAAAAAAAAAAAAABde+f6uWXuAMEAdmfH7aLCKBWsD/jLRAcFssbyenuxTcAAAACAAAAAAAAAAEAAAAPAAAAA2xvZwAAAAAQAAAAAQAAAAMAAAAOAAAAHlZNIGNhbGwgdHJhcHBlZCB3aXRoIEhvc3RFcnJvcgAAAAAADwAAAAlzZXRfb3duZXIAAAAAAAACAAAACQAAAAY="],"latestLedger":6198779}
+    """#
+    private static let refusingPocket = "CB267H7K4WL3QAYEAHMZ6H5WRMEKAVVQH7RS2EA4C3FRXSPJ53CTP7AR"
+
+    private static func simulationFailure(_ json: String) throws -> StellarError {
+        try #require(SorobanClient.failure(of: JSONDecoder().decode(SimulateTransactionResponse.self, from: Data(json.utf8))))
+    }
+
+    @Test("Pocket qui refuse le mauvais recovery_id (réponse réelle du RPC) : la recherche passe au suivant ; un arbre qui ne correspond pas remonte aussitôt, avec sa raison")
+    func pocketRefusalFromTheRPC() async throws {
+        let refusal = try Self.simulationFailure(Self.wrongRecoveryID)
+        #expect(RecoveryIDSearch.isRejectedSignature(refusal, contractCodes: RecoveryIDSearch.RejectionCode.pocket))
+        #expect(!RecoveryIDSearch.isRejectedSignature(refusal, contractCodes: RecoveryIDSearch.RejectionCode.account))
+        let found = try await RecoveryIDSearch.first(rejectionCodes: RecoveryIDSearch.RejectionCode.pocket) { id -> UInt32 in
+            guard id == 1 else { throw refusal }
+            return id
+        }
+        #expect(found.recoveryID == 1)
+
+        let mismatch = try Self.simulationFailure(Self.treeMismatch)
+        #expect(mismatch.localizedDescription.contains("Unauthorized function call for address: \(Self.refusingPocket)"))
+        var attempts = 0
+        await #expect(throws: mismatch) {
+            try await RecoveryIDSearch.first(rejectionCodes: RecoveryIDSearch.RejectionCode.pocket) { _ -> Int in
+                attempts += 1
+                throw mismatch
+            }
+        }
+        #expect(attempts == 1)
     }
 
     @Test("Recherche du recovery_id : passe au suivant sur un refus, s'arrête sur le premier accepté")

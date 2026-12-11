@@ -183,7 +183,7 @@ struct CardEnrolment: CardEnrolmentService {
 
     // MARK: Transaction
 
-    /// `nfc-nft.mint(auth, public_key, curve, Managed, uri = None, nonce)`, source = admin, frais de base 100 stroops.
+    /// `nfc-nft.mint(auth, public_key, curve, Managed, uri = None, nonce)`, source = admin, offre d'inclusion `SorobanClient.inclusionFee`.
     static func mintTransaction(source: Account, plan: EnrolmentPlan, auth: SCValXDR, maxTime: UInt64) throws -> Transaction {
         let operation = try InvokeHostFunctionOperation.forInvokingContract(
             contractId: plan.nfcNft,
@@ -197,7 +197,8 @@ struct CardEnrolment: CardEnrolmentService {
             sourceAccount: source,
             operations: [operation],
             memo: Memo.none,
-            preconditions: TransactionPreconditions(timeBounds: TimeBounds(minTime: 0, maxTime: maxTime))
+            preconditions: TransactionPreconditions(timeBounds: TimeBounds(minTime: 0, maxTime: maxTime)),
+            maxOperationFee: SorobanClient.inclusionFee
         )
     }
 

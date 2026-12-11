@@ -78,10 +78,10 @@ struct AccountCreator {
         }
         // Sinon : les deux envois vont se sauter, la reprise ne dépense rien, et il n'y a plus de clé « simplement
         // annoncée » à refuser — le compte existe et l'étape 4 va exiger qu'il liste cette carte. Revérifier la
-        // possession ne protégerait plus rien, et c'est elle qui bloquait les reprises : seule étape sans garde
-        // d'état, elle avortait tout sur une erreur de simulation qu'elle ne sait pas lire (constaté sur le mainnet
-        // le 2026-12-11, `Error(Auth, InvalidAction)` ; `RecoveryIDSearch.isRejectedSignature` ne connaît que
-        // `InvalidInput`, `recovery failed` et `recover_key_ecdsa`). Un compte fini restait inaccessible pour toujours.
+        // possession ne protégerait plus rien, et c'est la seule étape sans garde d'état : une reprise ne doit pas
+        // dépendre d'elle. (L'`Error(Auth, InvalidAction)` vu sur le mainnet le 2026-12-11 venait de `set_owner` :
+        // la recherche du `recovery_id` ne reconnaissait pas le refus de la Pocket, que l'hôte enveloppe ainsi ;
+        // voir `SorobanClient.failure(of:)`.)
 
         progress(.creatingAccount)
         var deploymentHash: String?

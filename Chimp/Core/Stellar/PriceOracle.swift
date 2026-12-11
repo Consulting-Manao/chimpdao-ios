@@ -63,7 +63,7 @@ final class ReflectorPriceOracle: PriceOracle {
         )
         switch await server.simulateTransaction(simulateTxRequest: SimulateTransactionRequest(transaction: transaction)) {
         case .success(let response):
-            if let error = response.error { throw StellarError.simulationFailed(error) }
+            if let failure = SorobanClient.failure(of: response) { throw failure }
             guard let value = response.results?.first?.value else { throw StellarError.noReturnValue("lastprice") }
             return Self.price(from: value, decimals: config.decimals)
         case .failure(let error):

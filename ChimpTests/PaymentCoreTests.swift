@@ -160,12 +160,6 @@ struct PaymentCoreTests {
         #expect(try base64(pocketPayment.envelope(chipAuth, card: k1Key)) == base64(chipAuth))
         #expect(pocketPayment.rejectionCodes == [201, 402])
         #expect(preparedFromAccount().rejectionCodes == [301, 502])
-        #expect(RecoveryIDSearch.isRejectedSignature(
-            StellarError.simulationFailed("HostError: Error(Contract, #301)"), contractCodes: RecoveryIDSearch.RejectionCode.account
-        ))
-        #expect(!RecoveryIDSearch.isRejectedSignature(
-            StellarError.simulationFailed("HostError: Error(Contract, #300)"), contractCodes: RecoveryIDSearch.RejectionCode.account
-        ))
     }
 
     // MARK: Solde (fail-closed)

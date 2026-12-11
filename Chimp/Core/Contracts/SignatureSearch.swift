@@ -43,7 +43,10 @@ enum RecoveryIDSearch {
 
     /// Erreurs qui veulent dire « mauvais `recovery_id` » (ancienne app : `InvalidSignature`, `InvalidInput`,
     /// `recovery failed`, `recover_key_ecdsa`). Seul le code exact du contrat appelé est reconnu, pas le motif
-    /// « n'importe quel nombre de 3 chiffres entre 200 et 220 » de l'ancienne app.
+    /// « n'importe quel nombre de 3 chiffres entre 200 et 220 » de l'ancienne app. Le refus d'une Pocket ou d'un Main
+    /// account arrive en `Error(Auth, InvalidAction)` ; son code n'est lisible ici que parce que
+    /// `SorobanClient.failure(of:)` ajoute le diagnostic de l'hôte au texte. Un arbre d'autorisation qui ne correspond
+    /// pas (« Unauthorized function call for address ») a la même première ligne mais aucun code : il remonte.
     /// `contractCodes` à `nil` : seulement l'échec de la récupération de clé par l'hôte (`secp256k1_recover` qui « trappe »
     /// sur une entrée mal formée, cas possible avec un mauvais `recovery_id`, d'après `chip-auth/src/verify.rs`).
     static func isRejectedSignature(_ error: Error, contractCodes: Set<Int>?) -> Bool {
