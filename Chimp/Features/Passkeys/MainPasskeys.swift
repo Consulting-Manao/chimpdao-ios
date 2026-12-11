@@ -74,7 +74,7 @@ struct MainPasskeysSection: View {
     var onUpdate: () -> Void
 
     var body: some View {
-        if model.state != .hidden {
+        if isShown {
             VStack(alignment: .leading, spacing: ChimpSpacing.listGap) {
                 ChimpDrawerListTitle(title: "Passkeys")
                     .padding(.top, ChimpSpacing.m)
@@ -82,6 +82,19 @@ struct MainPasskeysSection: View {
             }
         }
     }
+
+    /// Sans rien à montrer ni à faire, pas même le titre.
+    private var isShown: Bool {
+        switch model.state {
+        case .hidden: false
+        case .needsUpdate: model.hasCards
+        case .ready(let passkeys): !passkeys.isEmpty || model.hasCards
+        case .loading, .failed: true
+        }
+    }
+
+    /// La fin de la clé publique : la même sur la liste et sur la revue du retrait.
+    static func tail(_ publicKey: Data) -> String { "…" + String(publicKey.hexString.suffix(6)) }
 
     @ViewBuilder
     private var content: some View {
@@ -102,17 +115,13 @@ struct MainPasskeysSection: View {
             }
         case .ready(let passkeys):
             let rows = passkeys.enumerated().map { index, passkey in
-                ChimpGroupedRow(id: passkey.publicKey.hexString, title: "Passkey \(index + 1)", value: "…" + String(passkey.credentialID.hexString.suffix(6))) {
+                ChimpGroupedRow(id: passkey.publicKey.hexString, title: "Passkey \(index + 1)", value: Self.tail(passkey.publicKey)) {
                     if model.hasCards { onRemove(passkey.publicKey) }
                 }
             }
             let add = model.hasCards && passkeys.count < PasskeyWebAuthn.maxPasskeys
                 ? [ChimpGroupedRow(id: "add", title: "Add a passkey", action: onAdd)] : []
-            if rows.isEmpty, add.isEmpty {
-                EmptyView()
-            } else {
-                ChimpGroupedList(rows: rows + add)
-            }
+            ChimpGroupedList(rows: rows + add)
         }
     }
 }

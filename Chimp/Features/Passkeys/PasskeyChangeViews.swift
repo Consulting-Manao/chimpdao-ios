@@ -8,6 +8,12 @@ struct PasskeyChangeFlowView: View {
 
     private var isAdding: Bool { model.mode == .add }
 
+    /// La passkey retirée, nommée comme sur la liste.
+    private var removedTail: String? {
+        if case .remove(let key) = model.mode { return MainPasskeysSection.tail(key) }
+        return nil
+    }
+
     var body: some View {
         Group {
             switch model.screen {
@@ -63,7 +69,7 @@ struct PasskeyChangeFlowView: View {
         VStack(spacing: 0) {
             ChimpHeader(
                 title: isAdding ? "Add a passkey" : "Remove this passkey",
-                subtitle: "Main",
+                subtitle: removedTail.map { "Main · \($0)" as LocalizedStringKey } ?? "Main",
                 onBack: model.isBusy ? nil : { onExit(false) }
             )
             ScrollView {
@@ -76,7 +82,7 @@ struct PasskeyChangeFlowView: View {
                         ? [
                             Text("Your iPhone makes a passkey for Main"),
                             Text("One of your cards approves it"),
-                            Text("The passkey can then open Main, like your cards"),
+                            Text("You can then open Main on another phone with it"),
                         ]
                         : [
                             Text("One of your cards approves it"),
