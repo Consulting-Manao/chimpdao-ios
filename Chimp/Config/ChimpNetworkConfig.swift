@@ -140,7 +140,10 @@ extension ChimpNetworkConfig {
     /// compilation `CHIMP_TESTNET` (`project.pbxproj`). Passée partout depuis `AppSession` : aucun service ne choisit
     /// son réseau lui-même.
     ///
-    /// Depuis le 2026-10-23, **toutes** les configurations sont sur le testnet : ChimpDAO 2.0.0 (Release) est l'app
+    /// Depuis le 2026-12-11, une configuration et une seule est sur le mainnet : « Mainnet » (schéma « Chimp Mainnet »,
+    /// 2.3.0), pour le TestFlight de la tranche 3. L'app publique (Release) reste sur le testnet.
+    ///
+    /// Depuis le 2026-10-23, **toutes** les autres sont sur le testnet : ChimpDAO 2.0.0 (Release) est l'app
     /// publique testnet (`CHIMP_TESTNET CHIMP_TESTNET_STORE`, comme Chimp Test). Le mainnet reste prêt pour une version
     /// future : retirer ces deux conditions de la Release, et il démarre avec `mainnetDraft`. Mainnet incomplet : une
     /// erreur qui empêche l'app de démarrer, **jamais** un retour au testnet.
@@ -162,7 +165,7 @@ extension ChimpNetworkConfig {
         #endif
         return config
         #else
-        try mainnetDraft.complete()
+        return try mainnetDraft.complete()
         #endif
     }
 
