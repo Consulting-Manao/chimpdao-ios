@@ -97,7 +97,10 @@ struct RealOnboardingTests {
         #expect(chain.calls == ["possession", "link"])
         let again = try await AccountCreator(chain: chain).create(try plan(), signatures: signatures()) { _ in }
         #expect(again.linkHash == nil)
-        #expect(chain.calls == ["possession", "link", "possession"])
+        // Depuis le 2026-12-11, la possession se saute aussi quand les **deux** envois se sautent : la reprise d'un
+        // compte fini ne fait plus que relire la chaîne. Ce test attendait l'ancien comportement, celui qui a
+        // laissé le compte mainnet `CC5LYUZ5…` inaccessible pour toujours (voir `CreationResumeTests`).
+        #expect(chain.calls == ["possession", "link"])
     }
 
     @Test("Coupure pendant le lien : l'erreur remonte ; un nouvel essai ne redéploie pas")

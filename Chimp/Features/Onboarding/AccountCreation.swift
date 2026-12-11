@@ -53,6 +53,11 @@ protocol AccountCreationChain {
 
 /// La création, pas à pas. Chaque étape relit la chaîne et **se saute si elle est déjà faite** (`ceremonies.ts` :
 /// « a failed run resumes instead of duplicating ») : relancer après une coupure reprend là où ça s'est arrêté.
+///
+/// La preuve de possession se saute aussi, mais seulement quand **les deux envois** sont déjà faits : c'est le seul
+/// cas où la reprise ne coûte rien au payeur de frais, donc le seul où elle n'a plus rien à protéger. L'étape 4
+/// continue d'exiger que le compte liste bien cette carte, et `plan.account` est **dérivée** du sel et du payeur
+/// (`predictedAddress`) : on ne peut pas se faire ouvrir le compte de quelqu'un d'autre.
 struct AccountCreator {
     let chain: AccountCreationChain
 
@@ -64,17 +69,29 @@ struct AccountCreator {
         guard signatures.count == 2 else { throw AccountSetupError.missingSignatures(signatures.count) }
 
         progress(.checkingCard)
-        try await chain.verifyPossession(plan, signed: signatures[0])
+        // Les deux lectures qui gardent les étapes 2 et 3, faites ici une fois pour toutes. Elles disent aussi s'il
+        // reste quelque chose **à payer** — et donc si la preuve de possession a encore un objet.
+        let isDeployed = try await chain.isDeployed(plan.account)
+        let isLinked = try await chain.pocketOwner(plan.pocket) == plan.account
+        if !isDeployed || !isLinked {
+            try await chain.verifyPossession(plan, signed: signatures[0])
+        }
+        // Sinon : les deux envois vont se sauter, la reprise ne dépense rien, et il n'y a plus de clé « simplement
+        // annoncée » à refuser — le compte existe et l'étape 4 va exiger qu'il liste cette carte. Revérifier la
+        // possession ne protégerait plus rien, et c'est elle qui bloquait les reprises : seule étape sans garde
+        // d'état, elle avortait tout sur une erreur de simulation qu'elle ne sait pas lire (constaté sur le mainnet
+        // le 2026-12-11, `Error(Auth, InvalidAction)` ; `RecoveryIDSearch.isRejectedSignature` ne connaît que
+        // `InvalidInput`, `recovery failed` et `recover_key_ecdsa`). Un compte fini restait inaccessible pour toujours.
 
         progress(.creatingAccount)
         var deploymentHash: String?
-        if try await !chain.isDeployed(plan.account) {
+        if !isDeployed {
             deploymentHash = try await chain.deployAccount(plan)
         }
 
         progress(.linkingCard)
         var linkHash: String?
-        if try await chain.pocketOwner(plan.pocket) != plan.account {
+        if !isLinked {
             // La signature de la carte ne vaut que 120 ledgers : trop près de la fin, l'envoi échouerait.
             if plan.setOwner.needsRefresh(currentLedger: try await chain.latestLedger()) {
                 throw AccountCreationError.signatureExpired
