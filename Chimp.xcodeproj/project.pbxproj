@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		276DCE0E2EEB0593009A1DA5 /* CoreNFC.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 276DCE0D2EEB0593009A1DA5 /* CoreNFC.framework */; };
 		27D11A3F2EEB4B2300A495AC /* stellarsdk in Frameworks */ = {isa = PBXBuildFile; productRef = 27D11A3E2EEB4B2300A495AC /* stellarsdk */; };
+		5EC0A1032F00000000A0B001 /* P256K in Frameworks */ = {isa = PBXBuildFile; productRef = 5EC0A1022F00000000A0B001 /* P256K */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -48,6 +49,7 @@
 			files = (
 				276DCE0E2EEB0593009A1DA5 /* CoreNFC.framework in Frameworks */,
 				27D11A3F2EEB4B2300A495AC /* stellarsdk in Frameworks */,
+				5EC0A1032F00000000A0B001 /* P256K in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -111,6 +113,7 @@
 			name = ChimpDAO;
 			packageProductDependencies = (
 				27D11A3E2EEB4B2300A495AC /* stellarsdk */,
+				5EC0A1022F00000000A0B001 /* P256K */,
 			);
 			productName = Chimp;
 			productReference = 276DCDF92EEB0063009A1DA5 /* ChimpDAO.app */;
@@ -169,6 +172,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				27D11A3D2EEB4B2300A495AC /* XCRemoteSwiftPackageReference "stellar-ios-mac-sdk" */,
+				5EC0A1012F00000000A0B001 /* XCRemoteSwiftPackageReference "swift-secp256k1" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 276DCDFA2EEB0063009A1DA5 /* Products */;
@@ -1069,6 +1073,14 @@
 				version = 3.12.0;
 			};
 		};
+		5EC0A1012F00000000A0B001 /* XCRemoteSwiftPackageReference "swift-secp256k1" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/21-DOT-DEV/swift-secp256k1";
+			requirement = {
+				kind = exactVersion;
+				version = 0.25.1;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1076,6 +1088,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 27D11A3D2EEB4B2300A495AC /* XCRemoteSwiftPackageReference "stellar-ios-mac-sdk" */;
 			productName = stellarsdk;
+		};
+		5EC0A1022F00000000A0B001 /* P256K */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5EC0A1012F00000000A0B001 /* XCRemoteSwiftPackageReference "swift-secp256k1" */;
+			productName = P256K;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

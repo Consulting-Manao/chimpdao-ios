@@ -1,5 +1,5 @@
 {
-  "originHash" : "4e3fa828568aaf79e48bd398fe3dc16951a340707698e4c2fc7f3ecca0562b4d",
+  "originHash" : "bd310bfd1858cf2fcb64bb6a14973a195ecf0d148bd7763c6ac8f040a2e713ba",
   "pins" : [
     {
       "identity" : "stellar-ios-mac-sdk",
@@ -8,6 +8,15 @@
       "state" : {
         "revision" : "b5dac0a6e8ff312d597c9a3b4269b03131d66e0d",
         "version" : "3.12.0"
+      }
+    },
+    {
+      "identity" : "swift-secp256k1",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/21-DOT-DEV/swift-secp256k1",
+      "state" : {
+        "revision" : "ba04e9db3567bf345af7334b8e9be5727a73cc42",
+        "version" : "0.25.1"
       }
     }
   ],
