@@ -32,6 +32,9 @@ struct LocalWallet: Codable, Equatable {
     /// Création d'un compte par passkey commencée mais pas finie (§5.8). Optionnel : un fichier écrit
     /// avant ce champ reste lisible.
     var passkeyBirth: PasskeyBirthNote?
+    /// Passkey créée pour un Main mais pas encore listée par lui (`add_passkey` pas confirmé). Rejouée au lieu d'en
+    /// créer une seconde : une passkey ne s'efface pas depuis l'app. Optionnel, comme `passkeyBirth`.
+    var passkeyToAdd: PasskeyToAdd?
 
     /// Compte fermé sur ce téléphone, s'il y en a un à cette adresse.
     func disconnectedAccount(_ address: String) -> SavedAccount? {

@@ -32,6 +32,8 @@ enum OnboardingRoute: Hashable {
     case passkeyStart
     case passkeyName
     case passkeyCreating
+    /// Après A7, sur proposition : ajouter une passkey au Main qui vient de naître, signée par sa carte.
+    case addPasskey
     #if CHIMP_ADMIN
     /// Répétition à blanc : vérifications (Debug et Testing).
     case setupCheck
@@ -534,6 +536,31 @@ final class OnboardingModel {
         setup = nil
         readingState = .idle
         path = []
+    }
+
+    /// Le parcours « Add a passkey too » d'A7, quand il est ouvert.
+    private(set) var addPasskey: PasskeyChangeModel?
+
+    /// A7 propose d'ajouter une passkey là où le Main vient de naître sur le code qui les connaît : la flotte publie la
+    /// tête du compte (`canCreateWithoutCard`, la même barrière que la création sans carte). Pas dans la répétition.
+    var offersPasskey: Bool {
+        canCreateWithoutCard && setup?.isRehearsal == false && setup?.createdResult != nil
+    }
+
+    func startAddPasskey() {
+        guard offersPasskey, let account = setup?.createdResult?.account else { return }
+        addPasskey = PasskeyChangeModel.live(mode: .add, account: account, session: session)
+        path.append(.addPasskey)
+    }
+
+    /// Passkey ajoutée : le Wallet. Retour depuis la revue : A7, rien n'a changé.
+    func leaveAddPasskey(added: Bool) {
+        if added {
+            finishSetup()
+        } else {
+            back()
+            addPasskey = nil
+        }
     }
 
     /// A7 « Let's swing » : vraie création → le Wallet ; répétition → retour à A1, rien n'est enregistré.

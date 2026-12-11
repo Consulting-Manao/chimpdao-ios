@@ -23,6 +23,8 @@ struct DrawerDetailView: View {
     @State private var renameModel: SettingsModel?
     /// G5 : le compte n'a qu'une carte (dernière lecture) ; retirer ou déclarer perdue est refusé avant tout tap.
     @State private var lastCardMode: RemoveCardModel.Mode?
+    /// Les passkeys de Main, relues à chaque apparition (retour d'un ajout ou d'une mise à jour).
+    @State private var passkeys: MainPasskeysModel?
 
     var body: some View {
         GeometryReader { proxy in
@@ -38,13 +40,18 @@ struct DrawerDetailView: View {
                 ChimpSoundPlayer.shared.play(.branch)
                 async let wallet: Void = model.refresh()
                 async let vault: Void? = grow?.refresh()
-                _ = await (wallet, vault)
+                async let signers: Void? = passkeys?.load()
+                _ = await (wallet, vault, signers)
             }
             .chimpPullBackground(scene.banner { cardArt($0) }, patternOpacity: 0.14)
             .ignoresSafeArea(edges: .top)
         }
         .background(Color(.chimpBackground))
         .task { await grow?.refresh() }
+        .onAppear {
+            if passkeys == nil { passkeys = model.makePasskeysModel() }
+            Task { await passkeys?.load() }
+        }
         .chimpSheet(isPresented: Binding(get: { lastCardMode != nil }, set: { if !$0 { lastCardMode = nil } }), height: 560, fitsContent: true) {
             if let mode = lastCardMode {
                 LastCardSheet(mode: mode, name: model.cardName, onAddCard: {
@@ -93,6 +100,11 @@ struct DrawerDetailView: View {
             VStack(alignment: .leading, spacing: ChimpSpacing.listGap) {
                 ready(content, split: split)
                 growing(content, split: split)
+                if let passkeys {
+                    MainPasskeysSection(
+                        model: passkeys, onAdd: actions.onAddPasskey, onRemove: actions.onRemovePasskey, onUpdate: actions.onUpdates
+                    )
+                }
                 if !model.isMain {
                     ChimpDrawerListTitle(title: "This card")
                         .padding(.top, ChimpSpacing.m)
@@ -339,4 +351,10 @@ struct DrawerDetailActions {
     var onPosition: (String) -> Void = { _ in }
     /// La ligne d'un actif d'émetteur (adresse du tiroir, code de l'actif) : son pot.
     var onSavings: (String, String) -> Void = { _, _ in }
+    /// Ajouter une passkey à Main.
+    var onAddPasskey: () -> Void = {}
+    /// Retirer de Main la passkey de ce point SEC1.
+    var onRemovePasskey: (Data) -> Void = { _ in }
+    /// Réglages › Updates (Main doit se mettre à jour avant d'ajouter une passkey).
+    var onUpdates: () -> Void = {}
 }

@@ -155,6 +155,12 @@ final class DrawerDetailModel {
         await wallet.refresh()
     }
 
+    /// Les passkeys de Main (sa page seulement).
+    func makePasskeysModel() -> MainPasskeysModel? {
+        guard isMain, let account = session.wallet.account?.address else { return nil }
+        return MainPasskeysModel.live(account: account, session: session)
+    }
+
     /// De quoi ouvrir « Rename & colour » (écran des réglages) pour cette carte.
     func makeRenameModel() -> SettingsModel? {
         guard case .card(let key) = selection else { return nil }

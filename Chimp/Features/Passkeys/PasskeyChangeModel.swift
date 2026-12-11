@@ -1,0 +1,429 @@
+import CoreNFC
+import Foundation
+import Observation
+
+/// Une passkey créée pour un Main, pas encore listée par lui. Que des valeurs publiques (règle 1).
+struct PasskeyToAdd: Codable, Equatable, Sendable {
+    var account: String
+    var credentialID: Data
+    /// Point SEC1 de 65 octets.
+    var publicKey: Data
+
+    var signer: PasskeySigner {
+        PasskeySigner(publicKey: publicKey, credentialID: credentialID, relyingPartyIDHash: PasskeyWebAuthn.relyingPartyIDHash())
+    }
+}
+
+/// Ce dont l'ajout et le retrait d'une passkey ont besoin sur la chaîne. `ChainPasskeyChangeService` dans l'app,
+/// `MockPasskeyChangeService` pour le simulateur.
+protocol PasskeyChangeService {
+    func passkeys(of account: String) async throws -> [PasskeySigner]
+    func prepare(account: String, change: CardMembershipClient.PasskeyChange) async throws -> CardMembershipClient.PreparedPasskeyChange
+    func needsRefresh(_ prepared: CardMembershipClient.PreparedPasskeyChange) async throws -> Bool
+    func submit(_ prepared: CardMembershipClient.PreparedPasskeyChange, signed: CardSignatures) async throws -> String
+}
+
+struct ChainPasskeyChangeService: PasskeyChangeService {
+    let config: ChimpNetworkConfig
+    let feeSigner: FeeSigner
+
+    init(config: ChimpNetworkConfig, feeSigner: FeeSigner? = nil) {
+        self.config = config
+        self.feeSigner = feeSigner ?? WorkerFeeSigner(url: config.feeSignerURL)
+    }
+
+    private var membership: CardMembershipClient { CardMembershipClient(client: SorobanClient(config: config), config: config) }
+
+    func passkeys(of account: String) async throws -> [PasskeySigner] { try await membership.passkeys(account: account) }
+
+    func prepare(account: String, change: CardMembershipClient.PasskeyChange) async throws -> CardMembershipClient.PreparedPasskeyChange {
+        try await membership.preparePasskeyChange(account: account, change: change)
+    }
+
+    func needsRefresh(_ prepared: CardMembershipClient.PreparedPasskeyChange) async throws -> Bool {
+        try await membership.needsRefresh(prepared)
+    }
+
+    func submit(_ prepared: CardMembershipClient.PreparedPasskeyChange, signed: CardSignatures) async throws -> String {
+        try await membership.submitPasskeyChange(prepared, signed: signed, feeSigner: feeSigner)
+    }
+}
+
+/// Ajouter une passkey au Main, ou en retirer une, signé par une carte du compte (CLIENT-INTEGRATION §5.10, terminal
+/// `startAddPasskey` / `startRemovePasskey`). Pour ajouter : la passkey est créée d'abord, notée, puis une carte signe
+/// `add_passkey` ; une reprise rejoue la note au lieu d'en créer une seconde. Cartes et passkeys sont des pairs (§5.11) :
+/// rien ici n'en fait un repli ni une solution de secours.
+///
+/// Le Main doit déjà tourner sur le code qui connaît les passkeys : c'est `MainSignersModel` qui le vérifie et propose
+/// la mise à jour avant d'ouvrir ce parcours.
+@MainActor
+@Observable
+final class PasskeyChangeModel {
+    enum Mode: Hashable {
+        case add
+        /// Le point SEC1 de la passkey à retirer.
+        case remove(publicKey: Data)
+    }
+
+    enum Screen: Equatable {
+        /// Revue ; la feuille des passkeys, le PIN et le tap se posent dessus.
+        case review
+        case sending
+        case done
+    }
+
+    enum Step: Int, CaseIterable, Comparable {
+        case sending
+        case confirming
+
+        static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
+    }
+
+    enum Phase: Equatable {
+        case running(Step)
+        case failed(Step, CreationProblem)
+    }
+
+    enum Problem: Equatable {
+        case card(OnboardingProblem.Kind, details: String)
+        case notAMember(details: String)
+        case network(details: String)
+        case pendingPayment
+        case passkey(String)
+        case full
+    }
+
+    enum ChangeError: Error, LocalizedError {
+        case signatureExpired
+        case notConfirmedOnChain
+
+        var errorDescription: String? {
+            switch self {
+            case .signatureExpired: "The card's signature has expired. A new tap is needed."
+            case .notConfirmedOnChain: "Sent, but the account doesn't show the change yet."
+            }
+        }
+    }
+
+    static let pinLength = 4
+
+    let mode: Mode
+    let account: String
+
+    private(set) var screen = Screen.review
+    private(set) var phase = Phase.running(.sending)
+    var pin = ""
+    var pinState = ChimpPinState.entering
+    var isShowingPINSheet = false
+    var isShowingTapSheet = false
+    private(set) var isBusy = false
+    private(set) var isGettingReady = false
+    private(set) var scanAttempts = 0
+    private(set) var problem: Problem?
+
+    private let session: AppSession
+    private let signer: ChipSigner
+    private let authenticator: any PasskeyAuthenticator
+    private let service: PasskeyChangeService
+    private var change: CardMembershipClient.PasskeyChange?
+    private var prepared: CardMembershipClient.PreparedPasskeyChange?
+    private var signature: CardSignatures?
+    private var isRunning = false
+
+    init(mode: Mode, account: String, session: AppSession, signer: ChipSigner, authenticator: any PasskeyAuthenticator, service: PasskeyChangeService) {
+        self.mode = mode
+        self.account = account
+        self.session = session
+        self.signer = signer
+        self.authenticator = authenticator
+        self.service = service
+    }
+
+    /// Un PIN à demander avant le tap : au moins une carte du compte en a un (comme un envoi depuis Main).
+    var usesPIN: Bool {
+        let cards = session.wallet.account?.cards ?? []
+        return cards.isEmpty || cards.contains { $0.chip != ChipKind.duox.rawValue }
+    }
+
+    // MARK: Revue
+
+    /// « Add a passkey » / « Remove it » : pour ajouter, la passkey d'abord (ou celle déjà notée pour ce compte), puis
+    /// le PIN s'il en faut un, puis le tap.
+    func start() async {
+        guard !isBusy else { return }
+        problem = nil
+        if session.wallet.pendingSend != nil {
+            problem = .pendingPayment
+            return
+        }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            change = switch mode {
+            case .add: .add(try await passkeyToAdd())
+            case .remove(let key): .remove(publicKey: key)
+            }
+        } catch let error as PasskeyError {
+            problem = error.fault == .cancelled ? nil : .passkey(Self.message(for: error))
+            return
+        } catch PasskeyLimit.full {
+            problem = .full
+            return
+        } catch {
+            problem = .network(details: OnboardingModel.details(error))
+            return
+        }
+        if usesPIN, pin.count != Self.pinLength {
+            pin = ""
+            isShowingPINSheet = true
+        } else {
+            autoScan()
+        }
+    }
+
+    private enum PasskeyLimit: Error { case full }
+
+    /// La passkey à ajouter : celle de la note si elle est pour ce compte et pas encore listée, sinon une nouvelle,
+    /// notée **avant** toute signature. Le plafond est compté avant la feuille du système.
+    private func passkeyToAdd() async throws -> PasskeySigner {
+        let listed = try await service.passkeys(of: account)
+        if let note = session.passkeyToAdd, note.account == account {
+            if !listed.contains(where: { $0.publicKey == note.publicKey }) { return note.signer }
+            try session.savePasskeyToAdd(nil)
+        }
+        guard listed.count < PasskeyWebAuthn.maxPasskeys else { throw PasskeyLimit.full }
+        // Un sel neuf par passkey : le même identifiant remplacerait la passkey précédente sur cet authentificateur.
+        let handle = try PasskeyWebAuthn.userHandle(salt: PasskeyAccountBirth.randomSalt(), account: account)
+        let registration = try await authenticator.createPasskey(userHandle: handle, displayName: PasskeyAccountBirth.displayName)
+        guard registration.relyingPartyIDHash == PasskeyWebAuthn.relyingPartyIDHash() else {
+            throw PasskeyError.invalid("the new passkey belongs to a different site")
+        }
+        let note = PasskeyToAdd(account: account, credentialID: registration.credentialID, publicKey: registration.publicKey)
+        try session.savePasskeyToAdd(note)
+        return note.signer
+    }
+
+    func pinEntered(_ value: String) {
+        guard value.count == Self.pinLength else { return }
+        pin = value
+        isShowingPINSheet = false
+        autoScan()
+    }
+
+    private func autoScan() {
+        isShowingTapSheet = true
+        let attempts = scanAttempts
+        AutoScan.start(when: { [weak self] in self?.isShowingTapSheet == true && self?.scanAttempts == attempts }) { [weak self] in
+            await self?.scan()
+        }
+    }
+
+    func cancelSigning() {
+        guard !isBusy else { return }
+        pin = ""
+        pinState = .entering
+        isShowingPINSheet = false
+        isShowingTapSheet = false
+    }
+
+    // MARK: Tap
+
+    func scan() async {
+        guard !isBusy, let change else { return }
+        scanAttempts += 1
+        isBusy = true
+        problem = nil
+        isGettingReady = true
+        defer {
+            isBusy = false
+            isGettingReady = false
+        }
+        do {
+            if let current = prepared, try await !service.needsRefresh(current) {
+                // Encore valable.
+            } else {
+                prepared = try await service.prepare(account: account, change: change)
+            }
+        } catch {
+            problem = .network(details: OnboardingModel.details(error))
+            return
+        }
+        guard let prepared else { return }
+        isGettingReady = false
+        do {
+            signature = try await signer.sign(digests: [prepared.digest], acceptedKeys: prepared.acceptedKeys, pin: pin.isEmpty ? nil : pin)
+            pin = ""
+            pinState = .entering
+            isShowingTapSheet = false
+            screen = .sending
+            await run()
+        } catch ChipError.cancelled {
+            return
+        } catch ChipError.wrongPIN(let retriesLeft) {
+            pinFailed(.wrong(triesLeft: retriesLeft))
+        } catch ChipError.pinLocked {
+            pinFailed(.blocked)
+        } catch ChipError.pinRequired {
+            pinFailed(.entering)
+        } catch ChipError.cardNotAccepted(let tapped) {
+            problem = .notAMember(details: tapped.hex)
+        } catch let error as ChipError {
+            problem = .card(AccountSetupModel.problemKind(for: error), details: OnboardingModel.details(error))
+        } catch {
+            problem = .card(.readFailed, details: OnboardingModel.details(error))
+        }
+    }
+
+    private func pinFailed(_ state: ChimpPinState) {
+        pin = ""
+        pinState = state
+        isShowingTapSheet = false
+        isShowingPINSheet = true
+    }
+
+    // MARK: Envoi et confirmation
+
+    /// L'appel s'il reste à faire (la chaîne le dit), puis relecture de `passkeys()`. Relancé par « Try again » : rien
+    /// n'est envoyé deux fois.
+    func run() async {
+        guard !isRunning, let change else { return }
+        isRunning = true
+        defer { isRunning = false }
+        var step = Step.sending
+        do {
+            phase = .running(.sending)
+            if try await !isDone(change) {
+                guard let prepared, let signature else { throw ChangeError.signatureExpired }
+                if try await service.needsRefresh(prepared) { throw ChangeError.signatureExpired }
+                _ = try await service.submit(prepared, signed: signature)
+            }
+            step = .confirming
+            phase = .running(.confirming)
+            guard try await isDone(change) else { throw ChangeError.notConfirmedOnChain }
+            if case .add = change { try session.savePasskeyToAdd(nil) }
+            screen = .done
+        } catch {
+            phase = .failed(step, Self.problem(for: error))
+        }
+    }
+
+    private func isDone(_ change: CardMembershipClient.PasskeyChange) async throws -> Bool {
+        let listed = try await service.passkeys(of: account).map(\.publicKey)
+        return switch change {
+        case .add(let signer): listed.contains(signer.publicKey)
+        case .remove(let key): !listed.contains(key)
+        }
+    }
+
+    static func problem(for error: Error) -> CreationProblem {
+        let details = OnboardingModel.details(error)
+        return switch error {
+        case ChangeError.signatureExpired: CreationProblem(kind: .signatureExpired, technicalDetails: details)
+        case ChangeError.notConfirmedOnChain: CreationProblem(kind: .notConfirmed, technicalDetails: details)
+        default: CreationProblem.from(error)
+        }
+    }
+
+    static func message(for error: PasskeyError) -> String {
+        switch error.fault {
+        case .unsupported: String(localized: "This iPhone can't make a passkey. Check that it has a passcode.")
+        case .timeout: String(localized: "The passkey sheet closed on its own. Try again.")
+        case .cancelled, .invalid: String(localized: "That passkey didn't work. Nothing was added. Try again.")
+        }
+    }
+
+    func newTapAfterFailure() {
+        guard case .failed(_, let problem) = phase, problem.needsNewTap else { return }
+        prepared = nil
+        signature = nil
+        screen = .review
+    }
+
+    func retry() {
+        guard case .failed(_, let problem) = phase, !problem.needsNewTap else { return }
+        Task { await run() }
+    }
+
+    var blocksLeaving: Bool { isBusy || isRunning || (screen == .sending && !isFailed) }
+
+    var isFailed: Bool {
+        if case .failed = phase { return true }
+        return false
+    }
+}
+
+extension PasskeyChangeModel {
+    /// La chaîne de la session. Sans NFC (simulateur), les builds Debug et Testing prennent une fausse chaîne, la même
+    /// pour la liste et le parcours, pour qu'une passkey ajoutée apparaisse dans la liste.
+    static func liveService(_ session: AppSession) -> PasskeyChangeService {
+        #if DESIGN_CATALOG
+        if !NFCTagReaderSession.readingAvailable { return MockPasskeyChangeService.shared }
+        #endif
+        return ChainPasskeyChangeService(config: session.config)
+    }
+
+    /// La vraie carte, la vraie feuille des passkeys et le réseau de la session. Sans NFC (simulateur), les builds Debug
+    /// et Testing prennent une carte et une passkey factices, sur une copie en mémoire de la session.
+    static func live(mode: Mode, account: String, session: AppSession) -> PasskeyChangeModel {
+        #if DESIGN_CATALOG
+        if !NFCTagReaderSession.readingAvailable {
+            let scratch = AppSession(store: InMemoryLocalWalletStore(session.wallet), config: session.config)
+            let key = Data([0x04]) + Data((0..<64).map { _ in UInt8.random(in: 0...255) })
+            let registration = PasskeyAttestation.Registration(
+                publicKey: key, credentialID: Data(key.suffix(16)), relyingPartyIDHash: PasskeyWebAuthn.relyingPartyIDHash()
+            )
+            return PasskeyChangeModel(
+                mode: mode, account: account, session: scratch, signer: MockChipSigner(),
+                authenticator: MockPasskeyAuthenticator(registration: .success(registration)), service: liveService(session)
+            )
+        }
+        #endif
+        return PasskeyChangeModel(
+            mode: mode, account: account, session: session, signer: NFCChipSigner(),
+            authenticator: SystemPasskeyAuthenticator(), service: liveService(session)
+        )
+    }
+}
+
+/// Fausse chaîne : le compte gagne ou perd la passkey comme sur la chaîne, rien ne part. Pour le simulateur.
+final class MockPasskeyChangeService: PasskeyChangeService, @unchecked Sendable {
+    static let shared = MockPasskeyChangeService()
+
+    private var listed: [PasskeySigner]
+    private let cards: [ChipPublicKey]
+    private let ledger: UInt32 = 1000
+
+    init(passkeys: [PasskeySigner] = [], cards: [ChipPublicKey] = []) {
+        listed = passkeys
+        self.cards = cards
+    }
+
+    func passkeys(of account: String) async throws -> [PasskeySigner] { listed }
+
+    func prepare(account: String, change: CardMembershipClient.PasskeyChange) async throws -> CardMembershipClient.PreparedPasskeyChange {
+        try await Task.sleep(for: .milliseconds(600))
+        let declared = try DeclaredAuthorization(
+            authorizer: account,
+            invocation: try SorobanAuth.contractInvocation(contract: account, function: change.function, arguments: try change.arguments()),
+            passphrase: ChimpNetworkConfig.testnet.passphrase, expirationLedger: ledger + SorobanAuth.expirationLedgers, nonce: 7
+        )
+        return CardMembershipClient.PreparedPasskeyChange(
+            account: account, change: change,
+            authorization: AuthorizedCall.AccountEntry(
+                entry: declared.entry, digest: declared.digest, expirationLedger: declared.expirationLedger, simulatedLedger: ledger
+            ),
+            acceptedKeys: cards.isEmpty ? [try ChipPublicKey(Data([0x04]) + Data(repeating: 0x07, count: 64))] : cards
+        )
+    }
+
+    func needsRefresh(_ prepared: CardMembershipClient.PreparedPasskeyChange) async throws -> Bool { false }
+
+    func submit(_ prepared: CardMembershipClient.PreparedPasskeyChange, signed: CardSignatures) async throws -> String {
+        try await Task.sleep(for: .milliseconds(600))
+        switch prepared.change {
+        case .add(let signer): listed.append(signer)
+        case .remove(let key): listed.removeAll { $0.publicKey == key }
+        }
+        return String(repeating: "e", count: 64)
+    }
+}

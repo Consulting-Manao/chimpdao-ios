@@ -29,6 +29,12 @@ struct OnboardingFlow: View {
         #endif
     }
 
+    /// « Add a passkey too » d'A7, `nil` là où il n'est pas proposé.
+    private var addPasskeyAction: (() -> Void)? {
+        guard model.offersPasskey else { return nil }
+        return { model.startAddPasskey() }
+    }
+
     /// `nil` tant que la flotte ne publie pas de code de compte : le lien reste caché.
     private var withoutCardAction: (() -> Void)? {
         guard model.canCreateWithoutCard else { return nil }
@@ -114,8 +120,13 @@ struct OnboardingFlow: View {
             if let setup = model.setup {
                 JungleWelcomeView(
                     cardName: setup.trimmedCardName, cardColor: setup.cardColor, hasPIN: setup.pinMode != .none,
-                    isRehearsal: setup.isRehearsal, onFinish: model.finishSetup
+                    isRehearsal: setup.isRehearsal, onFinish: model.finishSetup,
+                    onAddPasskey: addPasskeyAction
                 )
+            }
+        case .addPasskey:
+            if let addPasskey = model.addPasskey {
+                PasskeyChangeFlowView(model: addPasskey) { model.leaveAddPasskey(added: $0) }
             }
         #if CHIMP_ADMIN
         case .setupCheck:

@@ -279,6 +279,8 @@ struct JungleWelcomeView: View {
     let hasPIN: Bool
     let isRehearsal: Bool
     let onFinish: () -> Void
+    /// « Add a passkey too » : une autre façon d'ouvrir Main, à côté des cartes. `nil` là où le réseau n'en a pas.
+    var onAddPasskey: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -306,6 +308,9 @@ struct JungleWelcomeView: View {
             VStack(spacing: ChimpSpacing.ml) {
                 ChimpySays(text: "Nothing moves between drawers on its own. You do it with Move.", pose: .armsCrossed)
                 ChimpButton("Let's swing", action: onFinish)
+                if let onAddPasskey {
+                    ChimpButton("Add a passkey too", kind: .link, action: onAddPasskey)
+                }
             }
             .padding(.horizontal, ChimpSpacing.xxl)
             .padding(.top, ChimpSpacing.ml)

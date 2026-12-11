@@ -49,13 +49,14 @@ struct ChimpAccountClient {
 
     /// Arguments du constructeur à **trois** arguments du code actuel du compte :
     /// `__constructor(cards: Vec<CardSigner>, passkeys: Vec<PasskeySigner>, factory: Address)`
-    /// (CLIENT-INTEGRATION §5.8). Un compte né d'une passkey n'a aucune carte : `cards` est vide.
+    /// (CLIENT-INTEGRATION §5.8). Un compte né d'une passkey n'a aucune carte, un compte né d'une carte
+    /// aucune passkey : l'autre ensemble est vide.
     ///
     /// Le contrat exige au moins un signataire en tout, aucune clé ni aucun `credential_id` en double,
-    /// au plus 16 cartes et **8** passkeys. On refuse ici, avant d'envoyer quoi que ce soit, pour que
+    /// au plus 16 cartes et **3** passkeys. On refuse ici, avant d'envoyer quoi que ce soit, pour que
     /// l'erreur ait une raison au lieu d'être un `#505`, `#508` ou `#509` payé en frais.
-    static func constructorArguments(passkeys: [PasskeySigner], factory: String) throws -> [SCValXDR] {
-        guard !passkeys.isEmpty else {
+    static func constructorArguments(card: ChipKeyInfo? = nil, passkeys: [PasskeySigner], factory: String) throws -> [SCValXDR] {
+        guard card != nil || !passkeys.isEmpty else {
             throw PasskeyError.invalid("an account needs at least one signer")
         }
         guard passkeys.count <= PasskeyWebAuthn.maxPasskeys else {
@@ -71,26 +72,26 @@ struct ChimpAccountClient {
             throw PasskeyError.invalid("the factory must be a contract address")
         }
         return [
-            .vec([]),
+            .vec(card.map { [ChipAuthEncoding.cardSigner(publicKey: $0.publicKey, curve: $0.curve)] } ?? []),
             .vec(try passkeys.map { try ChipAuthEncoding.passkeySigner($0) }),
             .address(try SCAddressXDR(contractId: factory)),
         ]
     }
 
-    /// Naissance d'un compte sans carte : même opération que celle d'une carte, mais avec le
-    /// constructeur à trois arguments et un sel **tiré au hasard** (il n'y a pas de clé de puce d'où le
-    /// dériver). L'adresse en dépend, donc le sel est à garder dans la note de reprise avant d'envoyer.
+    /// Naissance sur le constructeur à trois arguments : un compte sans carte (sel **tiré au hasard**, il
+    /// n'y a pas de clé de puce d'où le dériver, donc à garder dans la note de reprise avant d'envoyer), ou
+    /// un compte né d'une carte quand la flotte publie la tête du compte (sel de la carte).
     ///
-    /// L'ancienne ``deployOperation(wasmHash:feePayer:publicKey:curve:salt:)`` ne bouge pas : le chemin
-    /// des cartes continue d'appeler le constructeur à un argument tant que sa bascule n'est pas décidée.
-    static func deployOperation(wasmHash: String, feePayer: String, passkeys: [PasskeySigner], factory: String, salt: Data) throws -> InvokeHostFunctionOperation {
+    /// L'ancienne ``deployOperation(wasmHash:feePayer:publicKey:curve:salt:)`` reste pour un réseau dont la
+    /// flotte ne publie pas de tête (le mainnet aujourd'hui) : le code livré n'y prend qu'un argument.
+    static func deployOperation(wasmHash: String, feePayer: String, card: ChipKeyInfo? = nil, passkeys: [PasskeySigner], factory: String, salt: Data) throws -> InvokeHostFunctionOperation {
         guard salt.count == 32 else {
             throw PasskeyError.invalid("salt must be 32 bytes, got \(salt.count)")
         }
         return try InvokeHostFunctionOperation.forCreatingContractWithConstructor(
             wasmId: wasmHash,
             address: try SCAddressXDR(accountId: feePayer),
-            constructorArguments: try constructorArguments(passkeys: passkeys, factory: factory),
+            constructorArguments: try constructorArguments(card: card, passkeys: passkeys, factory: factory),
             salt: WrappedData32(salt)
         )
     }
@@ -104,11 +105,29 @@ struct ChimpAccountClient {
     }
 
     /// Transaction de déploiement, source = payeur de frais (séquence fraîche). `salt` : `nil` = sel de la carte fondatrice.
+    ///
+    /// Le compte naît sur la **tête publiée par la flotte**, comme un compte à passkey, pour pouvoir recevoir une
+    /// passkey sans mise à jour d'abord (Pamphile, 2026-12-11). Sans tête publiée, sur le code livré avec l'app. Le sel,
+    /// donc l'adresse, ne dépend pas du code : une reprise retrouve le même compte.
     func deployTransaction(for card: ChipKeyInfo, salt: Data? = nil) async throws -> Transaction {
         let source = try await client.account(config.feePayer)
-        let operation = try Self.deployOperation(
-            wasmHash: config.contracts.accountWasmHash, feePayer: config.feePayer, publicKey: card.publicKey, curve: card.curve, salt: salt
+        let fleet = try await FleetClient.readFleet(
+            ChainFleetReader(reader: SimulationReader(client: client, source: config.feePayer), factory: config.contracts.factory),
+            bundledAccount: config.contracts.accountWasmHash
         )
+        let operation: InvokeHostFunctionOperation
+        if PasskeyAvailability.canCreate(fleet: fleet) {
+            let head = try PasskeyAccountBirth.birthWasmHash(fleet: fleet)
+            try PasskeyAccountBirth.checkWasmRecognised(fleet: fleet, hash: head)
+            operation = try Self.deployOperation(
+                wasmHash: head, feePayer: config.feePayer, card: card, passkeys: [], factory: config.contracts.factory,
+                salt: salt ?? Self.salt(for: card.publicKey)
+            )
+        } else {
+            operation = try Self.deployOperation(
+                wasmHash: config.contracts.accountWasmHash, feePayer: config.feePayer, publicKey: card.publicKey, curve: card.curve, salt: salt
+            )
+        }
         return try client.singleOperation(source: source, operation: operation)
     }
 

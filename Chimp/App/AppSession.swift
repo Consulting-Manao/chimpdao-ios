@@ -378,6 +378,15 @@ final class AppSession {
         try persist(next)
     }
 
+    var passkeyToAdd: PasskeyToAdd? { wallet.passkeyToAdd }
+
+    /// Écrite dès que la passkey existe, effacée quand le compte la liste. Rien de secret n'y entre (règle 1).
+    func savePasskeyToAdd(_ note: PasskeyToAdd?) throws {
+        var next = wallet
+        next.passkeyToAdd = note
+        try persist(next)
+    }
+
     private func persist(_ next: LocalWallet) throws {
         try store.save(next)
         wallet = next

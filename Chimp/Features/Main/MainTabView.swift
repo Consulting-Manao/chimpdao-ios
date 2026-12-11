@@ -194,6 +194,11 @@ struct MainTabView: View {
                             } onMoveFirst: {
                                 walletPath.append(.move(key))
                             }
+                        case .passkey(let mode):
+                            // Ajouter une passkey à Main ou en retirer une, depuis sa page.
+                            PasskeyChangeDestination(mode: mode, session: session) { _ in
+                                if !walletPath.isEmpty { walletPath.removeLast() }
+                            }
                         case .changePIN(let key):
                             // Changer le PIN d'une Infineon, depuis sa page (B3).
                             ChangePINDestination(key: key, wallet: walletModel, session: session) {
@@ -502,7 +507,10 @@ struct MainTabView: View {
             onAddCard: { walletPath = [.addCard] },
             onGrow: { walletPath.append(.vault(.deposit, drawerID: $0)) },
             onPosition: { walletPath.append(.vaultPosition($0)) },
-            onSavings: { address, code in walletPath.append(.savings(address, ChimpPotProtocol.savings(code: code) ?? .etherfuse)) }
+            onSavings: { address, code in walletPath.append(.savings(address, ChimpPotProtocol.savings(code: code) ?? .etherfuse)) },
+            onAddPasskey: { walletPath.append(.passkey(.add)) },
+            onRemovePasskey: { walletPath.append(.passkey(.remove(publicKey: $0))) },
+            onUpdates: { walletPath.append(.updates) }
         )
     }
 
@@ -542,6 +550,8 @@ enum WalletRoute: Hashable {
     case removeCard(RemoveCardModel.Mode, String)
     /// Changer le PIN de la carte de cette clé.
     case changePIN(String)
+    /// Ajouter une passkey à Main, ou en retirer une.
+    case passkey(PasskeyChangeModel.Mode)
     /// F3 (mettre) ou F7 (retirer), depuis ce tiroir (identifiant).
     case vault(VaultAction, drawerID: String?)
     /// F6 : la position de ce tiroir (adresse).
@@ -722,6 +732,26 @@ private func zip2<A, B>(_ a: A?, _ b: B?) -> (A, B)? {
 
 /// Ajouter une carte (G1 → G3) : un ViewModel neuf à chaque ouverture, sur la vraie carte et le testnet. Sur un appareil
 /// sans NFC (simulateur), les builds Debug et Testing prennent une carte et une chaîne factices.
+/// Ajouter ou retirer une passkey de Main : un ViewModel neuf à chaque ouverture.
+private struct PasskeyChangeDestination: View {
+    @State private var model: PasskeyChangeModel?
+    let onExit: (Bool) -> Void
+
+    init(mode: PasskeyChangeModel.Mode, session: AppSession, onExit: @escaping (Bool) -> Void) {
+        _model = State(initialValue: session.wallet.account.map { PasskeyChangeModel.live(mode: mode, account: $0.address, session: session) })
+        self.onExit = onExit
+    }
+
+    var body: some View {
+        Group {
+            if let model {
+                PasskeyChangeFlowView(model: model, onExit: onExit)
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
 private struct AddCardDestination: View {
     @State private var model: AddCardModel?
     let onExit: () -> Void
