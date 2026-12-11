@@ -94,7 +94,8 @@ final class ActivityViewModel {
     private(set) var drawers: [ActivityDrawer] = []
     /// Lecture de la chaîne en cours (les lignes déjà trouvées s'affichent au fur et à mesure).
     private(set) var isSyncing = false
-    /// La dernière lecture a échoué alors que des lignes plus anciennes sont affichées.
+    /// La dernière lecture n'a pas atteint les ledgers récents alors que des lignes plus anciennes sont affichées (une
+    /// panne sur les jours plus anciens n'en est pas une : `ChainActivityHistory.sync`).
     private(set) var isShowingStaleData = false
     private(set) var pending: PendingSend?
     private(set) var pendingStatus: PendingStatus = .checking

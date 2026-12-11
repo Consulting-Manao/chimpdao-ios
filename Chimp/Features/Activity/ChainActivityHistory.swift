@@ -28,7 +28,8 @@ extension SorobanClient: ActivityEventSource {}
 /// - l'événement `card_added` du Main account est lu en plus (décision du 2026-09-30, format vérifié par simulation) ;
 /// - la fenêtre est relue **par tranches, la plus récente d'abord**, et le téléphone retient ce qu'il a déjà relu
 ///   (`ActivityCoverage`) : le RPC public met de 1 à 3 minutes à relire 7 jours d'un coup ;
-/// - une requête refusée par le RPC est retentée (`attempts` fois) avant d'abandonner.
+/// - une requête refusée par le RPC est retentée (`attempts` fois) avant d'abandonner ; abandonner sur les jours anciens,
+///   une fois les ledgers récents lus, n'est pas une erreur (l'historique est à jour, la lecture suivante complète).
 struct ChainActivityHistory {
     /// `LOOKBACK_LEDGERS` : ~7 jours à ~5 s par ledger, la mémoire des événements du RPC testnet.
     static let lookbackLedgers: UInt32 = 120_000
@@ -95,10 +96,8 @@ struct ChainActivityHistory {
         // `latest - LOOKBACK_LEDGERS` : ici `lookbackLedgers` ledgers exactement (12 tranches), jamais avant le ledger 2.
         var floor = latest > Self.lookbackLedgers + 1 ? latest - Self.lookbackLedgers + 1 : 2
         var state = activity
-        // Tout relire si les tiroirs ont changé, si la fenêtre relue est sortie de la mémoire du RPC, ou si une ligne lue
-        // sur la chaîne n'a pas encore son ledger (lignes gardées avant le « N° » du reçu : relue une seule fois).
-        if let coverage = state.coverage,
-           coverage.addresses != addresses || coverage.toLedger < floor || state.records.contains(where: { !$0.isLocal && $0.ledger == nil }) {
+        // Tout relire si les tiroirs ont changé ou si la fenêtre relue est sortie de la mémoire du RPC.
+        if let coverage = state.coverage, coverage.addresses != addresses || coverage.toLedger < floor {
             state.coverage = nil
         }
         var coverage = state.coverage ?? ActivityCoverage(addresses: addresses, fromLedger: latest + 1, toLedger: latest)
@@ -130,11 +129,15 @@ struct ChainActivityHistory {
             try onProgress(state)
             start = end + 1
         }
-        // Puis le reste de la fenêtre, du plus récent au plus ancien (première lecture, ou lecture interrompue).
+        // Puis le reste de la fenêtre, du plus récent au plus ancien (première lecture, ou lecture interrompue). Une fois la
+        // tranche la plus récente lue, l'historique est à jour : une panne sur les jours plus anciens n'est pas un échec de
+        // la lecture, la suivante reprend là où celle-ci s'est arrêtée (le RPC met jusqu'à 10 s par tranche, 12 tranches).
         while coverage.fromLedger > floor {
             let end = coverage.fromLedger - 1
             let start = max(floor, end >= Self.chunkLedgers ? end - Self.chunkLedgers + 1 : floor)
-            if try await read(start, end) { coverage.fromLedger = max(floor, start) } else { coverage.fromLedger = floor }
+            let found: Bool
+            do { found = try await read(start, end) } catch _ where coverage.fromLedger <= latest { break }
+            if found { coverage.fromLedger = max(floor, start) } else { coverage.fromLedger = floor }
             state.coverage = coverage
             try onProgress(state)
         }

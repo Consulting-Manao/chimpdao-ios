@@ -304,22 +304,24 @@ struct ActivityHistoryTests {
         #expect(result.coverage == ActivityCoverage(addresses: [Self.account, Self.pocket].sorted(), fromLedger: 80_001, toLedger: 200_000))
     }
 
-    @Test("Lecture suivante : seulement les ledgers nouveaux ; une transaction déjà connue n'est pas relue")
+    @Test("Lecture suivante : seulement les ledgers nouveaux, même avec une vieille ligne de la chaîne sans ledger ; une transaction déjà connue n'est pas relue")
     func incrementalSync() async throws {
         let source = FakeEventSource(latest: 200_050, events: [
             Self.transfer(id: "a", ledger: 200_010, hash: "ha"),
             Self.transfer(id: "b", ledger: 200_020, hash: "hb"),
         ])
         let known = Self.record("stellar:ha", hash: "ha", isLocal: true)
+        // Gardée avant le « N° » du reçu (2026-09-30), hors de la mémoire du RPC : elle n'aura jamais de ledger.
+        let legacy = Self.record("stellar:old:x", hash: "old")
         let before = AccountActivity(
-            records: [known],
+            records: [known, legacy],
             coverage: ActivityCoverage(addresses: [Self.account, Self.pocket].sorted(), fromLedger: 80_001, toLedger: 200_000)
         )
         let result = try await ChainActivityHistory(source: source, assets: Self.assets).sync(
             account: Self.account, drawers: [Self.pocket], activity: before
         ) { _ in }
         #expect(source.requests.map { [$0.start, $0.end] } == [[200_001, 200_050]])
-        #expect(result.records.map(\.id).sorted() == ["stellar:ha", "stellar:hb:b"])
+        #expect(result.records.map(\.id).sorted() == ["stellar:ha", "stellar:hb:b", "stellar:old:x"])
         #expect(result.coverage?.fromLedger == 80_001)
         #expect(result.coverage?.toLedger == 200_050)
     }
@@ -335,21 +337,6 @@ struct ActivityHistoryTests {
         #expect(source.requests.first?.end == 200_050)
     }
 
-    @Test("Lignes gardées sans ledger (avant le N° du reçu) : toute la fenêtre est relue une fois et les complète")
-    func missingLedgersRescan() async throws {
-        let source = FakeEventSource(latest: 200_050, events: [Self.transfer(id: "a", ledger: 150_000, hash: "ha")])
-        let old = Self.record("stellar:ha:a", hash: "ha")
-        let before = AccountActivity(
-            records: [old],
-            coverage: ActivityCoverage(addresses: [Self.account, Self.pocket].sorted(), fromLedger: 80_001, toLedger: 200_000)
-        )
-        let result = try await ChainActivityHistory(source: source, assets: Self.assets).sync(
-            account: Self.account, drawers: [Self.pocket], activity: before
-        ) { _ in }
-        #expect(source.requests.count == 12)
-        #expect(result.records.map(\.ledger) == [150_000])
-    }
-
     @Test("Requête refusée par le RPC : retentée (pauses de 1 s puis 2 s), puis la lecture continue")
     func retries() async throws {
         let source = FakeEventSource(latest: 20_000, events: [])
@@ -362,16 +349,20 @@ struct ActivityHistoryTests {
         #expect(result.coverage?.fromLedger == 2)
     }
 
-    @Test("Trois refus de suite : erreur, le progrès est gardé et la lecture suivante reprend là où elle s'était arrêtée")
+    @Test("RPC en panne : erreur tant que la tranche la plus récente n'est pas lue ; ensuite, les jours anciens attendent la lecture suivante, sans erreur")
     func failureKeepsProgress() async throws {
         let source = FakeEventSource(latest: 200_000, events: [Self.transfer(id: "a", ledger: 199_000, hash: "ha")])
-        source.failAfter = 3
+        source.failAfter = 0
         var history = ChainActivityHistory(source: source, assets: Self.assets)
         history.pause = { _ in }
-        var saved = AccountActivity()
         await #expect(throws: StellarError.self) {
-            _ = try await history.sync(account: Self.account, drawers: [], activity: AccountActivity()) { saved = $0 }
+            _ = try await history.sync(account: Self.account, drawers: [], activity: AccountActivity()) { _ in }
         }
+
+        source.failAfter = 3
+        var saved = AccountActivity()
+        let partial = try await history.sync(account: Self.account, drawers: [], activity: AccountActivity()) { saved = $0 }
+        #expect(partial == saved)
         #expect(saved.records.map(\.hash) == ["ha"])
         #expect(saved.coverage?.fromLedger == 170_001)
         #expect(saved.coverage?.toLedger == 200_000)
