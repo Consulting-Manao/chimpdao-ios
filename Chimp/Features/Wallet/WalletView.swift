@@ -221,68 +221,57 @@ struct WalletView: View {
         }
     }
 
-    /// Place vide à la forme d'une carte : la moitié de la largeur, comme une vraie carte de la
-    /// grille, et un appui mène à la boutique du site.
-    private var emptyCardSlot: some View {
-        HStack(spacing: ChimpSpacing.m) {
-            Button {
-                openURL(ChimpNetworkConfig.cardShopURL)
-            } label: {
-                VStack(spacing: ChimpSpacing.xs) {
-                    Image(systemName: "cart.fill")
-                        .font(.system(size: 20))
-                        .foregroundStyle(.chimpAccent)
-                    Text("Buy a card")
-                        .chimpFont(.buttonSecondary)
-                        .foregroundStyle(.chimpTextPrimary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                }
-                // Une carte fait 1,58 de large pour 1 de haut : à la moitié de la largeur, la place
-                // est basse. Deux éléments y tiennent à l'aise, trois s'y écrasaient contre les
-                // pointillés. Le pointillé dit déjà qu'il n'y a pas de carte.
-                .padding(.horizontal, ChimpSpacing.m)
-                .padding(.vertical, ChimpSpacing.s)
-                .frame(maxWidth: .infinity)
-                .aspectRatio(ChimpSize.cardAspectRatio, contentMode: .fit)
-                .background {
-                    RoundedRectangle(cornerRadius: ChimpRadius.chimpCard)
-                        .strokeBorder(Color(.chimpOutline), style: StrokeStyle(lineWidth: ChimpBorder.regular, dash: [8, 6]))
-                }
+    /// Place vide à la forme d'une carte, dernière case de la grille, qui mène à la boutique du site.
+    /// Toujours là, cartes ou pas : on peut vouloir une carte de plus à tout moment (Pamphile,
+    /// 2026-12-11), et un compte ouvert par passkey n'en a aucune.
+    private var buyCardSlot: some View {
+        Button {
+            openURL(ChimpNetworkConfig.cardShopURL)
+        } label: {
+            VStack(spacing: ChimpSpacing.xs) {
+                Image(systemName: "cart.fill")
+                    .font(.system(size: 20))
+                    .foregroundStyle(.chimpAccent)
+                Text("Buy a card")
+                    .chimpFont(.buttonSecondary)
+                    .foregroundStyle(.chimpTextPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(Text("Buy a card"))
-            .accessibilityHint(Text("Opens the ChimpDAO shop"))
-
-            Color.clear
-                .frame(maxWidth: .infinity)
-                .aspectRatio(ChimpSize.cardAspectRatio, contentMode: .fit)
-                .accessibilityHidden(true)
+            // Une carte fait 1,58 de large pour 1 de haut : à la moitié de la largeur, la place
+            // est basse. Deux éléments y tiennent à l'aise, trois s'y écrasaient contre les
+            // pointillés. Le pointillé dit déjà qu'il n'y a pas de carte.
+            .padding(.horizontal, ChimpSpacing.m)
+            .padding(.vertical, ChimpSpacing.s)
+            .frame(maxWidth: .infinity)
+            .aspectRatio(ChimpSize.cardAspectRatio, contentMode: .fit)
+            .background {
+                RoundedRectangle(cornerRadius: ChimpRadius.chimpCard)
+                    .strokeBorder(Color(.chimpOutline), style: StrokeStyle(lineWidth: ChimpBorder.regular, dash: [8, 6]))
+            }
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Buy a card"))
+        .accessibilityHint(Text("Opens the ChimpDAO shop"))
     }
 
-    @ViewBuilder
     private func cards(_ cards: [WalletContent.Card], perAsset: Bool) -> some View {
-        if cards.isEmpty {
-            // Un compte ouvert par passkey n'a aucune carte, et c'est un état normal depuis le
-            // 2026-12-05 : une place de carte en pointillés, à la bonne forme, qui mène à la boutique.
-            emptyCardSlot
-        } else {
-            LazyVGrid(
-                columns: [GridItem(.flexible(), spacing: ChimpSpacing.m), GridItem(.flexible(), spacing: ChimpSpacing.m)],
-                spacing: ChimpSpacing.m
-            ) {
-                ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
-                    Button {
-                        if model.content != nil { onOpenDrawer(.card(card.id)) }
-                    } label: {
-                        // Montants par actif (« 12.5 XLM · 100 USDC ») : « on card » laisse la place au montant.
-                        ChimpCard(name: card.name, color: card.color, number: card.number, amount: card.amount, subtitle: perAsset ? nil : "on card", cardKey: card.usesDesign ? card.id : nil)
-                    }
-                    .buttonStyle(ChimpBouncyPressStyle())
-                    .chimpCascadeAppear(index: index + 1)
+        LazyVGrid(
+            columns: [GridItem(.flexible(), spacing: ChimpSpacing.m), GridItem(.flexible(), spacing: ChimpSpacing.m)],
+            spacing: ChimpSpacing.m
+        ) {
+            ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                Button {
+                    if model.content != nil { onOpenDrawer(.card(card.id)) }
+                } label: {
+                    // Montants par actif (« 12.5 XLM · 100 USDC ») : « on card » laisse la place au montant.
+                    ChimpCard(name: card.name, color: card.color, number: card.number, amount: card.amount, subtitle: perAsset ? nil : "on card", cardKey: card.usesDesign ? card.id : nil)
                 }
+                .buttonStyle(ChimpBouncyPressStyle())
+                .chimpCascadeAppear(index: index + 1)
             }
+            buyCardSlot
+                .chimpCascadeAppear(index: cards.count + 1)
         }
     }
 
