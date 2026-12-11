@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Icône d'un tiroir : le logo pour Main, une petite carte de sa couleur pour le wallet d'une carte.
+/// Icône d'un tiroir : le logo pour Main, une petite carte pour le wallet d'une carte : sa couleur, ou le dessin de son NFT
+/// quand son propriétaire l'a choisi (`design` : la clé publique de la carte, comme `ChimpCard.cardKey`).
 enum ChimpDrawerIcon: Equatable {
     case main
-    case card(ChimpCardColor)
+    case card(ChimpCardColor, design: String? = nil)
 }
 
 /// Dessin de l'icône d'un tiroir, dans un cadre de la taille demandée.
@@ -13,6 +14,8 @@ struct ChimpDrawerIconView: View {
     var border: CGFloat = ChimpBorder.regular
     var cornerRadius: CGFloat = 7
 
+    @Environment(\.chimpCardArt) private var cardArt
+
     var body: some View {
         Group {
             switch icon {
@@ -21,11 +24,19 @@ struct ChimpDrawerIconView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: size.width)
-            case .card(let color):
-                RoundedRectangle(cornerRadius: cornerRadius)
-                    .fill(color.fill)
-                    .overlay { RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(Color(.chimpOutline), lineWidth: border) }
-                    .frame(width: size.width, height: size.height)
+            case .card(let color, let design):
+                let shape = RoundedRectangle(cornerRadius: cornerRadius)
+                // Tant que le dessin n'est pas arrivé, la carte garde sa couleur (comme `ChimpCard`).
+                Group {
+                    if let art = design.flatMap({ cardArt($0) }) {
+                        Image(uiImage: art.image).resizable().scaledToFill()
+                    } else {
+                        color.fill
+                    }
+                }
+                .frame(width: size.width, height: size.height)
+                .clipShape(shape)
+                .overlay { shape.strokeBorder(Color(.chimpOutline), lineWidth: border) }
             }
         }
         .frame(width: size.width, height: size.height)

@@ -14,6 +14,8 @@ struct ReceiveDrawer: Equatable, Identifiable {
     let kind: Kind
     /// Adresse Stellar complète du contrat (`C…`, 56 caractères) : c'est elle qu'on copie, partage et met dans le QR.
     let address: String
+    /// Clé de la carte quand son propriétaire a choisi d'afficher le dessin de son NFT (« Rename & colour »).
+    var design: String?
 }
 
 /// Ce que l'écran Recevoir a besoin de savoir : le réseau et les tiroirs, Main en premier.
@@ -43,7 +45,8 @@ struct LocalReceiveDataSource: ReceiveDataSource {
             let key = try ChipPublicKey(Data(hex: card.publicKey) ?? Data())
             let pocket = try config.checkedPocket(saved, of: key)
             let color = card.color.flatMap(ChimpCardColor.init(rawValue:)) ?? .jungle
-            return ReceiveDrawer(id: card.publicKey, kind: .card(name: card.name ?? String(localized: "Card"), color: color), address: pocket)
+            return ReceiveDrawer(id: card.publicKey, kind: .card(name: card.name ?? String(localized: "Card"), color: color), address: pocket,
+                                 design: card.usesDesign == true ? card.publicKey : nil)
         }
         return ReceiveOptions(network: session.network, drawers: [main] + cards)
     }

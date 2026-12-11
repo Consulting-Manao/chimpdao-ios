@@ -10,6 +10,11 @@ struct CardArt: Equatable, Sendable {
     /// La couleur qui domine sur les bords du dessin : le fond de la carte, repris par le bandeau de sa page.
     /// `nil` si elle n'a pas pu être relevée — le bandeau garde alors la couleur choisie pour la carte.
     var background: Color?
+
+    /// Le nom du dessin, proposé comme nom de la carte tant que le champ est vide, s'il y tient.
+    var suggestedCardName: String? {
+        design.flatMap { $0.count <= AccountSetupModel.maximumCardNameLength ? $0 : nil }
+    }
 }
 
 /// D'où viennent les dessins : la chaîne et Filebase dans l'app, un faux dans le catalogue et les tests.

@@ -172,7 +172,7 @@ final class ReceiveViewModel {
         case let .card(name, color):
             return DrawerContent(
                 id: drawer.id,
-                icon: .card(color),
+                icon: .card(color, design: drawer.design),
                 title: String(localized: "\(name)'s wallet"),
                 spendRule: String(localized: "Only this card can spend it"),
                 address: address,

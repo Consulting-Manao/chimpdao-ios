@@ -62,7 +62,8 @@ final class ChainSendService: SendService {
             keys[card.id] = key
             drawers.append(SendDrawer(
                 id: card.id, kind: .card(name: card.name, color: card.color), address: pocket,
-                balances: Self.balances(card.assets), usesPin: usesPin(cardID: card.id)
+                balances: Self.balances(card.assets), usesPin: usesPin(cardID: card.id),
+                design: card.usesDesign ? card.id : nil
             ))
         }
         cardKeys = keys

@@ -158,7 +158,11 @@ struct WelcomeBackView: View {
         .background(Color(.chimpBackground))
         .onAppear { focusedField = model.asksFirstName && model.firstName.isEmpty ? .firstName : nil }
         // Après la session NFC : une lecture réseau qui ne bloque rien. Sans dessin, l'écran est celui d'avant.
-        .task { if model.asksCard { await artStore?.load(cards: [model.card.publicKey]) } }
+        .task {
+            guard model.asksCard else { return }
+            await artStore?.load(cards: [model.card.publicKey])
+            if model.cardName.isEmpty, let name = design?.suggestedCardName { model.cardName = name }
+        }
     }
 
     private func label(_ text: LocalizedStringKey) -> some View {

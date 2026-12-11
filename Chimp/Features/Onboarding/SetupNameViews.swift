@@ -141,6 +141,7 @@ struct NameYourCardView<Model: CardNaming>: View {
         .task(id: model.namedCardKey?.hex) {
             guard let key = model.namedCardKey else { return }
             await artStore?.load(cards: [key])
+            if model.cardName.isEmpty, let name = artStore?.art(forKey: key.hex)?.suggestedCardName { model.cardName = name }
         }
     }
 }

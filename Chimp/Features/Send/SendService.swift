@@ -20,6 +20,8 @@ struct SendDrawer: Equatable, Identifiable {
     /// (Infineon ; une DUOX n'en a jamais). Main : au moins une carte du compte en a un ; le PIN ne sert
     /// que si la carte tapée en a un. Connu localement depuis la dernière lecture des cartes.
     var usesPin: Bool
+    /// Clé de la carte quand son propriétaire a choisi d'afficher le dessin de son NFT (« Rename & colour »).
+    var design: String?
 
     func balance(of asset: SendAsset) -> Decimal {
         balances[asset] ?? 0
@@ -36,7 +38,7 @@ struct SendDrawer: Equatable, Identifiable {
     var icon: ChimpDrawerIcon {
         switch kind {
         case .main: .main
-        case .card(_, let color): .card(color)
+        case .card(_, let color): .card(color, design: design)
         }
     }
 }

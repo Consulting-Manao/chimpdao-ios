@@ -242,7 +242,7 @@ struct SettingsView: View {
             ForEach(model.cards) { card in
                 Button { model.edit(card) } label: {
                     HStack(spacing: ChimpSpacing.m) {
-                        ChimpDrawerIconView(icon: .card(card.color), size: CGSize(width: 34, height: 24), cornerRadius: 5)
+                        ChimpDrawerIconView(icon: .card(card.color, design: card.usesDesign ? card.id : nil), size: CGSize(width: 34, height: 24), cornerRadius: 5)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: card.displayName)
                                 .chimpFont(.rowTitle)
@@ -734,6 +734,7 @@ struct CardRenameView: View {
                 .padding(.bottom, ChimpSpacing.l)
         }
         .background(Color(.chimpBackground))
+        .onAppear { if model.editedName.isEmpty, let name = design?.suggestedCardName { model.editedName = name } }
     }
 
     private var subtitle: LocalizedStringKey? {
