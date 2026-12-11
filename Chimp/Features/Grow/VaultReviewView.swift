@@ -284,6 +284,8 @@ struct VaultReviewView: View {
         case .notEnoughShares: return "The position doesn't hold that much anymore. Nothing was signed."
         case .notEnoughLiquidity where draft.vault.kind == .lending:
             return "\(draft.vault.mark.name) can't pay that much back right now. Nothing was signed."
+        case .notEnoughLiquidity where draft.vault.availableNow == 0:
+            return "The vault can't pay that much back right now. Nothing was signed."
         case .notEnoughLiquidity:
             return "The vault can give back \(asset.displayedWithCode(draft.vault.availableNow, locale: locale)) right now. The rest comes back as borrowers repay."
         case .vaultUnavailable where draft.vault.kind == .lending:

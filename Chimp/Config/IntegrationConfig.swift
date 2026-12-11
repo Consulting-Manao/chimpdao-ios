@@ -289,7 +289,19 @@ struct IntegrationConfig: Equatable, Sendable {
         soroswap: Soroswap(
             router: "CAG5LRYQ5JVEUI5TEID72EYOVX44TTUJT5BQR2J6J77FH65PCCFAJDDH",
             factory: "CA4HEQTL2WPEUYKYKCDOHCDNIV4QHNJ7EL4J4NQ6VADP7SYHVRYZ7AW2"
-        )
+        ),
+        // ⚠️ **Provisoire, pour les preuves de la tranche 3 et de petits montants.** « Peridot XLM Vault » : le plus gros
+        // vault XLM de l'usine officielle (167 XLM), même code que les autres (`ae3409a4…`), 1 % de frais sur le gain,
+        // tout investi dans Blend (stratégie `CDPWNUW7…`, celle que DeFindex publie). Mais son gérant, un tiers, peut
+        // **remplacer le code du vault** (`Upgradable = true`, une seule clé) : jamais dans une version publique.
+        // À remplacer par le vault de ChimpDAO, non modifiable et sans frais (`docs/TRANCHE3.md`).
+        defindexVaults: [
+            DeFindexVault(
+                vault: "CCB2AR5X3KP4WQKE7HNSUSDS7SHFMC2WPVSZ2ZXJ6DHXOKHFFKOZE6GK",
+                assetCode: "XLM", name: "XLM vault", underlyingProtocols: ["DeFindex", "Blend"],
+                strategy: "CDPWNUW7UMCSVO36VAJSQHQECISPJLCVPDASKHRC5SEROAAZDUQ5DG2Z"
+            ),
+        ]
     )
 
     /// Les intégrations du réseau.

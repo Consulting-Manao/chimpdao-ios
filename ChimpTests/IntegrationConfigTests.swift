@@ -43,6 +43,12 @@ struct IntegrationConfigTests {
         #expect(integrations.soroswap?.factory == "CA4HEQTL2WPEUYKYKCDOHCDNIV4QHNJ7EL4J4NQ6VADP7SYHVRYZ7AW2")
         #expect(integrations.soroswap != IntegrationConfig.testnet.soroswap)
 
+        // Un seul vault, en XLM : les textes de Grow (« Grows XLM ») restent vrais, et Blend est nommé.
+        #expect(integrations.defindexVaults.map(\.vault) == ["CCB2AR5X3KP4WQKE7HNSUSDS7SHFMC2WPVSZ2ZXJ6DHXOKHFFKOZE6GK"])
+        #expect(integrations.defindexVaults.map(\.assetCode) == ["XLM"])
+        #expect(integrations.defindexVaults[0].underlyingProtocols == ["DeFindex", "Blend"])
+        #expect(mainnet.vaultLabels[integrations.defindexVaults[0].vault]?.name == "DeFindex XLM")
+
         #expect(integrations.aquarius == nil && integrations.xoxno == nil && integrations.sentora == nil)
         #expect(integrations.ondo == nil && integrations.solv == nil && integrations.redstone == nil)
         #expect(integrations.cctp == nil && integrations.nearIntents == nil && integrations.rozo == nil)

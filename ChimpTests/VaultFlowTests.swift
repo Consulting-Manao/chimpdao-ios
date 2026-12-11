@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import ChimpDAO
 
@@ -184,6 +185,22 @@ struct VaultFlowTests {
         await signWithPin(model)
         await waitUntil { isSent(model) }
         #expect(isSent(model), "Il a fallu « Looks good » à nouveau")
+    }
+
+    /// Sur le mainnet, le vault prête tout : rien d'« inactif », mais un retrait désinvestit tout seul. L'app ne doit donc ni
+    /// bloquer le retrait avant le contrat, ni annoncer « 0 XLM disponible » si le contrat refuse.
+    @Test("Vault entièrement investi : le retrait n'est pas bloqué, et un refus n'annonce jamais « 0 XLM »")
+    func fullyInvested() async throws {
+        let (model, _) = await reviewReady(.withdraw, amount: 40)
+        let ready = try #require(model.draft)
+        let vault = VaultInfo(id: "C", name: "XLM vault", protocols: ["DeFindex", "Blend"], asset: .xlm, invested: 100, totalManaged: 100)
+        #expect(vault.availableNow == 0)
+        #expect(model.withdrawableNow == nil, "Un vault à parts ne limite rien d'avance")
+
+        let draft = VaultDraft(drawer: ready.drawer, vault: vault, quote: ready.quote, network: ready.network)
+        let locale = Locale(identifier: "en")
+        #expect(VaultReviewView.message(for: .notEnoughLiquidity, draft: draft, locale: locale) == "The vault can't pay that much back right now. Nothing was signed.")
+        #expect(VaultReviewView.message(for: .notEnoughLiquidity, draft: ready, locale: locale) != VaultReviewView.message(for: .notEnoughLiquidity, draft: draft, locale: locale))
     }
 
     @Test("Retirer : argent prêté sur Blend → message, « Take out 30 XLM » remet le disponible ; le retrait passe ensuite")
