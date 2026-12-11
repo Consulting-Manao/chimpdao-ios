@@ -23,7 +23,6 @@ struct PotView: View {
     private var pot: GrowPot? { model.pot(mark, drawerAddress: drawerAddress) }
     private var drawer: SendDrawer? { model.potDrawers.first { $0.address == drawerAddress } }
     private var drawerName: String { drawer.map { GrowView.shortTitle($0) } ?? String(localized: "Main") }
-    private var assetCode: String { pot?.asset.code ?? PotText.assetCode(mark) }
 
     /// La lecture du service de ce protocole.
     private var phase: GrowModel.Phase {
@@ -97,13 +96,14 @@ struct PotView: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 ChimpHeaderBackButton(action: onBack)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: mark.name).chimpFont(.displayM).foregroundStyle(Color(.chimpTicketInk)).accessibilityAddTraits(.isHeader)
-                    Text(verbatim: PotText.subtitle(assetCode, drawerName: drawerName))
-                        .chimpFont(.captionStrong)
-                        .foregroundStyle(Color(.chimpTicketInk))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                ChimpProtocolLogo(mark: mark, size: 44)
+                Text(verbatim: mark.name)
+                    .chimpFont(.displayM)
+                    .foregroundStyle(Color(.chimpTicketInk))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .accessibilityAddTraits(.isHeader)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Button { isShowingInfo = true } label: {
                     Text(verbatim: "?")
                         .chimpFont(.potName)
@@ -118,9 +118,10 @@ struct PotView: View {
                 .accessibilityLabel(Text("What is \(mark.name)?"))
             }
             .padding(.horizontal, 20)
-            ChimpGrowCurve(values: curve, startLabel: PotText.startLabel(pot?.since, locale: locale), mark: mark)
-                .frame(height: 166)
-                .padding(.top, 12)
+            // Le logo est dans la ligne du titre : la courbe n'a plus à le porter, elle se contente de 110 points.
+            ChimpGrowCurve(values: curve, startLabel: PotText.startLabel(pot?.since, locale: locale))
+                .frame(height: 110)
+                .padding(.top, 8)
         }
         .padding(.top, screenInsets.top + 4)
         .background {
@@ -274,21 +275,6 @@ struct PotView: View {
 
 /// Les textes de G2 (testés à part).
 enum PotText {
-    static func assetCode(_ mark: ChimpPotProtocol) -> String {
-        switch mark {
-        case .defindex: "XLM"
-        case .xoxno, .sentora: "USDC"
-        case .solv: "SolvBTC"
-        case .etherfuse: "CETES"
-        case .ondo: "USDY"
-        }
-    }
-
-    /// « XLM · in Main ».
-    static func subtitle(_ code: String, drawerName: String) -> String {
-        String(localized: "\(code) · in \(drawerName)")
-    }
-
     /// « DEFINDEX · IN MAIN ».
     static func footer(_ mark: ChimpPotProtocol, drawerName: String) -> String {
         String(localized: "\(mark.name) · in \(drawerName)").uppercased()

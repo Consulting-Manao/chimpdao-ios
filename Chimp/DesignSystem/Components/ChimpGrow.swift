@@ -317,7 +317,6 @@ struct ChimpPotStamp: View {
 struct ChimpGrowCurve: View {
     let values: [Double]
     let startLabel: String
-    let mark: ChimpPotProtocol
 
     /// Les points, en coordonnées 0…1 (y vers le bas), entre 85 % (plus bas) et 10 % (plus haut) de la hauteur.
     static func points(_ values: [Double]) -> [CGPoint] {
@@ -356,21 +355,12 @@ struct ChimpGrowCurve: View {
                     .foregroundStyle(Color(.chimpTicketInk))
                     .position(x: 14 + 30, y: size.height * 0.62 + 6)
                 if let last = points.last {
-                    Circle()
-                        .fill(Color(.chimpAccent))
-                        .overlay { Circle().strokeBorder(Color(.chimpTicketInk), lineWidth: ChimpBorder.regular) }
-                        .frame(width: 18, height: 18)
-                        .position(x: size.width - 19, y: last.y)
                     Text("Today")
                         .textCase(.uppercase)
                         .chimpFont(.curveLabel)
                         .foregroundStyle(Color(.chimpTicketInk))
                         .position(x: size.width - 30, y: last.y + 22)
                 }
-                ChimpProtocolLogo(mark: mark, size: 82)
-                    .background { RoundedRectangle(cornerRadius: 24).fill(Color(.chimpTicketInk)).offset(x: 4, y: 5) }
-                    .rotationEffect(.degrees(-6))
-                    .position(x: size.width / 2, y: size.height * 0.61)
             }
         }
         .accessibilityHidden(true)

@@ -17,9 +17,8 @@ struct PotTextTests {
         )
     }
 
-    @Test("En-tête et pied du ticket : « XLM · in Main », « DEFINDEX · IN MAIN »")
+    @Test("Pied du ticket : « DEFINDEX · IN MAIN »")
     func labels() {
-        #expect(PotText.subtitle("XLM", drawerName: "Main") == "XLM · in Main")
         #expect(PotText.footer(.defindex, drawerName: "Main") == "DEFINDEX · IN MAIN")
         #expect(PotText.days(26) == "26 DAYS")
         #expect(PotText.days(1) == "1 DAY")
