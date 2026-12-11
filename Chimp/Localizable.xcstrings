@@ -29,16 +29,6 @@
         }
       }
     },
-    "%@ · N°%@ is ready" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ · N°%2$@ is ready"
-          }
-        }
-      }
-    },
     "%@ (play money)" : {
 
     },
@@ -3067,9 +3057,6 @@
       "extractionState" : "manual"
     },
     "PIN of the card you'll tap" : {
-
-    },
-    "PIN ready" : {
 
     },
     "PIN sheet" : {

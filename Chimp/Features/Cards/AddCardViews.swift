@@ -146,11 +146,6 @@ struct AddCardTapScreen: View {
             .frame(maxHeight: .infinity)
             .layoutPriority(-1)
 
-            if target == .accountCard {
-                NewCardReadyBadge(name: model.displayCardName, number: model.cardNumber)
-                    .padding(.bottom, ChimpSpacing.m)
-            }
-
             VStack(alignment: .leading, spacing: ChimpSpacing.xs) {
                 if let problem = model.problem {
                     ChimpySays(text: AddCardFlowView.message(for: problem.kind), pose: AddCardFlowView.pose(for: problem.kind))
@@ -202,28 +197,6 @@ struct AddCardTapScreen: View {
         case .newCard: "Anything already on it stays on it. I don't touch other people's bananas."
         case .accountCard: "I'm just finding your account. Nothing is signed yet."
         }
-    }
-}
-
-/// « ✓ New card N°0913 read » (maquettes A8 et G2).
-private struct NewCardReadyBadge: View {
-    let name: String
-    let number: String
-
-    var body: some View {
-        HStack(spacing: ChimpSpacing.xs) {
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(Color(.chimpPositive))
-                .accessibilityHidden(true)
-            Text("\(name) · N°\(number) is ready")
-                .chimpFont(.captionStrong)
-                .foregroundStyle(.chimpOnHeaderPrimary)
-        }
-        .padding(.vertical, ChimpSpacing.xs)
-        .padding(.horizontal, ChimpSpacing.m)
-        .background(Capsule().fill(Color(.chimpHeaderShade)))
-        .chimpPopIn()
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -352,9 +325,6 @@ struct AddCardMemberView: View {
 
             if model.member == nil, model.memberCandidates.count > 1 {
                 memberChoice
-                    .padding(.bottom, ChimpSpacing.m)
-            } else {
-                NewCardReadyBadge(name: model.displayCardName, number: model.cardNumber)
                     .padding(.bottom, ChimpSpacing.m)
             }
 

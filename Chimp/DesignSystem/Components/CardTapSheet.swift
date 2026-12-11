@@ -107,8 +107,18 @@ struct CardTapSheet: View {
                     .padding(.top, ChimpSpacing.sm)
             }
 
-            pinLine
+            if let pinHint {
+                HStack(spacing: ChimpSpacing.xs) {
+                    Image(systemName: pinHint.icon)
+                        .fontWeight(.heavy)
+                        .accessibilityHidden(true)
+                    Text(pinHint.text)
+                        .chimpFont(.caption)
+                }
+                .foregroundStyle(.chimpTextSecondary)
+                .accessibilityElement(children: .combine)
                 .padding(.top, ChimpSpacing.m)
+            }
 
             if let problem {
                 VStack(alignment: .leading, spacing: ChimpSpacing.xxs) {
@@ -133,33 +143,12 @@ struct CardTapSheet: View {
         .padding(.horizontal, ChimpSpacing.fullScreenMargin)
     }
 
-    private var pinLine: some View {
-        HStack(spacing: ChimpSpacing.xs) {
-            Image(systemName: pinIcon)
-                .fontWeight(.heavy)
-                .foregroundStyle(pinStatus == .ready ? Color(.chimpPositive) : Color(.chimpTextSecondary))
-                .chimpPopIn()
-                .accessibilityHidden(true)
-            Text(pinText)
-                .chimpFont(.caption)
-                .foregroundStyle(.chimpTextSecondary)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private var pinIcon: String {
+    /// Rien quand le PIN est déjà saisi : la feuille ne dit que ce qui reste à faire.
+    private var pinHint: (icon: String, text: LocalizedStringKey)? {
         switch pinStatus {
-        case .ready: "checkmark.circle.fill"
-        case .afterTap: "circle.grid.3x3.fill"
-        case .notNeeded: "hand.raised.fill"
-        }
-    }
-
-    private var pinText: LocalizedStringKey {
-        switch pinStatus {
-        case .ready: "PIN ready"
-        case .afterTap: "You'll type your PIN right after."
-        case .notNeeded: "No PIN needed. Just hold your card."
+        case .ready: nil
+        case .afterTap: ("circle.grid.3x3.fill", "You'll type your PIN right after.")
+        case .notNeeded: ("hand.raised.fill", "No PIN needed. Just hold your card.")
         }
     }
 }

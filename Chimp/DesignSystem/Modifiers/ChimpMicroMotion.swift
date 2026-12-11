@@ -36,21 +36,6 @@ private struct ChimpCascadeAppear: ViewModifier {
     }
 }
 
-/// Petit « pop » quand un élément apparaît (badge « is ready », coche « PIN ready », « Copied! »).
-private struct ChimpPopIn: ViewModifier {
-    @State private var isShown = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(isShown || reduceMotion ? 1 : 0.6)
-            .opacity(isShown ? 1 : 0)
-            .onAppear {
-                withAnimation(reduceMotion ? .easeInOut(duration: ChimpMotion.Micro.fade) : ChimpMotion.Micro.pop) { isShown = true }
-            }
-    }
-}
-
 extension View {
     /// Le montant défile quand `value` change.
     func chimpRollingNumber<Value: Equatable>(_ value: Value) -> some View {
@@ -60,11 +45,6 @@ extension View {
     /// Apparition en cascade (ligne `index` d'une liste).
     func chimpCascadeAppear(index: Int) -> some View {
         modifier(ChimpCascadeAppear(index: index))
-    }
-
-    /// Petit « pop » à l'apparition.
-    func chimpPopIn() -> some View {
-        modifier(ChimpPopIn())
     }
 }
 
