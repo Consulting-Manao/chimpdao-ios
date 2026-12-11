@@ -31,7 +31,7 @@ struct IntegrationConfigTests {
     }
 
     /// De l'argent réel : ces adresses sont épinglées, les changer doit être un geste conscient.
-    @Test("Mainnet : les protocoles de la tranche 3 et Aquarius, aux adresses relues sur la chaîne le 2026-12-11")
+    @Test("Mainnet : la tranche 3, Aquarius et Ondo, aux adresses relues sur la chaîne le 2026-12-11")
     func mainnetTable() throws {
         let mainnet = try ChimpNetworkConfig.mainnetDraft.complete()
         let integrations = try #require(mainnet.integrations)
@@ -53,13 +53,16 @@ struct IntegrationConfigTests {
         #expect(integrations.etherfuse?.issuer == "GCRYUGD5NVARGXT56XEZI5CIFCQETYHAPQQTHO2O3IQZTHDH4LATMYWC")
         #expect(integrations.etherfuse?.stablebonds.map(\.contract) == ["CAL6ER2TI6CTRAY6BFXWNWA7WTYXUXTQCHUBCIBU5O6KM3HJFG6Z6VXV"])
         #expect(integrations.etherfuse?.priceAPI.absoluteString == "https://api.etherfuse.com")
-        #expect(mainnet.issuedAssets.map(\.code) == ["CETES"])
+        #expect(integrations.ondo?.issuer == "GAJMPX5NBOG6TQFPQGRABJEEB2YE7RFRLUKJDZAZGAD5GFX4J7TADAZ6")
+        #expect(integrations.ondo?.usdy.contract == "CB3YA656OYIHU57657I5KGSBRHE5I3OZU4VFC22PYAOANFZHEWNYGAGP")
+        #expect(integrations.redstone == IntegrationConfig.testnet.redstone, "RedStone lit le mainnet pour les deux réseaux")
+        #expect(mainnet.issuedAssets.map(\.code) == ["CETES", "USDY"])
 
         // Aquarius : le seul protocole qui a des pools pour les CETES, l'USDY et le SolvBTC sur le mainnet.
         #expect(integrations.aquarius?.router == "CBQDHNBFBZYE4MKPWBSJOPIYLW4SFSXAXUTSXJN76GNKYVYPCKWC6QUK")
 
         #expect(integrations.xoxno == nil && integrations.sentora == nil)
-        #expect(integrations.ondo == nil && integrations.solv == nil && integrations.redstone == nil)
+        #expect(integrations.solv == nil, "Vault Solv sur liste noire (2026-12-11)")
         #expect(integrations.cctp == nil && integrations.nearIntents == nil && integrations.rozo == nil)
     }
 
@@ -99,7 +102,7 @@ struct IntegrationConfigTests {
             SendAsset.swappable(amongCodes: try SACClient.stellarAssets(config: config).map(\.code))
         }
         #expect(try offered(.testnet) == SendAsset.swappable)
-        #expect(try offered(try ChimpNetworkConfig.mainnetDraft.complete()) == [.xlm, .usdc, .cetes])
+        #expect(try offered(try ChimpNetworkConfig.mainnetDraft.complete()) == [.xlm, .usdc, .cetes, .usdy])
         #expect(SendAsset.swappable(amongCodes: []).isEmpty)
     }
 

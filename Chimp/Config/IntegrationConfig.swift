@@ -199,6 +199,20 @@ struct IntegrationConfig: Equatable, Sendable {
     var sentora: Sentora? = nil
     var solv: Solv? = nil
 
+    /// RedStone lit toujours le **mainnet** (prix du vrai actif) : la même entrée sert aux deux réseaux.
+    private static let redstone = RedStone(
+        rpc: URL(string: "https://rpc.lightsail.network")!,
+        passphrase: "Public Global Stellar Network ; September 2015",
+        oracle: "CBMGLKUQZVSAIL5CPDDAWSUY7MAKXISHMOZEVLMBUWBMFGHRJSR4WYRF",
+        decimals: 8,
+        mainnetAssets: [
+            "USDY": "CB3YA656OYIHU57657I5KGSBRHE5I3OZU4VFC22PYAOANFZHEWNYGAGP",
+            "SolvBTC": "CBIJBDNZNF4X35BJ4FFZWCDBSCKOP5NB4PLG4SNENRMLAPYG4P5FM6VN",
+            "xSolvBTC": "CAUP7NFABXE5TJRL3FKTPMWRLC7IAXYDCTHQRFSCLR5TMGKHOOQO772J",
+        ],
+        maximumAge: 36 * 3600
+    )
+
     static let testnet = IntegrationConfig(
         soroswap: Soroswap(
             router: "CCJUD55AG6W5HAI5LRVNKAE5WDP5XGZBUDS5WNTIVDU7O264UZZE7BRD",
@@ -253,18 +267,7 @@ struct IntegrationConfig: Equatable, Sendable {
             issuer: "GCSNYZ25ZBQJVHLOAPONBUKDXFLD5WCMETW75QNV3LO2NQMBTSUWP2DQ",
             usdy: Stablebond(code: "USDY", contract: "CBHI53SV3OMRU3TJPCUHEORL6O2OD4W4CKYUNUV2YPLLA7UYTGYEUZWI")
         ),
-        redstone: RedStone(
-            rpc: URL(string: "https://rpc.lightsail.network")!,
-            passphrase: "Public Global Stellar Network ; September 2015",
-            oracle: "CBMGLKUQZVSAIL5CPDDAWSUY7MAKXISHMOZEVLMBUWBMFGHRJSR4WYRF",
-            decimals: 8,
-            mainnetAssets: [
-                "USDY": "CB3YA656OYIHU57657I5KGSBRHE5I3OZU4VFC22PYAOANFZHEWNYGAGP",
-                "SolvBTC": "CBIJBDNZNF4X35BJ4FFZWCDBSCKOP5NB4PLG4SNENRMLAPYG4P5FM6VN",
-                "xSolvBTC": "CAUP7NFABXE5TJRL3FKTPMWRLC7IAXYDCTHQRFSCLR5TMGKHOOQO772J",
-            ],
-            maximumAge: 36 * 3600
-        ),
+        redstone: redstone,
         // Copie de test du 2026-11-05 (`tools/grow-testnet`), même wasm que le mainnet ; dépôt et retrait vérifiés.
         sentora: Sentora(
             vault: "CDGXALH6TAXVN3G26TQYMH7ORXESODQQHXL2BNGMZEC4BP5NMHMIAL2V", assetCode: "USDC", name: "Sentora USDC",
@@ -280,8 +283,10 @@ struct IntegrationConfig: Equatable, Sendable {
         )
     )
 
-    /// Mainnet (tranche 3) : **de l'argent réel**. Les protocoles demandés par SCF, puis Aquarius (2026-12-11, décision de
-    /// Pamphile) ; ni XOXNO (pas d'audit Stellar publié), ni Sentora, Ondo, Solv, CCTP, NEAR Intents ou ROZO. Absentes de
+    /// Mainnet (tranche 3) : **de l'argent réel**. Les protocoles demandés par SCF, puis Aquarius et Ondo (2026-12-11,
+    /// décision de Pamphile) ; ni XOXNO (pas d'audit Stellar publié), ni Sentora, Solv, CCTP, NEAR Intents ou ROZO. Solv :
+    /// relu le 2026-12-11, son vault `CATBHFGH…` et l'autre frappeur d'xSolvBTC sont sur la liste noire des deux jetons
+    /// (`is_blacklisted`, erreur #156 au dépôt) : plus aucun dépôt possible. Absentes de
     /// `reference/` (le terminal attend leur vérification, `contracts.ts`) : chaque adresse vient du protocole lui-même et a
     /// été relue sur la chaîne.
     static let mainnet = IntegrationConfig(
@@ -314,7 +319,14 @@ struct IntegrationConfig: Equatable, Sendable {
             issuer: "GCRYUGD5NVARGXT56XEZI5CIFCQETYHAPQQTHO2O3IQZTHDH4LATMYWC",
             stablebonds: [Stablebond(code: "CETES", contract: "CAL6ER2TI6CTRAY6BFXWNWA7WTYXUXTQCHUBCIBU5O6KM3HJFG6Z6VXV")],
             priceAPI: URL(string: "https://api.etherfuse.com")!
-        )
+        ),
+        // L'USDY d'Ondo, échangé sur Aquarius contre de l'USDC. Émetteur relu sur Horizon le 2026-12-11 (home domain
+        // `ondo.finance`, révocable et clawback) ; le contrat est son SAC (`name()` = `USDY:GAJMPX5N…`).
+        ondo: Ondo(
+            issuer: "GAJMPX5NBOG6TQFPQGRABJEEB2YE7RFRLUKJDZAZGAD5GFX4J7TADAZ6",
+            usdy: Stablebond(code: "USDY", contract: "CB3YA656OYIHU57657I5KGSBRHE5I3OZU4VFC22PYAOANFZHEWNYGAGP")
+        ),
+        redstone: redstone
     )
 
     /// Les intégrations du réseau.
