@@ -98,7 +98,7 @@ final class SettingsModel {
     var pinCards: [PINCard] {
         cards.compactMap { card in
             guard card.chip == .infineon2Go, let key = try? ChipPublicKey(Data(hex: card.id) ?? Data()) else { return nil }
-            return PINCard(key: key, name: card.displayName, color: card.color, number: card.number)
+            return PINCard(key: key, name: card.displayName, color: card.color, number: card.number, design: card.usesDesign ? card.id : nil)
         }
     }
 

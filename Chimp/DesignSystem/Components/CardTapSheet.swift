@@ -22,6 +22,8 @@ struct CardTapSheet: View {
     let cardName: String
     /// Couleur de la carte attendue ; `nil` : n'importe laquelle des cartes du compte (vignette grise).
     let cardColor: ChimpCardColor?
+    /// Clé de la carte si elle s'affiche avec le dessin de son NFT (`ChimpCardThumbnail.design`).
+    var cardDesign: String?
     /// Badge sur la vignette (« NEW » pour la carte qu'on ajoute).
     var cardBadge: LocalizedStringKey?
     /// Libellé d'étape (« Last step », « Step 1 of 2 »), en majuscules.
@@ -76,14 +78,14 @@ struct CardTapSheet: View {
             Group {
                 if isGettingReady {
                     VStack(spacing: ChimpSpacing.m) {
-                        ChimpCardThumbnail(color: cardColor, badge: cardBadge)
+                        ChimpCardThumbnail(color: cardColor, design: cardDesign, badge: cardBadge)
                             .opacity(0.5)
                         ProgressView()
                             .controlSize(.large)
                     }
                 } else {
                     ChimpNFCRings {
-                        ChimpCardThumbnail(color: cardColor, badge: cardBadge)
+                        ChimpCardThumbnail(color: cardColor, design: cardDesign, badge: cardBadge)
                     }
                 }
             }

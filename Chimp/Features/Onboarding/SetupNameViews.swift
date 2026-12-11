@@ -82,7 +82,7 @@ struct NameYourCardView<Model: CardNaming>: View {
                         number: model.cardNumber,
                         amount: model.pocketIsEmpty == true ? Decimal(0).formatted(.currency(code: "USD").presentation(.narrow)) : nil,
                         subtitle: model.pocketIsEmpty == true ? "on card" : nil,
-                        cardKey: model.usesCardDesign ? model.namedCardKey?.hex : nil
+                        cardKey: model.cardDesign
                     )
                     .frame(width: 250)
                     .frame(maxWidth: .infinity)

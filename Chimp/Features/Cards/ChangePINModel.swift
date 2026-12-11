@@ -9,6 +9,8 @@ struct PINCard: Hashable, Identifiable {
     let color: ChimpCardColor
     /// « 0007 ».
     let number: String
+    /// Sa clé si elle s'affiche avec le dessin de son NFT.
+    var design: String?
 
     var id: String { key.hex }
 }

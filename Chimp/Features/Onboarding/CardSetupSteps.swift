@@ -25,6 +25,12 @@ protocol CardNaming: AnyObject, Observable {
     var canContinueFromCard: Bool { get }
 }
 
+extension CardNaming {
+    /// La clé à passer aux vues de la carte (`ChimpCard.cardKey`, `ChimpCardThumbnail.design`) : seulement si le
+    /// dessin est choisi.
+    var cardDesign: String? { usesCardDesign ? namedCardKey?.hex : nil }
+}
+
 protocol CardPINChoosing: AnyObject, Observable {
     var pinMode: AccountSetupModel.PINMode { get }
     var pinStep: AccountSetupModel.PINStep { get }

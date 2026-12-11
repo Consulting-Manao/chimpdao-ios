@@ -8,6 +8,8 @@ struct RemovalTarget: Equatable {
     let chip: ChipKind
     let name: String
     let color: ChimpCardColor
+    /// Sa clé si elle s'affiche avec le dessin de son NFT.
+    var design: String?
     /// « 0007 ».
     let number: String
     /// Ce qu'il y a sur son wallet, déjà formaté (« $62.50 »).

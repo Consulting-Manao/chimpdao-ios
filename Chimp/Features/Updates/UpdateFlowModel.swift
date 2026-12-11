@@ -82,6 +82,13 @@ final class UpdateFlowModel {
     /// §6.6, « the one trust point »).
     var factory: String { session.config.contracts.factory }
 
+    /// La clé de la carte si elle s'affiche avec le dessin de son NFT ; `nil` pour le compte.
+    var cardDesign: String? {
+        guard case .card(let key, _, _, _, _) = row.subject,
+              session.wallet.account?.cards.first(where: { $0.publicKey == key })?.usesDesign == true else { return nil }
+        return key
+    }
+
     /// Les cartes qui peuvent signer : toutes celles du compte pour le Main account, la seule carte pour son wallet.
     var acceptedKeys: [ChipPublicKey] {
         let cards = session.wallet.account?.cards ?? []

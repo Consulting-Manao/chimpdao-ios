@@ -171,7 +171,8 @@ final class DrawerDetailModel {
         let wallet = Self.content(assets: card.assets, snapshot: snapshot, signers: [], address: card.pocket)
         let main = Self.content(assets: snapshot.main.assets, snapshot: snapshot, signers: [], address: nil)
         return RemovalTarget(
-            key: publicKey, chip: card.chip ?? .infineon2Go, name: cardName, color: cardColor, number: card.number,
+            key: publicKey, chip: card.chip ?? .infineon2Go, name: cardName, color: cardColor,
+            design: cardUsesDesign ? key : nil, number: card.number,
             walletAmount: wallet.total, walletIsEmpty: wallet.isEmpty, mainAmount: main.total
         )
     }
@@ -180,7 +181,7 @@ final class DrawerDetailModel {
     var pinCard: PINCard? {
         guard case .card(let key) = selection, let card, card.chip != .duox,
               let publicKey = try? ChipPublicKey(Data(hex: key) ?? Data()) else { return nil }
-        return PINCard(key: publicKey, name: cardName, color: cardColor, number: card.number)
+        return PINCard(key: publicKey, name: cardName, color: cardColor, number: card.number, design: cardUsesDesign ? key : nil)
     }
 
     /// Clés de toutes les cartes du compte (dernière lecture), pour la chaîne factice du simulateur.

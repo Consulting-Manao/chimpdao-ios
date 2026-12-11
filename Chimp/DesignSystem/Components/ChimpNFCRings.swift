@@ -56,39 +56,58 @@ struct ChimpNFCRings<Center: View>: View {
 
 /// Vignette de carte au centre des anneaux : couleur de la carte, contour épais, logo.
 struct ChimpCardThumbnail: View {
-    /// Couleur de la carte attendue ; `nil` : carte pas encore nommée (gris, logo estompé).
+    /// Couleur de la carte attendue ; `nil` : n'importe laquelle, ou pas encore nommée (gris, logo estompé).
     let color: ChimpCardColor?
+    /// Clé publique de la carte quand son propriétaire a choisi le dessin de son NFT (comme `ChimpCard.cardKey`).
+    var design: String?
     /// Petit badge en bas à droite (« NEW ») : dit **quelle** carte poser (retour du 2026-10-01).
     var badge: LocalizedStringKey?
 
-    init(color: ChimpCardColor?, badge: LocalizedStringKey? = nil) {
+    @Environment(\.chimpCardArt) private var cardArt
+
+    init(color: ChimpCardColor?, design: String? = nil, badge: LocalizedStringKey? = nil) {
         self.color = color
+        self.design = design
         self.badge = badge
     }
 
+    /// La face de la carte qu'on attend, comme dans le Wallet : son dessin, sinon sa couleur. Le logo ne reste que sur la
+    /// vignette grise, quand on ne sait pas encore quelle carte viendra.
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: ChimpRadius.tab)
-        Image(.tileLogo)
-            .resizable()
-            .scaledToFit()
-            .frame(width: ChimpSize.cardThumbnailLogo)
-            .opacity(color == nil ? 0.45 : 1)
-            .frame(width: ChimpSize.cardThumbnail.width, height: ChimpSize.cardThumbnail.height)
-            .cartoonSurface(shape, fill: color?.fill ?? Color(.chimpSurfaceSecondary), border: ChimpBorder.thick, shadow: .card)
-            .overlay(alignment: .bottomTrailing) {
-                if let badge {
-                    Text(badge)
-                        .chimpFont(.labelS)
-                        .textCase(.uppercase)
-                        .foregroundStyle(.chimpOnAccent)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Color(.chimpAccent)))
-                        .overlay { Capsule().strokeBorder(Color(.chimpOutline), lineWidth: ChimpBorder.thin) }
-                        .offset(x: 8, y: 8)
-                }
+        Group {
+            if let art = design.flatMap({ cardArt($0) }) {
+                Image(uiImage: art.image).resizable().scaledToFill()
+            } else if let color {
+                color.fill
+                    .overlay { ChimpPattern(tileWidth: ChimpSize.patternTileOnCard, opacity: ChimpOpacity.patternOnCard) }
+            } else {
+                Image(.tileLogo)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: ChimpSize.cardThumbnailLogo)
+                    .opacity(0.45)
             }
-            .accessibilityHidden(true)
+        }
+        .frame(width: ChimpSize.cardThumbnail.width, height: ChimpSize.cardThumbnail.height)
+        .clipShape(shape)
+        // Le bord par-dessus : la face remplit toute la vignette.
+        .overlay { shape.strokeBorder(Color(.chimpOutline), lineWidth: ChimpBorder.thick) }
+        .cartoonSurface(shape, fill: Color(.chimpSurfaceSecondary), border: ChimpBorder.thick, shadow: .card)
+        .overlay(alignment: .bottomTrailing) {
+            if let badge {
+                Text(badge)
+                    .chimpFont(.labelS)
+                    .textCase(.uppercase)
+                    .foregroundStyle(.chimpOnAccent)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color(.chimpAccent)))
+                    .overlay { Capsule().strokeBorder(Color(.chimpOutline), lineWidth: ChimpBorder.thin) }
+                    .offset(x: 8, y: 8)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }
 

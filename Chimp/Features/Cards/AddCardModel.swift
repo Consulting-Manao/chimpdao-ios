@@ -570,8 +570,17 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
 
     /// Couleur locale de cette carte, pour sa vignette.
     var expectedMemberColor: ChimpCardColor? {
+        expectedMember?.color.flatMap(ChimpCardColor.init(rawValue:))
+    }
+
+    /// Sa clé si elle s'affiche avec le dessin de son NFT.
+    var expectedMemberDesign: String? {
+        expectedMember.flatMap { $0.usesDesign == true ? $0.publicKey : nil }
+    }
+
+    private var expectedMember: SavedCard? {
         let key = member?.publicKey.hex ?? chosenMember?.publicKey
-        return session.wallet.account?.cards.first { $0.publicKey == key }?.color.flatMap(ChimpCardColor.init(rawValue:))
+        return session.wallet.account?.cards.first { $0.publicKey == key }
     }
 
     // MARK: G2 · Quelle carte dit oui ? (retour du call avec Pamphile, 2026-10-01)

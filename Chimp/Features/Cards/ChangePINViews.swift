@@ -46,6 +46,7 @@ struct ChangePINFlowView: View {
             CardTapSheet(
                 cardName: model.card.name,
                 cardColor: model.card.color,
+                cardDesign: model.card.design,
                 title: "Tap your \(model.card.name) card",
                 what: "Changing \(model.card.name)'s PIN. Nothing is signed or moved.",
                 pinStatus: .ready,

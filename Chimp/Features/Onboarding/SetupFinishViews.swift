@@ -4,7 +4,7 @@ import SwiftUI
 /// - Infineon sans PIN : saisie, puis confirmation (PIN obligatoire, décision du 2026-09-29).
 /// - Infineon qui a déjà un PIN (ou qui vient de le recevoir) : une saisie, vérifiée par la carte au tap.
 /// - DUOX : pas de PIN, seulement le tap.
-struct PickPINView<Model: CardPINChoosing>: View {
+struct PickPINView<Model: CardPINChoosing & CardNaming>: View {
     @Bindable var model: Model
     var step = 3
     var steps = 3
@@ -34,7 +34,7 @@ struct PickPINView<Model: CardPINChoosing>: View {
         if model.pinMode == .none {
             VStack(spacing: ChimpSpacing.l) {
                 Spacer()
-                ChimpCardThumbnail(color: model.cardColor)
+                ChimpCardThumbnail(color: model.cardColor, design: model.cardDesign)
                 middle
                 Spacer()
             }

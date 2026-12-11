@@ -49,6 +49,7 @@ struct RemoveCardFlowView: View {
                 CardTapSheet(
                     cardName: model.mode == .remove ? model.target.name : "",
                     cardColor: model.target.color,
+                    cardDesign: model.target.design,
                     title: tapTitle,
                     what: model.mode == .remove
                         ? "Removing \(model.target.name) from your account. Its wallet stays on the card."

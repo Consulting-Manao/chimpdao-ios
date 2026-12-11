@@ -36,6 +36,7 @@ struct ReconnectPINView: View {
             CardTapSheet(
                 cardName: model.trimmedCardName,
                 cardColor: model.cardColor,
+                cardDesign: model.usesCardDesign ? model.card.publicKey.hex : nil,
                 stepLabel: "Step 2 of 2 · Tap",
                 title: "Tap the same card again",
                 what: "Opening your account on this phone. Nothing is signed or moved.",

@@ -11,6 +11,7 @@ struct CatalogSheetsPage: View {
     @State private var isScanning = false
     @State private var isGettingReady = false
     @State private var blocksDismiss = false
+    @State private var usesDesign = false
     @State private var pin = ""
     @State private var pinState = ChimpPinState.entering
     /// Démo seulement : dans l'app, les essais restants viennent de la réponse de la puce.
@@ -28,6 +29,9 @@ struct CatalogSheetsPage: View {
 
             VStack(alignment: .leading, spacing: ChimpSpacing.m) {
                 CatalogSectionTitle("Card sheet")
+                Toggle(isOn: $usesDesign) {
+                    Text("Card shows its NFT design").chimpFont(.rowTitle)
+                }
                 ChimpButton("Infineon · PIN already typed", kind: .secondary) { presentTapSheet(.ready) }
                 ChimpButton("Infineon · PIN after the tap", kind: .secondary) { presentTapSheet(.afterTap) }
                 ChimpButton("DUOX · no PIN", kind: .secondary) { presentTapSheet(.notNeeded) }
@@ -62,6 +66,7 @@ struct CatalogSheetsPage: View {
             CardTapSheet(
                 cardName: "Jungle",
                 cardColor: .jungle,
+                cardDesign: usesDesign ? "art" : nil,
                 stepLabel: tapStatus == .afterTap ? "Step 1 of 2" : "Last step",
                 what: "Paying Maya $25.00",
                 who: "It's from Jungle's wallet, so only that card works.",
@@ -71,6 +76,9 @@ struct CatalogSheetsPage: View {
                 onScan: simulateScan,
                 onCancel: { isTapSheetPresented = false }
             )
+            .environment(\.chimpCardArt) { key in
+                key == "art" ? UIImage(named: "CardArtSample").map { CardArt(image: $0, design: "Hamac") } : nil
+            }
         }
         .chimpSheet(isPresented: $isPinSheetPresented, isDismissDisabled: blocksDismiss) {
             PinSheet(

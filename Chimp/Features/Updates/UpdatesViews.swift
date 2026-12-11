@@ -152,6 +152,7 @@ struct UpdateFlowView: View {
                 CardTapSheet(
                     cardName: Self.cardName(model.row),
                     cardColor: Self.cardColor(model.row),
+                    cardDesign: model.cardDesign,
                     title: model.row.isAccount ? "Tap any of your cards" : "Tap your \(Self.cardName(model.row)) card",
                     what: "Updating \(Self.subject(model.row)) to ChimpDAO's latest code. No money moves.",
                     pinStatus: model.usesPIN ? .ready : .notNeeded,

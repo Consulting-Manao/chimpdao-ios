@@ -254,6 +254,7 @@ private struct NewCardTapSheet: ViewModifier {
             CardTapSheet(
                 cardName: model.displayCardName,
                 cardColor: model.cardColor,
+                cardDesign: model.cardDesign,
                 cardBadge: "New",
                 stepLabel: AddCardFlowView.stepLabel(model, at: model.screen == .pin ? .pin : .confirm),
                 title: "Hold \(model.displayCardName) to your phone",
@@ -301,7 +302,7 @@ struct AddCardMemberView: View {
 
             // La carte attendue (sa couleur) ; grise tant qu'on ne sait pas laquelle.
             ChimpNFCRings(config: ChimpMotion.Ring.fullScreen, size: 230) {
-                ChimpCardThumbnail(color: model.expectedMemberColor)
+                ChimpCardThumbnail(color: model.expectedMemberColor, design: model.expectedMemberDesign)
                     .scaleEffect(1.25)
             }
             .frame(maxHeight: .infinity)
@@ -347,6 +348,7 @@ struct AddCardMemberView: View {
                 CardTapSheet(
                     cardName: model.expectedMemberName ?? "",
                     cardColor: model.expectedMemberColor,
+                    cardDesign: model.expectedMemberDesign,
                     stepLabel: AddCardFlowView.stepLabel(model, at: .member),
                     title: tapTitle,
                     what: "Letting \(model.displayCardName) into your account.",

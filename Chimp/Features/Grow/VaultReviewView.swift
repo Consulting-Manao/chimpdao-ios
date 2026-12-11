@@ -321,6 +321,7 @@ struct VaultReviewView: View {
                 CardTapSheet(
                     cardName: card.name,
                     cardColor: card.color,
+                    cardDesign: draft.drawer.design,
                     stepLabel: stepLabel(for: step),
                     title: tapTitle(draft, step: step),
                     what: whatIsSigned(draft),

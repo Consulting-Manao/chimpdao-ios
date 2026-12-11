@@ -97,6 +97,7 @@ struct SetupTapSheet: ViewModifier {
         return CardTapSheet(
             cardName: model.displayCardName,
             cardColor: model.cardColor,
+            cardDesign: model.cardDesign,
             stepLabel: "Last step",
             what: model.pinMode == .choose
                 ? "Your card takes your new PIN, then signs two things: a check that it's really yours, and the link to your new Main account."
