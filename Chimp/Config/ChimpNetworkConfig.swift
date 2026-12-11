@@ -22,8 +22,8 @@ struct ChimpNetworkConfig: Equatable, Sendable {
     /// Repère de l'horloge des ledgers (revue de sécurité F3) : un ledger vu fermé à une heure connue. Sans repère, le
     /// plafond ne s'appuie que sur le dernier ledger vu par ce téléphone.
     var ledgerAnchor: LedgerAnchor? = nil
-    /// Fonctions proposées sur ce réseau (décision de Barth du 2026-10-19) : sur le mainnet, toutes éteintes pour
-    /// l'instant (rien de visible, aucun onglet en erreur).
+    /// Fonctions proposées sur ce réseau (décision de Barth du 2026-10-19) : une fonction éteinte n'est nulle part
+    /// visible, aucun onglet en erreur.
     var features: NetworkFeatures
 
     struct Endpoints: Equatable, Sendable {
@@ -202,9 +202,9 @@ extension ChimpNetworkConfig {
         usdcFaucet: nil,
         // Lu sur le RPC mainnet le 2026-12-07 : ledger 65 875 703, fermé à 18:05:56 UTC.
         ledgerAnchor: LedgerAnchor(ledger: 65_875_703, time: Date(timeIntervalSince1970: 1_796_666_756)),
-        // Swap, Grow, Add money et CETES éteints sur le mainnet pour l'instant, DUOX refusées tant que F1 n'est pas fait
-        // (décisions du 2026-10-19).
-        features: .none
+        // Allumé pour la tranche 3 (plan validé par Barth le 2026-12-11) : le swap. Add money reste éteint, et les DUOX
+        // refusées tant que F1 n'est pas fait (décisions du 2026-10-19).
+        features: NetworkFeatures(swap: true, grow: false, addMoney: false, cetes: false, duoxCards: false)
     )
 }
 

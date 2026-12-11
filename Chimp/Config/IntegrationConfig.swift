@@ -3,7 +3,7 @@ import stellarsdk
 
 /// Contrats des intégrations DeFi de la tranche 2. **Seul endroit** où ces adresses sont écrites (CLAUDE.md, « Config/ »).
 /// Relevées et vérifiées sur testnet à l'audit du 2026-10-14 (`docs/TRANCHE2_SPEC.md`, « Adresses testnet »), décisions
-/// de Barth du même jour. Testnet seulement : aucune intégration sur mainnet (`for(.mainnet)` rend `nil`).
+/// de Barth du même jour. Le mainnet n'a que ce que la tranche 3 demande (`mainnet`, plan validé le 2026-12-11).
 ///
 /// Le contrat de réclamation (prize) est reporté à la phase D5 et n'apparaît pas ici.
 struct IntegrationConfig: Equatable, Sendable {
@@ -280,9 +280,24 @@ struct IntegrationConfig: Equatable, Sendable {
         )
     )
 
-    /// Les intégrations du réseau, `nil` s'il n'en a aucune (mainnet).
+    /// Mainnet (tranche 3) : **de l'argent réel**. Seulement les protocoles demandés par SCF ; ni XOXNO (pas d'audit Stellar
+    /// publié), ni Sentora, Ondo, Solv, CCTP, NEAR Intents ou ROZO. Absentes de `reference/` (le terminal attend leur
+    /// vérification, `contracts.ts`) : chaque adresse vient du protocole lui-même et a été relue sur la chaîne.
+    static let mainnet = IntegrationConfig(
+        // `public/mainnet.contracts.json` de soroswap/core. Relu le 2026-12-11 : `router.get_factory()` rend bien cette
+        // factory, la paire XLM/USDC (`CAM7DY53…`) existe, et un échange simulé demande exactement l'autorisation déclarée.
+        soroswap: Soroswap(
+            router: "CAG5LRYQ5JVEUI5TEID72EYOVX44TTUJT5BQR2J6J77FH65PCCFAJDDH",
+            factory: "CA4HEQTL2WPEUYKYKCDOHCDNIV4QHNJ7EL4J4NQ6VADP7SYHVRYZ7AW2"
+        )
+    )
+
+    /// Les intégrations du réseau.
     static func `for`(_ network: StellarNetwork) -> IntegrationConfig? {
-        network == .testnet ? .testnet : nil
+        switch network {
+        case .testnet: .testnet
+        case .mainnet: .mainnet
+        }
     }
 
     /// Tout ce qui doit être vrai de la table entière (`contractsProblems` du terminal) : adresses C et G valides, aucune
@@ -380,6 +395,6 @@ struct IntegrationConfig: Equatable, Sendable {
 }
 
 extension ChimpNetworkConfig {
-    /// Les intégrations DeFi de ce réseau (`nil` sur mainnet).
+    /// Les intégrations DeFi de ce réseau.
     var integrations: IntegrationConfig? { .for(network) }
 }

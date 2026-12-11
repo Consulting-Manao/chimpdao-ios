@@ -111,10 +111,10 @@ struct NetworkConfigTests {
 
     // MARK: Fonctions par réseau
 
-    @Test("Testnet : Swap, Grow, Add money et CETES allumés ; mainnet : tous éteints")
+    @Test("Testnet : tout est allumé ; mainnet : ce que demande la tranche 3, sans Add money ni DUOX")
     func features() {
         #expect(ChimpNetworkConfig.testnet.features == .all)
-        #expect(ChimpNetworkConfig.mainnetDraft.features == .none)
+        #expect(ChimpNetworkConfig.mainnetDraft.features == NetworkFeatures(swap: true, grow: false, addMoney: false, cetes: false, duoxCards: false))
     }
 
     @Test("CETES éteint : ni configuration Etherfuse ni actif CETES, le reste des actifs inchangé")

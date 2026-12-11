@@ -30,9 +30,22 @@ struct IntegrationConfigTests {
         #expect(integrations.etherfuse?.priceAPI.host == "api.sand.etherfuse.com")
     }
 
-    @Test("Aucune intégration sur mainnet")
-    func mainnetHasNone() {
-        #expect(IntegrationConfig.for(.mainnet) == nil)
+    /// De l'argent réel : ces adresses sont épinglées, les changer doit être un geste conscient.
+    @Test("Mainnet : seulement les protocoles de la tranche 3, aux adresses relues sur la chaîne le 2026-12-11")
+    func mainnetTable() throws {
+        let mainnet = try ChimpNetworkConfig.mainnetDraft.complete()
+        let integrations = try #require(mainnet.integrations)
+        let known = Set(try SACClient.stellarAssets(config: mainnet).map(\.code))
+        let chimp = [mainnet.contracts.factory, mainnet.contracts.collection, mainnet.contracts.nfcNft, mainnet.contracts.router]
+        #expect(integrations.problems(passphrase: mainnet.passphrase, knownAssetCodes: known, reserved: chimp).isEmpty)
+
+        #expect(integrations.soroswap?.router == "CAG5LRYQ5JVEUI5TEID72EYOVX44TTUJT5BQR2J6J77FH65PCCFAJDDH")
+        #expect(integrations.soroswap?.factory == "CA4HEQTL2WPEUYKYKCDOHCDNIV4QHNJ7EL4J4NQ6VADP7SYHVRYZ7AW2")
+        #expect(integrations.soroswap != IntegrationConfig.testnet.soroswap)
+
+        #expect(integrations.aquarius == nil && integrations.xoxno == nil && integrations.sentora == nil)
+        #expect(integrations.ondo == nil && integrations.solv == nil && integrations.redstone == nil)
+        #expect(integrations.cctp == nil && integrations.nearIntents == nil && integrations.rozo == nil)
     }
 
     @Test("Un réseau n'a que les protocoles qu'on lui donne : les absents ne sont ni un problème, ni empruntés à un autre réseau")
