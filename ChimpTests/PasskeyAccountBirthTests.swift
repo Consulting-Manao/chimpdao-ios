@@ -73,9 +73,9 @@ struct PasskeyAccountBirthTests {
         }
     }
 
-    /// `TooManyPasskeys` (`#509`) : huit au plus. Neuf est refusé, huit passe.
-    @Test func moreThanEightPasskeysAreRefused() throws {
-        let many = (0..<9).map { index in
+    /// `TooManyPasskeys` (`#509`) : `MAX_PASSKEYS` du contrat.
+    @Test func morePasskeysThanTheAccountHoldsAreRefused() throws {
+        let many = (0...PasskeyWebAuthn.maxPasskeys).map { index in
             PasskeySigner(
                 publicKey: Data([0x04]) + Data(repeating: UInt8(index + 1), count: 64),
                 credentialID: Data(repeating: UInt8(index + 1), count: 16),
@@ -86,7 +86,7 @@ struct PasskeyAccountBirthTests {
             try ChimpAccountClient.constructorArguments(passkeys: many, factory: factory)
         }
         #expect(throws: Never.self) {
-            try ChimpAccountClient.constructorArguments(passkeys: Array(many.prefix(8)), factory: factory)
+            try ChimpAccountClient.constructorArguments(passkeys: Array(many.prefix(PasskeyWebAuthn.maxPasskeys)), factory: factory)
         }
     }
 

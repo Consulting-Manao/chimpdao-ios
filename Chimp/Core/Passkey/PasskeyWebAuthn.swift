@@ -74,9 +74,10 @@ enum PasskeyWebAuthn {
     /// Longueurs d'un `credential_id` que le contrat accepte (§11, erreur `#510`).
     static let credentialIDBytes = 1...255
     /// Nombre de passkeys qu'un compte peut tenir (`MAX_PASSKEYS` de `contracts/account/src/lib.rs`,
-    /// §11, erreur `#509`). **Huit**, pas trois : le plan reçu annonçait trois, les contrats disent huit
-    /// (DESIGN_NOTES §17). Une limite plus basse côté app serait un choix produit, à décider.
-    static let maxPasskeys = 8
+    /// §11, erreur `#509`). **Trois** depuis le commit `6fd7523` des contrats (« three passkeys at most ») :
+    /// la valeur de huit de DESIGN_NOTES §17 est périmée. Compté avant la feuille des passkeys, pour ne
+    /// pas créer une passkey que le compte refuserait ensuite.
+    static let maxPasskeys = 3
     /// Longueurs d'`authenticator_data` que le contrat accepte (§11).
     static let authenticatorDataBytes = 37...512
     /// Longueur maximale de `client_data_json` que le contrat accepte (§11).
