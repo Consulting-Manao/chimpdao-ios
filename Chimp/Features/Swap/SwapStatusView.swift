@@ -169,8 +169,6 @@ struct SwapStatusView: View {
         case .finished(.nothingSent):
             if let frozen = model.frozenAtSend {
                 ChimpySays(text: "\(frozen.issuerName ?? String(localized: "The issuer")) froze your \(frozen.code). Nothing moved.", pose: .peel)
-            } else {
-                ChimpySays(text: "Your \(model.summary?.given.code ?? "XLM") didn't move. You can try again.", pose: .peel)
             }
         default:
             EmptyView()

@@ -64,17 +64,13 @@ struct CardTapSheet: View {
             .chimpFont(.sheetTitle)
             .padding(.top, ChimpSpacing.s)
             .accessibilityAddTraits(.isHeader)
-            Group {
-                if isGettingReady {
-                    Text("Checking with Stellar. Your phone will ask for your card in a moment.")
-                } else {
-                    // Même consigne que le texte de la fenêtre NFC d'iOS (alertMessage), à reprendre dans Core/NFC.
-                    Text("Place it flat against the top of the back of your iPhone and keep it still.")
-                }
+            // Où poser la carte : la fenêtre NFC d'iOS le dit (alertMessage), le titre dit laquelle.
+            if isGettingReady {
+                Text("Checking with Stellar. Your phone will ask for your card in a moment.")
+                    .chimpFont(.bodyS)
+                    .foregroundStyle(.chimpTextSecondary)
+                    .padding(.top, ChimpSpacing.xs)
             }
-            .chimpFont(.bodyS)
-            .foregroundStyle(.chimpTextSecondary)
-            .padding(.top, ChimpSpacing.xs)
 
             Spacer(minLength: ChimpSpacing.s)
             Group {
@@ -148,7 +144,7 @@ struct CardTapSheet: View {
         switch pinStatus {
         case .ready: nil
         case .afterTap: ("circle.grid.3x3.fill", "You'll type your PIN right after.")
-        case .notNeeded: ("hand.raised.fill", "No PIN needed. Just hold your card.")
+        case .notNeeded: ("hand.raised.fill", "No PIN needed")
         }
     }
 }

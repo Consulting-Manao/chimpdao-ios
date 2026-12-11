@@ -115,7 +115,6 @@ struct AddCardTapScreen: View {
     let target: Target
     let onScan: () -> Void
     let onCancel: () -> Void
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(spacing: 0) {
@@ -129,10 +128,12 @@ struct AddCardTapScreen: View {
                     .foregroundStyle(.chimpOnHeaderPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                Text(which)
-                    .chimpFont(.bodyS)
-                    .foregroundStyle(.chimpOnHeaderSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if target == .accountCard {
+                    Text("Not \(model.displayCardName), the card that's joining.")
+                        .chimpFont(.bodyS)
+                        .foregroundStyle(.chimpOnHeaderSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .multilineTextAlignment(.center)
             .padding(.top, ChimpSpacing.xxxl)
@@ -159,16 +160,6 @@ struct AddCardTapScreen: View {
 
             ChimpButton(model.problem == nil ? "Scan my card" : "Try again", size: .large, isLoading: model.isReading, action: onScan)
                 .padding(.horizontal, ChimpSpacing.fullScreenMargin)
-            // Celui qui ajoute une carte est justement celui qui peut en vouloir une de plus
-            // (demande de Barth du 2026-12-05). Le lien ne s'affiche que là où l'on attend une carte
-            // neuve : sur « tape une carte du compte », la personne en a déjà une en main.
-            if target == .newCard {
-                ChimpButton("Want another one? Buy a card", kind: .linkOnHeader) {
-                    openURL(ChimpNetworkConfig.cardShopURL)
-                }
-                .disabled(model.isReading)
-                .padding(.top, ChimpSpacing.xxs)
-            }
             ChimpButton(target == .newCard ? "Cancel" : "Back", kind: .linkOnHeader, action: onCancel)
                 .disabled(model.isReading)
                 .padding(.bottom, ChimpSpacing.l)
@@ -181,14 +172,6 @@ struct AddCardTapScreen: View {
         switch target {
         case .newCard: return "Hold the new card to your phone"
         case .accountCard: return "Now tap a card from that account"
-        }
-    }
-
-    /// Quelle carte poser, en une phrase.
-    private var which: LocalizedStringKey {
-        switch target {
-        case .newCard: "The card you're adding, not one that's already in your account."
-        case .accountCard: "Any card already in the account you're joining. Not \(model.displayCardName)."
         }
     }
 
@@ -255,7 +238,7 @@ struct AddCardConfirmView: View {
         } else {
             steps.append(Text("\(model.displayCardName) already points to your account."))
         }
-        steps.append(Text("Then one of your cards says yes. A card can't invite itself."))
+        steps.append(Text("Then one of your cards says yes."))
         steps.append(Text("Network fees paid by ChimpDAO"))
         return steps
     }
@@ -273,9 +256,10 @@ private struct NewCardTapSheet: ViewModifier {
                 cardColor: model.cardColor,
                 cardBadge: "New",
                 stepLabel: AddCardFlowView.stepLabel(model, at: model.screen == .pin ? .pin : .confirm),
-                title: "Hold \(model.displayCardName), the new card, to your phone",
-                what: "\(model.displayCardName) signs its link to your account.",
-                who: model.pinMode == .choose ? "\(model.displayCardName) receives the PIN you just picked, then signs." : nil,
+                title: "Hold \(model.displayCardName) to your phone",
+                what: model.pinMode == .choose
+                    ? "\(model.displayCardName) takes your new PIN, then signs its link to your account."
+                    : "\(model.displayCardName) signs its link to your account.",
                 pinStatus: model.pinMode == .none ? .notNeeded : .ready,
                 isScanning: model.isBusy,
                 isGettingReady: model.isGettingReady,
@@ -306,7 +290,7 @@ struct AddCardMemberView: View {
                     .foregroundStyle(.chimpOnHeaderPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                Text("A card already in your account, not \(model.displayCardName). It vouches for the new one.")
+                Text("Not \(model.displayCardName), the new one.")
                     .chimpFont(.bodyS)
                     .foregroundStyle(.chimpOnHeaderSecondary)
                     .fixedSize(horizontal: false, vertical: true)

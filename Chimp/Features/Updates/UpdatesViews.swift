@@ -152,10 +152,8 @@ struct UpdateFlowView: View {
                 CardTapSheet(
                     cardName: Self.cardName(model.row),
                     cardColor: Self.cardColor(model.row),
-                    stepLabel: "Tap",
                     title: model.row.isAccount ? "Tap any of your cards" : "Tap your \(Self.cardName(model.row)) card",
                     what: "Updating \(Self.subject(model.row)) to ChimpDAO's latest code. No money moves.",
-                    who: model.row.isAccount ? "Any card of your account can sign it." : "Only \(Self.cardName(model.row)) can sign it.",
                     pinStatus: model.usesPIN ? .ready : .notNeeded,
                     isScanning: model.isBusy,
                     isGettingReady: model.isGettingReady,
@@ -210,7 +208,7 @@ struct UpdateReviewView: View {
     var body: some View {
         VStack(spacing: 0) {
             ChimpHeader(title: model.row.isAccount ? "Update your account" : "Update \(UpdateFlowView.cardName(model.row))'s wallet",
-                        subtitle: "Fresher code, same money", onBack: model.isBusy ? nil : onBack)
+                        onBack: model.isBusy ? nil : onBack)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text("What happens")
@@ -255,13 +253,10 @@ struct UpdateReviewView: View {
                 .padding(.top, ChimpSpacing.xl)
             }
             .scrollBounceBehavior(.basedOnSize)
-            VStack(spacing: ChimpSpacing.m) {
-                ChimpySays(text: "One tap and you're on the newest code. Nothing else changes.", pose: .teacher)
-                ChimpButton("Update", isLoading: model.isBusy) { Task { await model.start() } }
-            }
-            .padding(.horizontal, ChimpSpacing.xxl)
-            .padding(.top, ChimpSpacing.ml)
-            .padding(.bottom, ChimpSpacing.l)
+            ChimpButton("Update", isLoading: model.isBusy) { Task { await model.start() } }
+                .padding(.horizontal, ChimpSpacing.xxl)
+                .padding(.top, ChimpSpacing.ml)
+                .padding(.bottom, ChimpSpacing.l)
         }
         .background(Color(.chimpBackground))
     }

@@ -46,10 +46,8 @@ struct ChangePINFlowView: View {
             CardTapSheet(
                 cardName: model.card.name,
                 cardColor: model.card.color,
-                stepLabel: "Tap",
                 title: "Tap your \(model.card.name) card",
                 what: "Changing \(model.card.name)'s PIN. Nothing is signed or moved.",
-                who: "The card checks your current PIN first.",
                 pinStatus: .ready,
                 isScanning: model.isBusy,
                 problem: model.problem.map { Self.message(for: $0.kind, card: model.card.name) },

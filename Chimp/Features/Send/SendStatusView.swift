@@ -125,8 +125,6 @@ struct SendStatusView: View {
         case .finished(.waiting(let until)):
             waiting(until: until)
             failureReasonLine
-        case .finished(.nothingSent):
-            ChimpySays(text: "Your money didn't move. You can try again.", pose: .peel)
         case .finished(.undetermined):
             ChimpySays(text: "I can't tell yet if it went through. Don't send it again — tap Check again in a moment.", pose: .head)
             failureReasonLine

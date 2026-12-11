@@ -49,14 +49,10 @@ struct RemoveCardFlowView: View {
                 CardTapSheet(
                     cardName: model.mode == .remove ? model.target.name : "",
                     cardColor: model.target.color,
-                    stepLabel: "Tap",
                     title: tapTitle,
                     what: model.mode == .remove
                         ? "Removing \(model.target.name) from your account. Its wallet stays on the card."
                         : "Removing \(model.target.name) from your account, for good.",
-                    who: model.mode == .remove
-                        ? "Only \(model.target.name) can sign its own removal."
-                        : "Any other card of your account can do it.",
                     pinStatus: model.usesPIN ? .ready : .notNeeded,
                     isScanning: model.isBusy,
                     isGettingReady: model.isGettingReady,
