@@ -22,18 +22,16 @@ struct SwapPairsTests {
         }
     }
 
-    @Test("Mainnet : XLM ↔ USDC seulement ; les CETES se montrent sans jamais s'échanger (pool vide, 2026-12-11)")
-    func mainnetRoutes() throws {
-        #expect(SwapPairs.canSwap("XLM", "USDC", on: .mainnet) && SwapPairs.canSwap("USDC", "XLM", on: .mainnet))
-        for other in ["XLM", "USDC"] {
-            #expect(!SwapPairs.canSwap("CETES", other, on: .mainnet) && !SwapPairs.canSwap(other, "CETES", on: .mainnet))
+    @Test("Mainnet : les pools d'Aquarius (2026-12-11) ; le SolvBTC s'échange contre de l'XLM, pas de l'USDC")
+    func mainnetRoutes() {
+        let routable: [(String, String)] = [
+            ("XLM", "USDC"), ("XLM", "CETES"), ("USDC", "CETES"), ("USDC", "USDY"), ("XLM", "SolvBTC"), ("SolvBTC", "xSolvBTC"),
+        ]
+        for (first, second) in routable {
+            #expect(SwapPairs.canSwap(first, second, on: .mainnet) && SwapPairs.canSwap(second, first, on: .mainnet), "\(first) ↔ \(second)")
         }
-        #expect(!SwapPairs.isSwappable("CETES", on: .mainnet) && SwapPairs.isSwappable("CETES", on: .testnet))
-
-        let codes = try SACClient.stellarAssets(config: try ChimpNetworkConfig.mainnetDraft.complete()).map(\.code)
-        #expect(codes.contains("CETES"), "Connus : leur solde s'affiche")
-        #expect(SendAsset.swappable(amongCodes: codes, on: .mainnet) == [.xlm, .usdc])
-        #expect(PotText.info(.etherfuse, canSwap: false).contains("swap them yet"))
+        #expect(!SwapPairs.canSwap("USDC", "SolvBTC", on: .mainnet) && SwapPairs.canSwap("USDC", "SolvBTC", on: .testnet))
+        #expect(SwapPairs.partner(for: "SolvBTC", replacing: "USDC", on: .mainnet) == "XLM")
     }
 
     @Test("Le partenaire : l'USDC si possible, sinon le seul possible ; rien quand la paire a déjà une route")

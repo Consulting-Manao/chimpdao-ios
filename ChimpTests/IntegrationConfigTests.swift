@@ -31,7 +31,7 @@ struct IntegrationConfigTests {
     }
 
     /// De l'argent réel : ces adresses sont épinglées, les changer doit être un geste conscient.
-    @Test("Mainnet : seulement les protocoles de la tranche 3, aux adresses relues sur la chaîne le 2026-12-11")
+    @Test("Mainnet : les protocoles de la tranche 3 et Aquarius, aux adresses relues sur la chaîne le 2026-12-11")
     func mainnetTable() throws {
         let mainnet = try ChimpNetworkConfig.mainnetDraft.complete()
         let integrations = try #require(mainnet.integrations)
@@ -55,7 +55,10 @@ struct IntegrationConfigTests {
         #expect(integrations.etherfuse?.priceAPI.absoluteString == "https://api.etherfuse.com")
         #expect(mainnet.issuedAssets.map(\.code) == ["CETES"])
 
-        #expect(integrations.aquarius == nil && integrations.xoxno == nil && integrations.sentora == nil)
+        // Aquarius : le seul protocole qui a des pools pour les CETES, l'USDY et le SolvBTC sur le mainnet.
+        #expect(integrations.aquarius?.router == "CBQDHNBFBZYE4MKPWBSJOPIYLW4SFSXAXUTSXJN76GNKYVYPCKWC6QUK")
+
+        #expect(integrations.xoxno == nil && integrations.sentora == nil)
         #expect(integrations.ondo == nil && integrations.solv == nil && integrations.redstone == nil)
         #expect(integrations.cctp == nil && integrations.nearIntents == nil && integrations.rozo == nil)
     }
@@ -90,14 +93,14 @@ struct IntegrationConfigTests {
         #expect(ids(nil).isEmpty)
     }
 
-    @Test("Le swap ne propose que les actifs connus du réseau : tous sur le testnet, XLM et USDC sur le mainnet")
+    @Test("Le swap ne propose que les actifs connus du réseau : tous sur le testnet, ceux que le mainnet configure")
     func swapAssetsFollowTheNetwork() throws {
         func offered(_ config: ChimpNetworkConfig) throws -> [SendAsset] {
-            SendAsset.swappable(amongCodes: try SACClient.stellarAssets(config: config).map(\.code), on: config.network)
+            SendAsset.swappable(amongCodes: try SACClient.stellarAssets(config: config).map(\.code))
         }
         #expect(try offered(.testnet) == SendAsset.swappable)
-        #expect(try offered(try ChimpNetworkConfig.mainnetDraft.complete()) == [.xlm, .usdc])
-        #expect(SendAsset.swappable(amongCodes: [], on: .testnet).isEmpty)
+        #expect(try offered(try ChimpNetworkConfig.mainnetDraft.complete()) == [.xlm, .usdc, .cetes])
+        #expect(SendAsset.swappable(amongCodes: []).isEmpty)
     }
 
     @Test("Problèmes détectés : adresse mal formée, adresse répétée ou de ChimpDAO, actif inconnu, SAC qui ne correspond pas")

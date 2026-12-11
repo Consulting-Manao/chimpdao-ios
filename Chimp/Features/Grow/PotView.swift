@@ -24,8 +24,6 @@ struct PotView: View {
     private var drawer: SendDrawer? { model.potDrawers.first { $0.address == drawerAddress } }
     private var drawerName: String { drawer.map { GrowView.shortTitle($0) } ?? String(localized: "Main") }
     private var assetCode: String { pot?.asset.code ?? PotText.assetCode(mark) }
-    /// CETES, USDY : y a-t-il une route de swap sur ce réseau ? Sans elle (CETES du mainnet), le pot se regarde seulement.
-    private var canSwap: Bool { model.savings(mark).map { SwapPairs.isSwappable($0.asset.code, on: $0.network) } ?? true }
 
     /// La lecture du service de ce protocole.
     private var phase: GrowModel.Phase {
@@ -209,9 +207,7 @@ struct PotView: View {
     private var buttons: some View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
-                if mark.tracksPrice, !canSwap {
-                    EmptyView()
-                } else if mark.tracksPrice {
+                if mark.tracksPrice {
                     let asset = pot?.asset ?? model.savings(mark)?.asset ?? .cetes
                     ChimpButton(pot?.value ?? 0 > 0 ? "Get more" : "Get some") {
                         onSwap(SwapPrefill(drawerAddress: drawerAddress, given: .usdc, received: asset, amount: nil))
@@ -252,7 +248,7 @@ struct PotView: View {
                 ChimpProtocolLogo(mark: mark, size: 48)
                 Text(verbatim: mark.name).chimpFont(.sheetTitle).foregroundStyle(.chimpTextPrimary).accessibilityAddTraits(.isHeader)
             }
-            Text("\(PotText.info(mark, canSwap: canSwap))")
+            Text("\(PotText.info(mark))")
                 .chimpFont(.body)
                 .foregroundStyle(.chimpTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -379,9 +375,8 @@ enum PotText {
     }
 
     /// « ? » : ce que c'est, en une phrase simple, sans risques ni protocole sous-jacent (décision de Barth du 2026-10-18).
-    static func info(_ mark: ChimpPotProtocol, canSwap: Bool = true) -> String {
+    static func info(_ mark: ChimpPotProtocol) -> String {
         switch mark {
-        case .etherfuse where !canSwap: String(localized: "CETES are tokens for short-term Mexican government bonds, issued by Etherfuse. Here you can keep, receive and send them. I can't swap them yet.")
         case .defindex: String(localized: "DeFindex puts your XLM to work and gives you back what it earns. You can add more or take it out whenever you want.")
         case .xoxno: String(localized: "XOXNO lends your USDC to borrowers, who pay it back with a little extra. You can add more or take it out whenever you want.")
         case .etherfuse: String(localized: "CETES are tokens for short-term Mexican government bonds, issued by Etherfuse. You get them with a swap, and swap them back the same way.")

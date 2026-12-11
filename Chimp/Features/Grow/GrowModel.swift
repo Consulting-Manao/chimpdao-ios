@@ -97,14 +97,14 @@ final class GrowModel {
 
     private var historyVersion = 0
 
-    /// Les protocoles qu'on peut planter : ceux dont le service a répondu (un CETES sans route de swap ne se plante pas).
+    /// Les protocoles qu'on peut planter : ceux dont le service a répondu.
     var plantable: [ChimpPotProtocol] {
         var marks: [ChimpPotProtocol] = []
         if context != nil { marks.append(.defindex) }
         if lending?.context != nil, lending?.vault?.depositsBlocked != true { marks.append(.xoxno) }
         if sentora?.context != nil, sentora?.vault?.depositsBlocked != true { marks.append(.sentora) }
         if solv?.context != nil { marks.append(.solv) }
-        marks += savings.filter { SwapPairs.isSwappable($0.asset.code, on: $0.network) }.map(\.mark)
+        marks += savings.map(\.mark)
         return marks
     }
 

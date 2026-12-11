@@ -5,27 +5,18 @@ import Foundation
 /// avec tout.
 ///
 /// Testnet : relevé le 2026-11-05 en demandant un devis pour chaque paire à Soroswap et Aquarius (les copies de
-/// `tools/grow-testnet` n'ont de pool qu'avec l'USDC, et xSolvBTC seulement avec SolvBTC). Mainnet, relevé le 2026-12-11 :
-/// XLM ↔ USDC seulement ; la paire CETES de Soroswap est vide (0,06 USDC), donc les CETES s'y voient sans s'échanger.
+/// `tools/grow-testnet` n'ont de pool qu'avec l'USDC, et xSolvBTC seulement avec SolvBTC). Mainnet, relevé le 2026-12-11
+/// sur Aquarius (Soroswap n'a de pool utile que XLM/USDC) : CETES/USDC et USDY/USDC (~1 M USDC chacun), XLM/SolvBTC
+/// (~53 SolvBTC), SolvBTC/xSolvBTC (~93 SolvBTC) ; pas de pool USDC/SolvBTC, donc le SolvBTC s'y échange contre de l'XLM.
 enum SwapPairs {
     /// Code de l'actif → ses partenaires, le préféré d'abord.
     static func restricted(on network: StellarNetwork) -> [String: [String]] {
-        switch network {
-        case .testnet:
-            [
-                "CETES": ["USDC", "XLM"],
-                "USDY": ["USDC"],
-                "SolvBTC": ["USDC", "xSolvBTC"],
-                "xSolvBTC": ["SolvBTC"],
-            ]
-        case .mainnet:
-            ["CETES": []]
-        }
-    }
-
-    /// Cet actif a-t-il au moins une route ? Sinon l'app le montre (solde, pot, prix) mais ne propose jamais de l'échanger.
-    static func isSwappable(_ code: String, on network: StellarNetwork) -> Bool {
-        restricted(on: network)[code]?.isEmpty != true
+        [
+            "CETES": ["USDC", "XLM"],
+            "USDY": ["USDC"],
+            "SolvBTC": network == .testnet ? ["USDC", "xSolvBTC"] : ["XLM", "xSolvBTC"],
+            "xSolvBTC": ["SolvBTC"],
+        ]
     }
 
     /// Les deux actifs ont-ils une route l'un vers l'autre (dans les deux sens) ?

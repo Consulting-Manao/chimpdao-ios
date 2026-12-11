@@ -28,10 +28,9 @@ enum SendAsset: String, CaseIterable, Identifiable, Hashable {
     /// Ce que propose le swap (maquette E3p), dans cet ordre.
     static let swappable: [SendAsset] = [.xlm, .usdc, .cetes, .usdy, .solvbtc, .xsolvbtc]
 
-    /// La même liste, réduite aux actifs que ce réseau connaît (leurs codes, `SACClient.stellarAssets`) et qui y ont une
-    /// route (`SwapPairs`).
-    static func swappable(amongCodes codes: [String], on network: StellarNetwork) -> [SendAsset] {
-        swappable.filter { codes.contains($0.code) && SwapPairs.isSwappable($0.code, on: network) }
+    /// La même liste, réduite aux actifs que ce réseau connaît (leurs codes, `SACClient.stellarAssets`).
+    static func swappable(amongCodes codes: [String]) -> [SendAsset] {
+        swappable.filter { codes.contains($0.code) }
     }
 
     var id: String { rawValue }

@@ -280,9 +280,10 @@ struct IntegrationConfig: Equatable, Sendable {
         )
     )
 
-    /// Mainnet (tranche 3) : **de l'argent réel**. Seulement les protocoles demandés par SCF ; ni XOXNO (pas d'audit Stellar
-    /// publié), ni Sentora, Ondo, Solv, CCTP, NEAR Intents ou ROZO. Absentes de `reference/` (le terminal attend leur
-    /// vérification, `contracts.ts`) : chaque adresse vient du protocole lui-même et a été relue sur la chaîne.
+    /// Mainnet (tranche 3) : **de l'argent réel**. Les protocoles demandés par SCF, puis Aquarius (2026-12-11, décision de
+    /// Pamphile) ; ni XOXNO (pas d'audit Stellar publié), ni Sentora, Ondo, Solv, CCTP, NEAR Intents ou ROZO. Absentes de
+    /// `reference/` (le terminal attend leur vérification, `contracts.ts`) : chaque adresse vient du protocole lui-même et a
+    /// été relue sur la chaîne.
     static let mainnet = IntegrationConfig(
         // `public/mainnet.contracts.json` de soroswap/core. Relu le 2026-12-11 : `router.get_factory()` rend bien cette
         // factory, la paire XLM/USDC (`CAM7DY53…`) existe, et un échange simulé demande exactement l'autorisation déclarée.
@@ -290,6 +291,11 @@ struct IntegrationConfig: Equatable, Sendable {
             router: "CAG5LRYQ5JVEUI5TEID72EYOVX44TTUJT5BQR2J6J77FH65PCCFAJDDH",
             factory: "CA4HEQTL2WPEUYKYKCDOHCDNIV4QHNJ7EL4J4NQ6VADP7SYHVRYZ7AW2"
         ),
+        // Le router d'Aquarius (listé par le Stellar Laboratory et l'agrégateur de Soroswap). Relu le 2026-12-11 : ses pools
+        // CETES/USDC (`CCKGQSQG…`), USDY/USDC (`CAFHLHGZ…`), XLM/SolvBTC (`CD2O2B6P…`) et SolvBTC/xSolvBTC (`CCNXGPE4…`)
+        // ont les jetons de part que XOXNO liste ; un `swap` et un `swap_chained` simulés demandent exactement
+        // l'autorisation déclarée (`AquariusAuthShape`). Soroswap n'a pas de pool utile pour ces actifs.
+        aquarius: Aquarius(router: "CBQDHNBFBZYE4MKPWBSJOPIYLW4SFSXAXUTSXJN76GNKYVYPCKWC6QUK"),
         // ⚠️ **Provisoire, pour les preuves de la tranche 3 et de petits montants.** « Peridot XLM Vault » : le plus gros
         // vault XLM de l'usine officielle (167 XLM), même code que les autres (`ae3409a4…`), 1 % de frais sur le gain,
         // tout investi dans Blend (stratégie `CDPWNUW7…`, celle que DeFindex publie). Mais son gérant, un tiers, peut
@@ -302,8 +308,8 @@ struct IntegrationConfig: Equatable, Sendable {
                 strategy: "CDPWNUW7UMCSVO36VAJSQHQECISPJLCVPDASKHRC5SEROAAZDUQ5DG2Z"
             ),
         ],
-        // Les CETES d'Etherfuse, **montrés mais pas échangeables** (`SwapPairs`) : leur pool Soroswap est vide. L'émetteur
-        // est celui du `stellar.toml` d'etherfuse.com ; il peut geler et reprendre (clawback), relu sur Horizon.
+        // Les CETES d'Etherfuse, échangés sur Aquarius (leur pool Soroswap est vide). L'émetteur est celui du `stellar.toml`
+        // d'etherfuse.com ; il peut geler et reprendre (clawback), relu sur Horizon.
         etherfuse: Etherfuse(
             issuer: "GCRYUGD5NVARGXT56XEZI5CIFCQETYHAPQQTHO2O3IQZTHDH4LATMYWC",
             stablebonds: [Stablebond(code: "CETES", contract: "CAL6ER2TI6CTRAY6BFXWNWA7WTYXUXTQCHUBCIBU5O6KM3HJFG6Z6VXV")],
