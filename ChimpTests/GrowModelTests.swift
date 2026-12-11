@@ -41,6 +41,14 @@ struct GrowModelTests {
         #expect(model.holdings.isEmpty)
     }
 
+    @Test("Réseau sans CETES ni USDY : rien à attendre de ce côté, Grow ne charge pas sans fin quand le vault est muet")
+    func noSavingsIsNotLoading() async {
+        let model = await loaded(.vaultUnavailable)
+        #expect(model.savingsService == nil)
+        #expect(model.savingsPhase == .loaded)
+        #expect(model.phase == .unavailable, "Le vault, lui, est bien dit en panne")
+    }
+
     @Test("Évolution inconnue (décision 2) : une base manque, la valeur seule")
     func unknownChange() {
         let known = VaultHolding(

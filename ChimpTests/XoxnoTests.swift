@@ -7,7 +7,7 @@ import Testing
 /// par simulation (rien de signé) : l'arbre d'un dépôt de 1 USDC depuis le Main `CASBWZTE…D3RP`, celui d'un retrait de
 /// 0,1 USDC de la position n°26 (compte `CC2F5OMM…VUIN`), et l'état du marché USDC (réserve et profil de risque 1).
 struct XoxnoTests {
-    private let market = IntegrationConfig.testnet.xoxno
+    private let market = IntegrationConfig.testnet.xoxno!
     private let usdc = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
     private let main = "CASBWZTE3GU4VVBC2Q3V6VXCHTG7VLHG45AJXEJ64IVNQSDLEDRBD3RP"
     private let owner26 = "CC2F5OMM2QV2FMR6BF3PBCXHHR4Q3IOSKT7XYPKR4XXEJW6VWWLNVUIN"

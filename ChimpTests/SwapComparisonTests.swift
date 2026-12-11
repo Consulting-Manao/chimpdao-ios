@@ -29,24 +29,24 @@ struct SwapComparisonTests {
         func readValue(contract: String, function: String, arguments: [SCValXDR]) async throws -> SCValXDR {
             let i128 = { (values: [Int128]) in SCValXDR.vec(values.map { ContractArgument.i128($0) }) }
             switch (contract, function) {
-            case (config.soroswap.router, _) where soroswapDown, (config.soroswap.factory, _) where soroswapDown,
-                 (config.aquarius.router, _) where aquariusDown:
+            case (config.soroswap!.router, _) where soroswapDown, (config.soroswap!.factory, _) where soroswapDown,
+                 (config.aquarius!.router, _) where aquariusDown:
                 throw StellarError.rpc("timeout")
-            case (config.soroswap.factory, "pair_exists"): return .bool(true)
-            case (config.soroswap.router, "router_get_amounts_out"): return i128([100_000_000, 10_619_368])
-            case (config.soroswap.router, "router_pair_for"): return try ContractArgument.address(pair)
+            case (config.soroswap!.factory, "pair_exists"): return .bool(true)
+            case (config.soroswap!.router, "router_get_amounts_out"): return i128([100_000_000, 10_619_368])
+            case (config.soroswap!.router, "router_pair_for"): return try ContractArgument.address(pair)
             case (pair, "token_0"): return try ContractArgument.address("CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA")
             case (pair, "get_reserves"): return i128([4_182_149_447_905, 39_264_032_674_308])
-            case (config.aquarius.router, "get_pools"):
+            case (config.aquarius!.router, "get_pools"):
                 // Le pool à 0,3 % seul (`9ac7a9cd…` → `CAYBMZYJ…`).
                 return .map([SCMapEntryXDR(
                     key: .bytes(Data(hex: "9ac7a9cde23ac2ada11105eeaa42e43c2ea8332ca0aa8f41f58d7160274d718e")!),
                     val: try ContractArgument.address("CAYBMZYJCOMMOHOGOGBK7ANIKF3JPZAL4D7SWAPVPHC4WBMOUT5DJN5B")
                 )])
-            case (config.aquarius.router, "estimate_swap"): return ContractArgument.u128(aquariusCorrupted ? 14_571_967_060_779 : 44_560_433)
-            case (config.aquarius.router, "get_info"):
+            case (config.aquarius!.router, "estimate_swap"): return ContractArgument.u128(aquariusCorrupted ? 14_571_967_060_779 : 44_560_433)
+            case (config.aquarius!.router, "get_info"):
                 return try SCValXDR(xdr: "AAAAEQAAAAEAAAACAAAADwAAAANmZWUAAAAAAwAAAB4AAAAPAAAACXBvb2xfdHlwZQAAAAAAAA8AAAAQY29uc3RhbnRfcHJvZHVjdA==")
-            case (config.aquarius.router, "get_reserves"):
+            case (config.aquarius!.router, "get_reserves"):
                 return try SCValXDR(xdr: "AAAAEAAAAAEAAAACAAAACQAAAAAAAAAAAAANQOlTCYoAAAAJAAAAAAAAAAAAAB2nUFKohA==")
             default:
                 throw StellarError.rpc("no scripted reply for \(function) on \(contract.prefix(8))")
@@ -56,8 +56,8 @@ struct SwapComparisonTests {
 
     private func registry(_ reader: TestnetReader) -> IntegrationRegistry {
         IntegrationRegistry(swapAdapters: [
-            SoroswapAdapter(contracts: config.soroswap, reader: reader),
-            AquariusAdapter(contracts: config.aquarius, hub: usdc.contract, reader: reader),
+            SoroswapAdapter(contracts: config.soroswap!, reader: reader),
+            AquariusAdapter(contracts: config.aquarius!, hub: usdc.contract, reader: reader),
         ], yieldAdapters: [])
     }
 
@@ -120,13 +120,13 @@ struct SwapComparisonTests {
     @Test("Devis Aquarius → appel au minimum, bornes = écran, arbre déclaré pour le Main et pour une Pocket")
     func aquariusQuoteToTree() async throws {
         let quote = try #require(await registry(TestnetReader(config: config, pair: soroswapPair)).bestQuote(request).best)
-        let adapter = AquariusAdapter(contracts: config.aquarius, hub: usdc.contract, reader: TestnetReader(config: config, pair: soroswapPair))
+        let adapter = AquariusAdapter(contracts: config.aquarius!, hub: usdc.contract, reader: TestnetReader(config: config, pair: soroswapPair))
         let minimum = Slippage.minimum(of: quote.amountOut, basisPoints: 50)
         for authorizer in [CallAuthorizer.account("CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"),
                            .pocket("CCGYGX2HBP464WZWXHHFOMS25CMIBKH3PUKOKRESOM3Z2W4UJRLLJ72Q")] {
             let call = try adapter.swapCall(for: quote, minimumOut: minimum, authorizer: authorizer.address, now: 0)
             let shown = SignedTerms(
-                action: .swap, contract: config.aquarius.router, authorizer: authorizer.address, assetIn: xlm.contract,
+                action: .swap, contract: config.aquarius!.router, authorizer: authorizer.address, assetIn: xlm.contract,
                 amountIn: 100_000_000, assetOut: usdc.contract, minimumOut: minimum, route: quote.route, deadline: nil
             )
             try BoundsCheck.verify(shown: shown, signed: try adapter.terms(of: call), quotedOut: quote.amountOut, now: 0)

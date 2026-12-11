@@ -49,7 +49,7 @@ struct MainTabView: View {
         _growModel = State(initialValue: GrowModel(
             service: ChainVaultService(session: session),
             savingsService: config.features.grow && !config.issuedAssets.isEmpty ? ChainSavingsService(session: session) : nil,
-            lendingService: config.features.grow && config.integrations != nil ? ChainLendingService(session: session) : nil,
+            lendingService: config.features.grow && config.integrations?.xoxno != nil ? ChainLendingService(session: session) : nil,
             sentoraService: config.features.grow && config.integrations?.sentora != nil ? ChainSentoraService(session: session) : nil,
             solvService: config.solv != nil ? ChainSolvService(session: session) : nil,
             solvPricing: config.solv != nil ? StablebondWalletPrices(config: config) : nil,
@@ -114,7 +114,7 @@ struct MainTabView: View {
                 WalletView(
                     model: walletModel, onSettings: settingsAction, onAction: openWalletAction,
                     onAddCard: { walletPath.append(.addCard) }, onOpenDrawer: { walletPath.append(.drawer($0)) },
-                    onAddMoney: config.features.addMoney && config.integrations != nil ? { walletPath.append(.addMoney) } : nil
+                    onAddMoney: config.features.addMoney && config.integrations?.nearIntents != nil ? { walletPath.append(.addMoney) } : nil
                 )
                     .toolbar(.hidden, for: .navigationBar)
                     .withTabBar($selection)
@@ -127,7 +127,7 @@ struct MainTabView: View {
                         case .addMoney:
                             AddMoneyView(
                                 onBack: { if !walletPath.isEmpty { walletPath.removeLast() } },
-                                onRozo: !config.features.addMoney || config.integrations == nil || session.wallet.account == nil ? nil : { walletPath.append(.rozoTransfer) }
+                                onRozo: !config.features.addMoney || config.integrations?.rozo == nil || session.wallet.account == nil ? nil : { walletPath.append(.rozoTransfer) }
                             ) {
                                 walletPath.append(.crossChainQuote)
                             }
@@ -564,7 +564,7 @@ private struct ReceiveDestination: View {
 
     init(session: AppSession, initialDrawerID: String? = nil, onAddMoney: (() -> Void)? = nil) {
         _model = State(initialValue: ReceiveViewModel(dataSource: LocalReceiveDataSource(session: session), initialDrawerID: initialDrawerID))
-        self.onAddMoney = session.config.features.addMoney ? onAddMoney : nil
+        self.onAddMoney = session.config.features.addMoney && session.config.integrations?.nearIntents != nil ? onAddMoney : nil
     }
 
     var body: some View {
@@ -579,10 +579,10 @@ private struct CrossChainQuoteDestination: View {
     let onBack: () -> Void
 
     init(config: ChimpNetworkConfig, onBack: @escaping () -> Void) {
-        _model = State(initialValue: config.integrations.map { integrations in
+        _model = State(initialValue: config.integrations?.nearIntents.map { nearIntents in
             CrossChainQuoteModel(
-                client: OneClickClient(api: integrations.nearIntents.api, refundAccount: integrations.nearIntents.refundAccount),
-                recipient: integrations.nearIntents.quoteRecipient
+                client: OneClickClient(api: nearIntents.api, refundAccount: nearIntents.refundAccount),
+                recipient: nearIntents.quoteRecipient
             )
         })
         self.onBack = onBack
@@ -609,14 +609,14 @@ private struct RozoTransferDestination: View {
     let onDone: () -> Void
 
     init(config: ChimpNetworkConfig, session: AppSession, onBack: @escaping () -> Void, onDone: @escaping () -> Void) {
-        _model = State(initialValue: config.integrations.flatMap { integrations in
+        _model = State(initialValue: (config.integrations?.rozo).flatMap { rozo in
             session.wallet.account.flatMap { account in
                 // Revue de sécurité F6 : l'arrivée est vérifiée sur Stellar (SAC USDC de Config/, payeurs ROZO de Config/).
                 ((try? SACClient.stellarAssets(config: config)) ?? []).first { $0.code == "USDC" }.map { usdc in
                     RozoTransferModel(
-                        client: RozoClient(config: integrations.rozo),
-                        verifier: StellarRozoPayoutVerifier(events: SorobanClient(config: config), usdc: usdc.contract, payoutAccounts: integrations.rozo.payoutAccounts),
-                        config: integrations.rozo, recipient: account.address
+                        client: RozoClient(config: rozo),
+                        verifier: StellarRozoPayoutVerifier(events: SorobanClient(config: config), usdc: usdc.contract, payoutAccounts: rozo.payoutAccounts),
+                        config: rozo, recipient: account.address
                     )
                 }
             }

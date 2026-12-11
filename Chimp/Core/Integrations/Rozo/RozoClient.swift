@@ -320,7 +320,7 @@ final class MockRozo: RozoPaying {
     }
 
     static func order(status: RozoOrder.Status, amount: Decimal, recipient: String, expiresAt: Date?) -> RozoOrder {
-        let config = IntegrationConfig.testnet.rozo
+        let config = IntegrationConfig.testnet.rozo!
         return RozoOrder(
             id: "pay_mockOrder1", status: status, expiresAt: expiresAt, sourceChainId: config.sourceChainId,
             sourceToken: config.sourceToken, sourceAmount: amount, depositAddress: depositAddress,

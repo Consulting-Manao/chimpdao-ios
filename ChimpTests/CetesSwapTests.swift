@@ -34,7 +34,7 @@ struct CetesSwapTests {
     }
 
     private func quote(_ units: Int128) async throws -> SwapQuote {
-        let adapter = SoroswapAdapter(contracts: IntegrationConfig.testnet.soroswap, reader: Reader(pair: pair, usdc: usdc.contract))
+        let adapter = SoroswapAdapter(contracts: IntegrationConfig.testnet.soroswap!, reader: Reader(pair: pair, usdc: usdc.contract))
         return try #require(try await adapter.quote(SwapRequest(assetIn: usdc, assetOut: cetes, amountIn: units)))
     }
 

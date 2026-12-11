@@ -8,7 +8,7 @@ import Testing
 /// simulation « recording » (rien de signé), pour le Main account `CCDO6J…DDYB`, router `CBCFTQSP…`, pool XLM/USDC à
 /// 0,3 % `CAYBMZYJ…` (`pool_index` `9ac7a9cd…`), pool USDC/CETES `CBJPT2SC…`.
 struct AquariusCallsTests {
-    private let router = IntegrationConfig.testnet.aquarius.router
+    private let router = IntegrationConfig.testnet.aquarius!.router
     private let account = "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"
     private let pocket = "CCGYGX2HBP464WZWXHHFOMS25CMIBKH3PUKOKRESOM3Z2W4UJRLLJ72Q"
     private let xlm = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
@@ -114,7 +114,7 @@ struct AquariusCallsTests {
     @Test("Bornes refusées : autre router, jetons non triés, maillons qui ne se suivent pas, autre fonction")
     func termsRefused() throws {
         let good = try AquariusCalls.swap(router: router, user: account, hop: xlmToUsdc, amountIn: 1, minimumOut: 1)
-        #expect(throws: ContractArgument.ArgumentError.self) { try AquariusCalls.terms(of: good, router: IntegrationConfig.testnet.soroswap.router) }
+        #expect(throws: ContractArgument.ArgumentError.self) { try AquariusCalls.terms(of: good, router: IntegrationConfig.testnet.soroswap!.router) }
 
         var unsorted = good.arguments
         unsorted[1] = .vec([try ContractArgument.address(xlm), try ContractArgument.address(usdc)])
@@ -143,7 +143,7 @@ struct AquariusCallsTests {
     func shapeRefusals() throws {
         let call = try AquariusCalls.swap(router: router, user: account, hop: xlmToUsdc, amountIn: 1, minimumOut: 1)
         #expect(try directShape.pulls(of: call, from: pocket).isEmpty)
-        let elsewhere = ContractCall(contract: IntegrationConfig.testnet.soroswap.router, function: "swap", arguments: call.arguments)
+        let elsewhere = ContractCall(contract: IntegrationConfig.testnet.soroswap!.router, function: "swap", arguments: call.arguments)
         #expect(directShape.signer(of: elsewhere) == nil)
         let otherPool = AquariusAuthShape(router: router, pool: usdcCetesPool, poolTokens: [usdc, cetes])
         #expect(throws: ContractArgument.ArgumentError.self) { try otherPool.pulls(of: call, from: account) }

@@ -229,6 +229,10 @@ enum SwapServiceError: Error, Equatable, LocalizedError {
 protocol SwapService {
     /// Le réseau du swap (celui de la session) : résumés d'une opération en attente.
     var network: StellarNetwork { get }
+    /// Les actifs que le swap propose sur ce réseau, dans l'ordre de la feuille (E3p).
+    var assets: [SendAsset] { get }
+    /// Les protocoles d'échange interrogés sur ce réseau (« Soroswap », « Aquarius »).
+    var protocolNames: [String] { get }
     func fetchContext() async throws -> SwapContext
     /// Devis affiché (lecture seule, rien n'est signé). `SwapError.noRoute` s'il n'y a aucune route,
     /// `SwapServiceError.protocolUnavailable` si aucun protocole n'a répondu.

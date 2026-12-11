@@ -7,7 +7,7 @@ import Testing
 /// Valeurs lues sur testnet le 2026-10-14 (simulations, rien de signé) : 10 XLM → 1,0619368 USDC, paire XLM/USDC
 /// `CCBX3NZT…`, `token_0` = USDC, réserves 418 214,94 USDC / 3 926 403,27 XLM.
 struct SoroswapAdapterTests {
-    private let contracts = IntegrationConfig.testnet.soroswap
+    private let contracts = IntegrationConfig.testnet.soroswap!
     private let xlm = IntegrationAsset(code: "XLM", contract: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC")
     private let usdc = IntegrationAsset(code: "USDC", contract: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA")
     private let pair = "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS"

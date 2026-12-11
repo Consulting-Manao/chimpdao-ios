@@ -5,7 +5,7 @@ import Testing
 
 /// Phase 7, étape 2 : le service XOXNO derrière les écrans du vault (positions par tiroir, retirable, blocages, Activity).
 struct LendingServiceTests {
-    private let market = IntegrationConfig.testnet.xoxno
+    private let market = IntegrationConfig.testnet.xoxno!
     private let usdc = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
     private let main = "CASBWZTE3GU4VVBC2Q3V6VXCHTG7VLHG45AJXEJ64IVNQSDLEDRBD3RP"
 

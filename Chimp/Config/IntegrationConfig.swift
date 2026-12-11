@@ -184,18 +184,20 @@ struct IntegrationConfig: Equatable, Sendable {
         var ratesAPI: URL? = nil
     }
 
-    let soroswap: Soroswap
-    let aquarius: Aquarius
-    let defindexVaults: [DeFindexVault]
-    let etherfuse: Etherfuse
-    let cctp: CCTP
-    let nearIntents: NearIntents
-    let rozo: Rozo
-    let xoxno: Xoxno
-    let ondo: Ondo
-    let redstone: RedStone
-    let sentora: Sentora
-    let solv: Solv
+    // Chaque protocole est optionnel (2026-12-11) : un réseau n'allume que ceux qu'il a, et l'app ne montre que
+    // ceux-là. Un protocole absent n'est jamais remplacé par son adresse d'un autre réseau.
+    var soroswap: Soroswap? = nil
+    var aquarius: Aquarius? = nil
+    var defindexVaults: [DeFindexVault] = []
+    var etherfuse: Etherfuse? = nil
+    var cctp: CCTP? = nil
+    var nearIntents: NearIntents? = nil
+    var rozo: Rozo? = nil
+    var xoxno: Xoxno? = nil
+    var ondo: Ondo? = nil
+    var redstone: RedStone? = nil
+    var sentora: Sentora? = nil
+    var solv: Solv? = nil
 
     static let testnet = IntegrationConfig(
         soroswap: Soroswap(
@@ -285,7 +287,8 @@ struct IntegrationConfig: Equatable, Sendable {
 
     /// Tout ce qui doit être vrai de la table entière (`contractsProblems` du terminal) : adresses C et G valides, aucune
     /// adresse répétée (ni ici ni parmi `reserved`, les contrats de ChimpDAO), actifs de vault connus, et chaque
-    /// stablebond au SAC calculé depuis son code et son émetteur. Vide = rien à signaler.
+    /// stablebond au SAC calculé depuis son code et son émetteur. Un protocole absent n'est pas un problème. Vide = rien
+    /// à signaler.
     func problems(passphrase: String, knownAssetCodes: Set<String>, reserved: [String]) -> [String] {
         var problems: [String] = []
         var seen = Set(reserved)
@@ -296,9 +299,13 @@ struct IntegrationConfig: Equatable, Sendable {
             }
             if !seen.insert(value).inserted { problems.append("\(name) repeats an address used elsewhere") }
         }
-        address("soroswap.router", soroswap.router)
-        address("soroswap.factory", soroswap.factory)
-        address("aquarius.router", aquarius.router)
+        if let soroswap {
+            address("soroswap.router", soroswap.router)
+            address("soroswap.factory", soroswap.factory)
+        }
+        if let aquarius {
+            address("aquarius.router", aquarius.router)
+        }
         for vault in defindexVaults {
             address("defindexVaults[\(vault.name)]", vault.vault)
             if let strategy = vault.strategy { address("defindexVaults[\(vault.name)].strategy", strategy) }
@@ -307,49 +314,67 @@ struct IntegrationConfig: Equatable, Sendable {
             }
             if vault.underlyingProtocols.isEmpty { problems.append("defindexVaults[\(vault.name)] names no underlying protocol") }
         }
-        if (try? KeyPair(accountId: etherfuse.issuer)) == nil { problems.append("etherfuse.issuer is not a G-address") }
-        for bond in etherfuse.stablebonds {
-            address("etherfuse.\(bond.code)", bond.contract)
-            let asset = Asset(canonicalForm: "\(bond.code):\(etherfuse.issuer)")
-            let expected = asset.flatMap { try? SACClient.contractID(for: $0, network: .custom(passphrase: passphrase)) }
-            if expected != bond.contract { problems.append("etherfuse.\(bond.code) is not the SAC of \(bond.code):\(etherfuse.issuer)") }
+        if let etherfuse {
+            if (try? KeyPair(accountId: etherfuse.issuer)) == nil { problems.append("etherfuse.issuer is not a G-address") }
+            for bond in etherfuse.stablebonds {
+                address("etherfuse.\(bond.code)", bond.contract)
+                let asset = Asset(canonicalForm: "\(bond.code):\(etherfuse.issuer)")
+                let expected = asset.flatMap { try? SACClient.contractID(for: $0, network: .custom(passphrase: passphrase)) }
+                if expected != bond.contract { problems.append("etherfuse.\(bond.code) is not the SAC of \(bond.code):\(etherfuse.issuer)") }
+            }
+            if etherfuse.priceAPI.scheme != "https" { problems.append("etherfuse.priceAPI is not https") }
         }
-        if etherfuse.priceAPI.scheme != "https" { problems.append("etherfuse.priceAPI is not https") }
-        if (try? KeyPair(accountId: ondo.issuer)) == nil { problems.append("ondo.issuer is not a G-address") }
-        address("ondo.\(ondo.usdy.code)", ondo.usdy.contract)
-        let usdy = Asset(canonicalForm: "\(ondo.usdy.code):\(ondo.issuer)")
-        if usdy.flatMap({ try? SACClient.contractID(for: $0, network: .custom(passphrase: passphrase)) }) != ondo.usdy.contract {
-            problems.append("ondo.\(ondo.usdy.code) is not the SAC of \(ondo.usdy.code):\(ondo.issuer)")
+        if let ondo {
+            if (try? KeyPair(accountId: ondo.issuer)) == nil { problems.append("ondo.issuer is not a G-address") }
+            address("ondo.\(ondo.usdy.code)", ondo.usdy.contract)
+            let usdy = Asset(canonicalForm: "\(ondo.usdy.code):\(ondo.issuer)")
+            if usdy.flatMap({ try? SACClient.contractID(for: $0, network: .custom(passphrase: passphrase)) }) != ondo.usdy.contract {
+                problems.append("ondo.\(ondo.usdy.code) is not the SAC of \(ondo.usdy.code):\(ondo.issuer)")
+            }
         }
-        address("solv.\(solv.solvBTC.code)", solv.solvBTC.contract)
-        address("solv.\(solv.xSolvBTC.code)", solv.xSolvBTC.contract)
-        address("solv.vault", solv.vault)
-        address("solv.oracle", solv.oracle)
-        address("sentora.vault", sentora.vault)
-        address("sentora.escrow", sentora.escrow)
-        if !knownAssetCodes.contains(sentora.assetCode) { problems.append("sentora names unknown asset \"\(sentora.assetCode)\"") }
-        if redstone.rpc.scheme != "https" { problems.append("redstone.rpc is not https") }
-        if !redstone.oracle.hasPrefix("C") || (try? SCAddressXDR(contractId: redstone.oracle)) == nil { problems.append("redstone.oracle is not a C-address") }
-        for (code, contract) in redstone.mainnetAssets where !contract.hasPrefix("C") || (try? SCAddressXDR(contractId: contract)) == nil {
-            problems.append("redstone.mainnetAssets[\(code)] is not a C-address")
+        if let solv {
+            address("solv.\(solv.solvBTC.code)", solv.solvBTC.contract)
+            address("solv.\(solv.xSolvBTC.code)", solv.xSolvBTC.contract)
+            address("solv.vault", solv.vault)
+            address("solv.oracle", solv.oracle)
         }
-        address("cctp.forwarder", cctp.forwarder)
-        address("cctp.tokenMessengerMinter", cctp.tokenMessengerMinter)
-        address("cctp.messageTransmitter", cctp.messageTransmitter)
-        if cctp.sourceChains[cctp.localDomain] != nil { problems.append("cctp.sourceChains names Stellar's own domain") }
-        if nearIntents.api.scheme != "https" { problems.append("nearIntents.api is not https") }
-        if (try? KeyPair(accountId: nearIntents.quoteRecipient)) == nil { problems.append("nearIntents.quoteRecipient is not a G-address") }
-        address("xoxno.controller", xoxno.controller)
-        address("xoxno.pool", xoxno.pool)
-        address("xoxno.positionNFT", xoxno.positionNFT)
-        if !knownAssetCodes.contains(xoxno.assetCode) { problems.append("xoxno names unknown asset \"\(xoxno.assetCode)\"") }
-        if rozo.api.scheme != "https" { problems.append("rozo.api is not https") }
-        if rozo.payoutAccounts.isEmpty { problems.append("rozo names no payout account") }
-        for account in rozo.payoutAccounts where (try? KeyPair(accountId: account)) == nil {
-            problems.append("rozo.payoutAccounts has a non-G address: \"\(account)\"")
+        if let sentora {
+            address("sentora.vault", sentora.vault)
+            address("sentora.escrow", sentora.escrow)
+            if !knownAssetCodes.contains(sentora.assetCode) { problems.append("sentora names unknown asset \"\(sentora.assetCode)\"") }
         }
-        if !(rozo.minimumAmount > 0 && rozo.minimumAmount <= rozo.maximumAmount) { problems.append("rozo amount bounds are inverted") }
-        if rozo.sourceToken.range(of: "^0x[0-9a-fA-F]{40}$", options: .regularExpression) == nil { problems.append("rozo.sourceToken is not an EVM address") }
+        if let redstone {
+            if redstone.rpc.scheme != "https" { problems.append("redstone.rpc is not https") }
+            if !redstone.oracle.hasPrefix("C") || (try? SCAddressXDR(contractId: redstone.oracle)) == nil { problems.append("redstone.oracle is not a C-address") }
+            for (code, contract) in redstone.mainnetAssets where !contract.hasPrefix("C") || (try? SCAddressXDR(contractId: contract)) == nil {
+                problems.append("redstone.mainnetAssets[\(code)] is not a C-address")
+            }
+        }
+        if let cctp {
+            address("cctp.forwarder", cctp.forwarder)
+            address("cctp.tokenMessengerMinter", cctp.tokenMessengerMinter)
+            address("cctp.messageTransmitter", cctp.messageTransmitter)
+            if cctp.sourceChains[cctp.localDomain] != nil { problems.append("cctp.sourceChains names Stellar's own domain") }
+        }
+        if let nearIntents {
+            if nearIntents.api.scheme != "https" { problems.append("nearIntents.api is not https") }
+            if (try? KeyPair(accountId: nearIntents.quoteRecipient)) == nil { problems.append("nearIntents.quoteRecipient is not a G-address") }
+        }
+        if let xoxno {
+            address("xoxno.controller", xoxno.controller)
+            address("xoxno.pool", xoxno.pool)
+            address("xoxno.positionNFT", xoxno.positionNFT)
+            if !knownAssetCodes.contains(xoxno.assetCode) { problems.append("xoxno names unknown asset \"\(xoxno.assetCode)\"") }
+        }
+        if let rozo {
+            if rozo.api.scheme != "https" { problems.append("rozo.api is not https") }
+            if rozo.payoutAccounts.isEmpty { problems.append("rozo names no payout account") }
+            for account in rozo.payoutAccounts where (try? KeyPair(accountId: account)) == nil {
+                problems.append("rozo.payoutAccounts has a non-G address: \"\(account)\"")
+            }
+            if !(rozo.minimumAmount > 0 && rozo.minimumAmount <= rozo.maximumAmount) { problems.append("rozo amount bounds are inverted") }
+            if rozo.sourceToken.range(of: "^0x[0-9a-fA-F]{40}$", options: .regularExpression) == nil { problems.append("rozo.sourceToken is not an EVM address") }
+        }
         return problems
     }
 }

@@ -9,7 +9,7 @@ import Testing
 /// - 10 XLM → 4,3383109 / 4,4560433 / 4,3609693 USDC ; 10 USDC → 22,5739461 / 22,3067657 / 22,8837825 XLM ;
 /// - pool USDC/CETES `CBJPT2SC…` (0,3 %) : 4,4560433 USDC → 5 016,059078 CETES ; aucun pool XLM/CETES.
 struct AquariusAdapterTests {
-    private let contracts = IntegrationConfig.testnet.aquarius
+    private let contracts = IntegrationConfig.testnet.aquarius!
     private let xlm = IntegrationAsset(code: "XLM", contract: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC")
     private let usdc = IntegrationAsset(code: "USDC", contract: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA")
     private let cetes = IntegrationAsset(code: "CETES", contract: "CC72F57YTPX76HAA64JQOEGHQAPSADQWSY5DWVBR66JINPFDLNCQYHIC")

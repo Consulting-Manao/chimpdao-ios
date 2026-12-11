@@ -5,6 +5,8 @@ import Foundation
 final class MockSwapService: SwapService {
     /// Le service factice vit sur le testnet.
     let network = StellarNetwork.testnet
+    var assets = SendAsset.swappable
+    var protocolNames = ["Soroswap", "Aquarius"]
     enum QuoteScenario: String, CaseIterable, Identifiable {
         /// Devis normal (1 XLM = 0,2492 USDC, comme la maquette E3 : 400 XLM → 99,68 USDC).
         case normal

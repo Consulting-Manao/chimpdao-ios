@@ -49,15 +49,27 @@ final class ChainSwapService: SwapService {
         // Actif pivot d'Aquarius : l'USDC de Circle (un saut au plus, décision du 2026-10-14).
         let usdc = (try? SACClient.stellarAssets(config: config))?.first { $0.code == SendAsset.usdc.code }?.contract
         let registry = IntegrationRegistry(
-            swapAdapters: config.integrations.map { [
-                SoroswapAdapter(contracts: $0.soroswap, reader: reader),
-                AquariusAdapter(contracts: $0.aquarius, hub: usdc, reader: reader),
-            ] } ?? [],
+            swapAdapters: swapAdapters(for: config.integrations, hub: usdc, reader: reader),
             yieldAdapters: []
         )
         registries[config.passphrase] = registry
         return registry
     }
+
+    /// Les protocoles d'échange **configurés** pour ce réseau, Soroswap d'abord : un protocole absent de `Config/` n'est ni
+    /// interrogé ni nommé.
+    static func swapAdapters(for integrations: IntegrationConfig?, hub: String?, reader: ContractReading) -> [any SwapAdapter] {
+        var adapters: [any SwapAdapter] = []
+        if let soroswap = integrations?.soroswap { adapters.append(SoroswapAdapter(contracts: soroswap, reader: reader)) }
+        if let aquarius = integrations?.aquarius { adapters.append(AquariusAdapter(contracts: aquarius, hub: hub, reader: reader)) }
+        return adapters
+    }
+
+    /// Ce que le swap propose : seulement les actifs que l'app connaît sur ce réseau (jamais un CETES ou un USDY dont
+    /// `Config/` n'a pas le contrat).
+    var assets: [SendAsset] { SendAsset.swappable(amongCodes: (try? SACClient.stellarAssets(config: config))?.map(\.code) ?? []) }
+
+    var protocolNames: [String] { registry.swapAdapters.map(\.name) }
 
     // MARK: Contexte et devis
 

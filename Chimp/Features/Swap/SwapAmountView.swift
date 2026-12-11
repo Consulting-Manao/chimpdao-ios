@@ -20,10 +20,10 @@ struct SwapAmountView: View {
 
 
     /// Une ligne par actif, plus la description de ceux qui en ont une (CETES).
-    private static let assetSheetHeight: CGFloat = {
-        let described = SendAsset.swappable.filter { $0.descriptionLine != nil }.count
-        return CGFloat(170 + 76 * SendAsset.swappable.count + 20 * described)
-    }()
+    private var assetSheetHeight: CGFloat {
+        let described = model.assets.filter { $0.descriptionLine != nil }.count
+        return CGFloat(170 + 76 * model.assets.count + 20 * described)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -43,7 +43,7 @@ struct SwapAmountView: View {
         }
         .chimpSheet(
             isPresented: Binding(get: { assetSheetSide != nil }, set: { if !$0 { assetSheetSide = nil } }),
-            height: Self.assetSheetHeight
+            height: assetSheetHeight
         ) {
             assetSheet
         }
@@ -318,13 +318,14 @@ struct SwapAmountView: View {
         }
     }
 
-    /// Pendant le devis : les deux protocoles comparés, ou celui que le réglage de Debug impose.
+    /// Pendant le devis : les deux protocoles comparés, le seul de ce réseau, ou celui que le réglage de Debug impose.
     private var loadingText: LocalizedStringKey {
         #if DEBUG
         if SwapProtocolOverride.current != .automatic {
             return "Asking \(SwapProtocolOverride.current == .soroswap ? "Soroswap" : "Aquarius") for a price…"
         }
         #endif
+        if model.protocolNames.count == 1, let name = model.protocolNames.first { return "Asking \(name) for a price…" }
         return "Comparing Soroswap and Aquarius…"
     }
 
@@ -522,7 +523,7 @@ struct SwapAmountView: View {
                 .foregroundStyle(.chimpTextPrimary)
                 .accessibilityAddTraits(.isHeader)
             VStack(spacing: ChimpSpacing.listGap) {
-                ForEach(SendAsset.swappable) { asset in
+                ForEach(model.assets) { asset in
                     let current = assetSheetSide == .received ? model.received : model.given
                     ChimpOptionRow(
                         title: asset.code,

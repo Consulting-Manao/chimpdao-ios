@@ -6,7 +6,7 @@ import Testing
 /// Tranche 2, phase 6 (suite) : ROZO, intermédiaire de confiance (décision de Barth du 2026-10-16). Vecteurs : de vraies
 /// réponses de l'API testnet relevées le 2026-10-16 (devis à blanc et commande non payée vers le Main de la carte n°7).
 struct RozoTests {
-    private let config = IntegrationConfig.testnet.rozo
+    private let config = IntegrationConfig.testnet.rozo!
     private let main = "CASBWZTE3GU4VVBC2Q3V6VXCHTG7VLHG45AJXEJ64IVNQSDLEDRBD3RP"
 
     /// `POST /payments` (commande de 0,01 USDC, jamais payée) : montants en nombres.

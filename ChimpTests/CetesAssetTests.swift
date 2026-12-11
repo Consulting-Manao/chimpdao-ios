@@ -17,7 +17,7 @@ struct CetesAssetTests {
         let assets = try SACClient.stellarAssets(config: config)
         #expect(assets.map(\.code) == ["XLM", "USDC", "CETES", "USDY", "SolvBTC", "xSolvBTC"])
         #expect(assets.first { $0.code == "CETES" }?.contract == Self.cetes)
-        let issuer = try #require(config.integrations?.etherfuse.issuer)
+        let issuer = try #require(config.integrations?.etherfuse?.issuer)
         #expect(issuer == "GC3CW7EDYRTWQ635VDIGY6S4ZUF5L6TQ7AA4MWS7LEQDBLUSZXV7UPS4")
         let asset = try #require(Asset(canonicalForm: "CETES:\(issuer)"))
         #expect(try SACClient.contractID(for: asset, network: .custom(passphrase: config.passphrase)) == Self.cetes)
@@ -83,7 +83,7 @@ struct SoroswapPairExistsTests {
     @Test("Pas de paire XLM/CETES chez Soroswap : pas de route (jamais une panne), le router n'est pas appelé")
     func noPair() async throws {
         let reader = Reader()
-        let adapter = SoroswapAdapter(contracts: IntegrationConfig.testnet.soroswap, reader: reader)
+        let adapter = SoroswapAdapter(contracts: IntegrationConfig.testnet.soroswap!, reader: reader)
         let request = SwapRequest(
             assetIn: IntegrationAsset(code: "XLM", contract: ActivityHistoryTests.xlmSAC),
             assetOut: IntegrationAsset(code: "CETES", contract: CetesAssetTests.cetes), amountIn: 10_000_000

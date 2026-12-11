@@ -57,6 +57,17 @@ struct SwapFlowTests {
         model.scanCard()
     }
 
+    @Test("La feuille des actifs et les protocoles nommés viennent du service du réseau")
+    func assetsComeFromTheService() async {
+        let (model, service) = await self.model()
+        #expect(model.assets == SendAsset.swappable)
+        #expect(model.protocolNames == ["Soroswap", "Aquarius"])
+        service.assets = [.xlm, .usdc]
+        service.protocolNames = ["Soroswap"]
+        #expect(model.assets == [.xlm, .usdc])
+        #expect(model.protocolNames == ["Soroswap"])
+    }
+
     @Test("Swap : « Getting ready » pendant la préparation après le PIN, plus une fois la fenêtre NFC ouverte")
     func gettingReadyUntilNFC() async {
         let (model, service) = await reviewReady()
@@ -88,7 +99,7 @@ struct SwapFlowTests {
 
     @Test("Le devis vaut pour un montant : changer le montant l'invalide jusqu'au suivant")
     func quoteFollowsAmount() async {
-        let (model, service) = await model()
+        let (model, service) = await self.model()
         await quoted(model, 10)
         model.setAmount(20)
         #expect(model.currentQuote == nil)

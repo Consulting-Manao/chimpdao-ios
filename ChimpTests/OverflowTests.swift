@@ -8,7 +8,7 @@ import Testing
 struct OverflowTests {
     @Test("Arrivée CCTP : des frais plus grands que le montant ne font pas planter (ligne laissée sans détails)")
     func cctpFeeLargerThanAmount() throws {
-        let cctp = IntegrationConfig.testnet.cctp
+        let cctp = IntegrationConfig.testnet.cctp!
         let drawer = "GBCQATHVGEMQWIP3HANAMXICFDZRABAIJTGKLLJ2FX4L7VH6AXVDV5KK"
         var bytes = [UInt8](try #require(Data(hex: CCTPMessageTests.vectors[0].message)))
         // feeExecuted (corps du burn, octets 164 à 195) mis à 0xFF…FF sur 8 octets : bien plus grand que le montant.

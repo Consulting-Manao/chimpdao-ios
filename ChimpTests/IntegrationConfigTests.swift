@@ -26,13 +26,53 @@ struct IntegrationConfigTests {
         #expect(integrations.defindexVaults.map(\.assetCode) == ["XLM"])
         #expect(!integrations.defindexVaults.contains { $0.vault == "CBMVK2JK6NTOT2O4HNQAIQFJY232BHKGLIMXDVQVHIIZKDACXDFZDWHN" })
         #expect(integrations.defindexVaults[0].underlyingProtocols.contains("Blend"))
-        #expect(integrations.etherfuse.stablebonds.map(\.code) == ["CETES"])
-        #expect(integrations.etherfuse.priceAPI.host == "api.sand.etherfuse.com")
+        #expect(integrations.etherfuse?.stablebonds.map(\.code) == ["CETES"])
+        #expect(integrations.etherfuse?.priceAPI.host == "api.sand.etherfuse.com")
     }
 
     @Test("Aucune intégration sur mainnet")
     func mainnetHasNone() {
         #expect(IntegrationConfig.for(.mainnet) == nil)
+    }
+
+    @Test("Un réseau n'a que les protocoles qu'on lui donne : les absents ne sont ni un problème, ni empruntés à un autre réseau")
+    func protocolsAreOptional() throws {
+        #expect(IntegrationConfig().problems(passphrase: config.passphrase, knownAssetCodes: knownAssetCodes, reserved: reserved).isEmpty)
+
+        let only = IntegrationConfig(soroswap: IntegrationConfig.testnet.soroswap)
+        #expect(only.problems(passphrase: config.passphrase, knownAssetCodes: ["XLM", "USDC"], reserved: reserved).isEmpty)
+        #expect(only.aquarius == nil && only.etherfuse == nil && only.xoxno == nil && only.ondo == nil && only.solv == nil)
+        #expect(only.sentora == nil && only.redstone == nil && only.cctp == nil && only.nearIntents == nil && only.rozo == nil)
+        #expect(only.defindexVaults.isEmpty)
+
+        // Un protocole présent reste vérifié, même seul.
+        let broken = IntegrationConfig(aquarius: .init(router: "not-an-address"))
+        let problems = broken.problems(passphrase: config.passphrase, knownAssetCodes: [], reserved: [])
+        #expect(problems == ["aquarius.router is not a C-address: \"not-an-address\""])
+    }
+
+    @Test("Le swap n'interroge que les protocoles configurés, Soroswap d'abord")
+    func swapAdaptersFollowTheConfig() {
+        let reader = SimulationReader(client: SorobanClient(config: config), source: config.feePayer)
+        func ids(_ integrations: IntegrationConfig?) -> [String] {
+            ChainSwapService.swapAdapters(for: integrations, hub: nil, reader: reader).map(\.id)
+        }
+        let both = IntegrationConfig.testnet
+        #expect(ids(both) == ["soroswap", "aquarius"])
+        #expect(ids(IntegrationConfig(soroswap: both.soroswap)) == ["soroswap"])
+        #expect(ids(IntegrationConfig(aquarius: both.aquarius)) == ["aquarius"])
+        #expect(ids(IntegrationConfig()).isEmpty)
+        #expect(ids(nil).isEmpty)
+    }
+
+    @Test("Le swap ne propose que les actifs connus du réseau : tous sur le testnet, XLM et USDC sur le mainnet")
+    func swapAssetsFollowTheNetwork() throws {
+        func offered(_ config: ChimpNetworkConfig) throws -> [SendAsset] {
+            SendAsset.swappable(amongCodes: try SACClient.stellarAssets(config: config).map(\.code))
+        }
+        #expect(try offered(.testnet) == SendAsset.swappable)
+        #expect(try offered(try ChimpNetworkConfig.mainnetDraft.complete()) == [.xlm, .usdc])
+        #expect(SendAsset.swappable(amongCodes: []).isEmpty)
     }
 
     @Test("Problèmes détectés : adresse mal formée, adresse répétée ou de ChimpDAO, actif inconnu, SAC qui ne correspond pas")
@@ -43,31 +83,31 @@ struct IntegrationConfigTests {
             aquarius: .init(router: config.contracts.nfcNft),
             defindexVaults: [.init(vault: base.defindexVaults[0].vault, assetCode: "EURC", name: "EURC vault", underlyingProtocols: [])],
             etherfuse: .init(
-                issuer: base.etherfuse.issuer,
+                issuer: base.etherfuse!.issuer,
                 stablebonds: [.init(code: "CETES", contract: base.defindexVaults[0].vault)],
                 priceAPI: URL(string: "http://api.etherfuse.com/")!
             ),
             cctp: .init(
-                forwarder: "not-an-address", tokenMessengerMinter: base.cctp.tokenMessengerMinter,
-                messageTransmitter: base.cctp.tokenMessengerMinter, localDomain: 27, sourceChains: [27: "Stellar"]
+                forwarder: "not-an-address", tokenMessengerMinter: base.cctp!.tokenMessengerMinter,
+                messageTransmitter: base.cctp!.tokenMessengerMinter, localDomain: 27, sourceChains: [27: "Stellar"]
             ),
             nearIntents: .init(api: URL(string: "http://1click.chaindefuser.com")!, quoteRecipient: "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB", refundAccount: "intents.near"),
             rozo: .init(
                 api: URL(string: "http://intentapitestnet.rozo.ai")!, appId: "rozoDemo", sourceChainId: "84532", sourceChainName: "Base", sourceNetworkName: "Base Sepolia",
-                sourceToken: "0x036cbd", stellarChainId: "1500", stellarToken: base.rozo.stellarToken,
+                sourceToken: "0x036cbd", stellarChainId: "1500", stellarToken: base.rozo!.stellarToken,
                 minimumAmount: 2, maximumAmount: 1, payoutAccounts: ["CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"]
             ),
             xoxno: .init(
-                controller: base.cctp.tokenMessengerMinter, pool: "not-an-address", positionNFT: base.xoxno.positionNFT,
+                controller: base.cctp!.tokenMessengerMinter, pool: "not-an-address", positionNFT: base.xoxno!.positionNFT,
                 assetCode: "EURC", hubID: 1, spokeID: 1, name: "XOXNO EURC"
             ),
-            ondo: .init(issuer: base.ondo.issuer, usdy: .init(code: "USDY", contract: base.etherfuse.stablebonds[0].contract)),
+            ondo: .init(issuer: base.ondo!.issuer, usdy: .init(code: "USDY", contract: base.etherfuse!.stablebonds[0].contract)),
             redstone: .init(
-                rpc: URL(string: "http://rpc.lightsail.network")!, passphrase: base.redstone.passphrase, oracle: "not-an-address",
+                rpc: URL(string: "http://rpc.lightsail.network")!, passphrase: base.redstone!.passphrase, oracle: "not-an-address",
                 decimals: 8, mainnetAssets: ["USDY": "G-not-a-contract"], maximumAge: 1
             ),
             sentora: .init(vault: base.defindexVaults[0].vault, assetCode: "EURC", name: "Sentora EURC", escrow: "not-an-address"),
-            solv: .init(solvBTC: base.solv.solvBTC, xSolvBTC: base.solv.xSolvBTC, vault: "not-an-address", oracle: base.solv.vault, name: base.solv.name)
+            solv: .init(solvBTC: base.solv!.solvBTC, xSolvBTC: base.solv!.xSolvBTC, vault: "not-an-address", oracle: base.solv!.vault, name: base.solv!.name)
         )
         let problems = broken.problems(passphrase: config.passphrase, knownAssetCodes: knownAssetCodes, reserved: reserved)
         #expect(problems.contains { $0.hasPrefix("soroswap.router is not a C-address") })

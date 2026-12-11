@@ -20,7 +20,7 @@ struct SwapProtocolOverrideTests {
         #expect(UserDefaults.standard.string(forKey: SwapProtocolOverride.defaultsKey) == nil)
         #expect(SwapProtocolOverride.current.protocolID == nil)
         // Les identifiants sont ceux des vrais adaptateurs.
-        #expect(SwapProtocolOverride.soroswap.protocolID == SoroswapAdapter(contracts: IntegrationConfig.testnet.soroswap, reader: SimulationReader(client: SorobanClient(config: .testnet), source: ChimpNetworkConfig.testnet.feePayer)).id)
+        #expect(SwapProtocolOverride.soroswap.protocolID == SoroswapAdapter(contracts: IntegrationConfig.testnet.soroswap!, reader: SimulationReader(client: SorobanClient(config: .testnet), source: ChimpNetworkConfig.testnet.feePayer)).id)
     }
 
     @Test("Protocole forcé : E3 le dit (« Soroswap only »), même si l'autre a répondu")

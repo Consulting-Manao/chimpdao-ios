@@ -108,7 +108,7 @@ struct SolvTests {
     func pot() throws {
         let drawer = SendDrawer(id: "main", kind: .main, address: Self.main, balances: [:], usesPin: true)
         let context = VaultContext(
-            network: .testnet, drawers: [drawer], vault: ChainSolvService.info(ChimpNetworkConfig.testnet.integrations!.solv),
+            network: .testnet, drawers: [drawer], vault: ChainSolvService.info(ChimpNetworkConfig.testnet.integrations!.solv!),
             holdings: [VaultHolding(drawerID: "main", drawerAddress: Self.main, shares: Decimal(string: "0.001")!, value: Decimal(string: "0.00105")!,
                                     basis: VaultBasis(putIn: Decimal(string: "0.001")!, since: .now), readAt: .now)]
         )
@@ -133,7 +133,7 @@ struct SolvTests {
     @Test("Payé en USDC : l'historique garde le SolvBTC déposé, pour que la base de la position reste en SolvBTC")
     func activityFromUSDC() {
         let drawer = SendDrawer(id: "main", kind: .main, address: Self.main, balances: [:], usesPin: true)
-        let solv = ChimpNetworkConfig.testnet.integrations!.solv
+        let solv = ChimpNetworkConfig.testnet.integrations!.solv!
         var quote = VaultQuote(action: .deposit, amount: 1, shares: TokenAmount(1_160), expectedOut: nil, minimumOut: TokenAmount(1_167), all: false)
         quote.decimals = 8
         let draft = VaultDraft(drawer: drawer, vault: ChainSolvService.info(solv).paying(.usdc), quote: quote, network: .testnet)
@@ -165,7 +165,7 @@ struct SolvTests {
         model.choosePaying(.solvbtc)
         #expect(model.asset == .solvbtc && model.amount.value == Decimal(string: "12.5"))
         #expect(model.amountIssue != nil, "Le Main factice n'a pas de SolvBTC : le solde se lit dans l'actif choisi")
-        #expect(ChainSolvService.info(ChimpNetworkConfig.testnet.integrations!.solv).depositAssets == [.usdc, .solvbtc])
+        #expect(ChainSolvService.info(ChimpNetworkConfig.testnet.integrations!.solv!).depositAssets == [.usdc, .solvbtc])
 
         let withdraw = VaultFlowModel(service: service, action: .withdraw, quoteDebounce: .zero)
         await withdraw.loadIfNeeded()

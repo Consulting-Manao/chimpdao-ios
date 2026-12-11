@@ -84,6 +84,11 @@ final class SwapFlowModel {
     private(set) var slippageBasisPoints = Slippage.defaultBasisPoints
     private(set) var quoteState: QuoteState = .idle
 
+    /// Ce que propose la feuille des actifs (E3p) sur ce réseau.
+    var assets: [SendAsset] { service.assets }
+    /// Les protocoles interrogés pour un devis sur ce réseau.
+    var protocolNames: [String] { service.protocolNames }
+
     var isReviewPresented = false
     var isDrawerSheetPresented = false
 

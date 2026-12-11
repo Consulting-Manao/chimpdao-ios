@@ -57,6 +57,8 @@ final class GrowModel {
         self.priceOracle = priceOracle
         self.history = history
         self.rateReader = rateReader
+        // Aucune économie sur ce réseau : rien à attendre (sinon Grow chargerait sans fin quand le vault ne répond pas).
+        if savingsService == nil { savingsPhase = .loaded }
     }
 
     /// Taux du moment par protocole. DeFindex n'en publie pas sans clé ; un vault qui n'investit rien rapporte 0 %.

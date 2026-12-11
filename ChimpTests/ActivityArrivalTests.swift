@@ -7,7 +7,7 @@ import Testing
 /// Circle CCTP », décision de Barth du 2026-10-15). Vecteur : le premier vrai transfert Sepolia → Stellar de
 /// `CCTPMessageTests` (2 USDC vers `GBCQ…V5KK`).
 struct ActivityArrivalTests {
-    private let cctp = IntegrationConfig.testnet.cctp
+    private let cctp = IntegrationConfig.testnet.cctp!
     private let drawer = "GBCQATHVGEMQWIP3HANAMXICFDZRABAIJTGKLLJ2FX4L7VH6AXVDV5KK"
 
     private func transfer(from: String, to: String, amount: Decimal = 2) -> ActivityRecord {
@@ -94,7 +94,7 @@ struct ActivityArrivalTests {
 
     // MARK: ROZO (2026-10-16)
 
-    private let rozo = IntegrationConfig.testnet.rozo
+    private let rozo = IntegrationConfig.testnet.rozo!
 
     @Test("Un transfert venu d'un payeur de ROZO vers un tiroir : « ARRIVED · from Base · via ROZO » ; vers un autre compte, rien")
     @MainActor
