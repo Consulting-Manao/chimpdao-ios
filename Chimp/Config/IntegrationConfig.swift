@@ -163,10 +163,11 @@ struct IntegrationConfig: Equatable, Sendable {
     }
 
     /// XOXNO (prêt sur Stellar, phase 7, décision de Barth du 2026-10-16) : **dépôt et retrait seulement, jamais d'emprunt**,
-    /// USDC seulement, testnet seulement. Aucun audit publié de ses contrats Stellar : **pas de mainnet sans audit Stellar
-    /// publié et sans l'accord de Pamphile**, ni sans la prolongation des positions (`renew_account`). Adresses du dépôt
-    /// `XOXNO/rs-lending-xlm` (`configs/networks.json`, commit `76c31ab`), relues sur la chaîne le 2026-10-16 (code du
-    /// contrôleur `52ed959d…`, de la réserve `0be54b45…`). Absent de `reference/`.
+    /// USDC seulement. Sur le mainnet depuis le 2026-12-11 : audit de Runtime Verification publié le 2026-12-07
+    /// (`audits/2026-11-runtime-verification.pdf` de `XOXNO/rs-lending-xlm`) et accord de Pamphile. Reste à faire : la
+    /// prolongation des positions (`renew_account`) ; d'ici là, une position que rien n'a touchée depuis 120 jours s'affiche
+    /// « à renouveler » et ne se retire pas depuis l'app. Adresses du dépôt `XOXNO/rs-lending-xlm`
+    /// (`configs/networks.json`), relues sur la chaîne. Absent de `reference/`.
     struct Xoxno: Equatable, Sendable {
         /// Le contrôleur : `supply`, `withdraw` et les lectures de position.
         let controller: String
@@ -283,8 +284,8 @@ struct IntegrationConfig: Equatable, Sendable {
         )
     )
 
-    /// Mainnet (tranche 3) : **de l'argent réel**. Les protocoles demandés par SCF, puis Aquarius et Ondo (2026-12-11,
-    /// décision de Pamphile) ; ni XOXNO (pas d'audit Stellar publié), ni Sentora, Solv, CCTP, NEAR Intents ou ROZO. Solv :
+    /// Mainnet (tranche 3) : **de l'argent réel**. Les protocoles demandés par SCF, puis Aquarius, Ondo et XOXNO (2026-12-11,
+    /// décision de Pamphile) ; ni Sentora (adresses à obtenir), Solv, CCTP, NEAR Intents ou ROZO. Solv :
     /// relu le 2026-12-11, son vault `CATBHFGH…` et l'autre frappeur d'xSolvBTC sont sur la liste noire des deux jetons
     /// (`is_blacklisted`, erreur #156 au dépôt) : plus aucun dépôt possible. Absentes de
     /// `reference/` (le terminal attend leur vérification, `contracts.ts`) : chaque adresse vient du protocole lui-même et a
@@ -319,6 +320,16 @@ struct IntegrationConfig: Equatable, Sendable {
             issuer: "GCRYUGD5NVARGXT56XEZI5CIFCQETYHAPQQTHO2O3IQZTHDH4LATMYWC",
             stablebonds: [Stablebond(code: "CETES", contract: "CAL6ER2TI6CTRAY6BFXWNWA7WTYXUXTQCHUBCIBU5O6KM3HJFG6Z6VXV")],
             priceAPI: URL(string: "https://api.etherfuse.com")!
+        ),
+        // Relu le 2026-12-11 : les étiquettes de stellar.expert ; le marché USDC (hub 1, profil 1 « Blue Chip ») ni en
+        // pause ni gelé, ~20 000 USDC prêtés ; un `supply` simulé demande exactement `XoxnoAuthShape`, un `renew_account`
+        // seulement la signature du détenteur. L'API des taux répond sur le même chemin que celle du testnet.
+        xoxno: Xoxno(
+            controller: "CAUCMIN5KSXEVZ7NMXR3LZATGD5EFIEUI5XWTFLYRO2R5OTXI22WE5JX",
+            pool: "CBXRNDQMAJFG4VUKMKFEMFS75UUXE2SPSNV4LEEFCSNBCN66PYRWBKXO",
+            positionNFT: "CAWCSG77AY2W24QZ6ZXLHZU4UXEFHZBM6EI4A4IF7JB5CTY4XND3TI6C",
+            assetCode: "USDC", hubID: 1, spokeID: 1, name: "XOXNO USDC",
+            ratesAPI: URL(string: "https://api.xoxno.com")!
         ),
         // L'USDY d'Ondo, échangé sur Aquarius contre de l'USDC. Émetteur relu sur Horizon le 2026-12-11 (home domain
         // `ondo.finance`, révocable et clawback) ; le contrat est son SAC (`name()` = `USDY:GAJMPX5N…`).

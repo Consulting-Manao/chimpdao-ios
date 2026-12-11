@@ -31,7 +31,7 @@ struct IntegrationConfigTests {
     }
 
     /// De l'argent réel : ces adresses sont épinglées, les changer doit être un geste conscient.
-    @Test("Mainnet : la tranche 3, Aquarius et Ondo, aux adresses relues sur la chaîne le 2026-12-11")
+    @Test("Mainnet : la tranche 3, Aquarius, Ondo et XOXNO, aux adresses relues sur la chaîne le 2026-12-11")
     func mainnetTable() throws {
         let mainnet = try ChimpNetworkConfig.mainnetDraft.complete()
         let integrations = try #require(mainnet.integrations)
@@ -61,7 +61,11 @@ struct IntegrationConfigTests {
         // Aquarius : le seul protocole qui a des pools pour les CETES, l'USDY et le SolvBTC sur le mainnet.
         #expect(integrations.aquarius?.router == "CBQDHNBFBZYE4MKPWBSJOPIYLW4SFSXAXUTSXJN76GNKYVYPCKWC6QUK")
 
-        #expect(integrations.xoxno == nil && integrations.sentora == nil)
+        #expect(integrations.xoxno?.controller == "CAUCMIN5KSXEVZ7NMXR3LZATGD5EFIEUI5XWTFLYRO2R5OTXI22WE5JX")
+        #expect(integrations.xoxno?.pool == "CBXRNDQMAJFG4VUKMKFEMFS75UUXE2SPSNV4LEEFCSNBCN66PYRWBKXO")
+        #expect(integrations.xoxno?.positionNFT == "CAWCSG77AY2W24QZ6ZXLHZU4UXEFHZBM6EI4A4IF7JB5CTY4XND3TI6C")
+        #expect(integrations.xoxno?.hubID == 1 && integrations.xoxno?.spokeID == 1)
+        #expect(integrations.sentora == nil)
         #expect(integrations.solv == nil, "Vault Solv sur liste noire (2026-12-11)")
         #expect(integrations.cctp == nil && integrations.nearIntents == nil && integrations.rozo == nil)
     }
