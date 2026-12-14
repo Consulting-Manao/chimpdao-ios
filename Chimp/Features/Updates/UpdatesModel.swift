@@ -20,14 +20,6 @@ final class UpdatesModel {
 
         var isAccount: Bool { subject == .account }
 
-        /// La page qui montre cette mise à jour.
-        var drawer: DrawerSelection {
-            switch subject {
-            case .account: .main
-            case .card(let key, _, _, _, _): .card(key)
-            }
-        }
-
         /// La mise à jour à faire, seulement pour une ligne « Update ready » : la cible est toujours la tête de la flotte.
         var target: UpdateTarget? {
             guard case .available(_, let to) = status else { return nil }

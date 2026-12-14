@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Une mise à jour, ouverte depuis la page de son tiroir (Main ou une carte) : un ViewModel neuf à chaque ouverture, sur
+/// Une mise à jour, ouverte depuis la page de son tiroir (Main ou une carte) ou la pop-up du Wallet : un ViewModel neuf à chaque ouverture, sur
 /// la ligne lue à ce moment-là. Une relecture pendant le parcours (retour de la feuille NFC) ne le défait pas. Plus
 /// rien à mettre à jour : retour.
 struct UpdateDestination: View {
@@ -288,7 +288,7 @@ private extension String {
 
 /// La pop-up du Wallet (demande de Barth du 2026-11-13) : une mise à jour est prête. Elle ne bloque jamais l'accès à
 /// l'argent, ne revient qu'une fois par version de ChimpDAO (et une fois par lancement après « Later »), et se contente
-/// d'ouvrir la page du premier tiroir à mettre à jour (Main d'abord) : rien n'est signé ici.
+/// d'ouvrir la revue de la première mise à jour prête (Main d'abord) : rien n'est signé avant « Update ».
 struct UpdateNoticeSheet: View {
     /// Combien de contrats ont une mise à jour prête.
     let count: Int

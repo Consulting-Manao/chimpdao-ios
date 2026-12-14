@@ -1,8 +1,9 @@
 #if DESIGN_CATALOG
 import SwiftUI
 
-/// Catalogue (Debug et Testing) : la vraie page d'un tiroir (B1) sur les données factices du Wallet et de Grow. Une
-/// mise à jour du code est prête pour Main et pour chaque carte : sa ligne est visible (le parcours est dans « Updates »).
+/// Catalogue (Debug et Testing) : la vraie page d'un tiroir (B1) sur les données factices du Wallet et de Grow. Main a
+/// une mise à jour du code prête : sa ligne est visible (les cartes factices n'ont pas de wallet ; le parcours est dans
+/// « Updates »).
 struct DrawerCatalogPage: View {
     let settings: CatalogSettings
 

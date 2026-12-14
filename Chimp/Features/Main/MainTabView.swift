@@ -78,7 +78,7 @@ struct MainTabView: View {
             .chimpSheet(isPresented: $isShowingUpdateNotice, height: 560, fitsContent: true) {
                 UpdateNoticeSheet(count: updatesModel.readyCount) {
                     isShowingUpdateNotice = false
-                    if let row = updatesModel.rows.first(where: { $0.target != nil }) { walletPath.append(.drawer(row.drawer)) }
+                    if let row = updatesModel.rows.first(where: { $0.target != nil }) { walletPath.append(.update(row.address)) }
                 } onLater: {
                     isShowingUpdateNotice = false
                     updatesModel.postpone()
@@ -156,7 +156,7 @@ struct MainTabView: View {
                                 SwapFlowRoot(service: ChainSwapService(session: session), fromDrawerID: drawerID, onExit: closeFlow)
                             }
                         case .update(let address):
-                            // Depuis la page du tiroir ; au retour d'une mise à jour faite, chaque contrat est relu.
+                            // Depuis la page du tiroir ou la pop-up ; au retour d'une mise à jour faite, chaque contrat est relu.
                             UpdateDestination(address: address, updates: updatesModel) { updated in
                                 if !walletPath.isEmpty { walletPath.removeLast() }
                                 if updated { Task { await updatesModel.refresh(cards: walletModel.cards) } }

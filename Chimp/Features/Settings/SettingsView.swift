@@ -3,7 +3,7 @@ import SwiftUI
 /// I2 · Settings (maquette) : prénom, changement de compte (I6), Face ID pour ouvrir l'app, devise (I3), apparence, sons,
 /// réseau, visite, « Sign a transaction » (`RawSigningScreen`), « Disconnect », « Erase everything on this phone », liens
 /// (licences, aide), version. Ce qui touche une carte ou Main (nom et couleur, PIN, mise à jour du code) est sur la page de
-/// la carte ou de Main, pas ici (demande de Barth du 2026-12-14 : la section « Your cards » doublait ces pages). Les lignes
+/// la carte ou de Main, pas ici (demande du 2026-12-14 : la section « Your cards » doublait ces pages). Les lignes
 /// de la maquette pas encore faisables (paranoid mode, shop mode) ne sont pas affichées : aucune ligne sans destination.
 /// « Support » et « Privacy » ouvrent les pages web (`PublicPages`). En Debug et dans Chimp Admin, une section
 /// « Developer » ouvre le catalogue et le mode admin.
