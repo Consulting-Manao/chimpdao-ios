@@ -89,7 +89,7 @@ final class SendFlowModel {
     /// Préparation lancée par « Looks good », encore en cours (le PIN se tape pendant ce temps).
     private var preparation: Task<PreparedSend, Error>?
     /// Une passkey du Main approuve, pas une carte (choisie, ou le Main n'a que des passkeys).
-    private var approvesWithPasskey = false
+    var approvesWithPasskey = false
     private(set) var signed: SignedSend?
     /// Message si la préparation a échoué (rien n'a été envoyé), sous « Looks good ».
     private(set) var signingErrorMessage: String?
@@ -495,85 +495,24 @@ final class SendFlowModel {
         technicalDetails = nil
         let task = Task { try await service.prepare(draft) }
         preparation = task
-        approvesWithPasskey = draft.drawer.approval == .passkey
-        switch draft.drawer.approval {
-        case .choice: signingStage = .choosingApprover
-        case .card where signingSteps.first == .pin: beginSigning()
-        case .card, .passkey: signingStage = .preparing
-        }
+        startApproval(draft.drawer.approval)
         Task {
             do {
                 let ready = try await task.value
                 guard preparation == task else { return }
                 prepared = ready
                 preparation = nil
-                if signingStage == .preparing { approvesWithPasskey ? approveWithPasskey() : beginSigning() }
+                preparationDone()
             } catch {
                 // Annulée par « Cancel » : `cancelSigning` a déjà tout remis à zéro.
                 guard preparation == task else { return }
                 preparation = nil
-                pin = ""
-                pinState = .entering
-                cardCheck = nil
-                tapProblem = nil
-                // Retour à la vérification : la feuille « Getting ready » disparaît en même temps, sans attendre la tâche
-                // du scan (course visible dans les tests en Release, 2026-11-06).
-                isGettingReady = false
-                signingStage = .idle
-                signingErrorMessage = Self.preparationMessage(for: error, drawer: draft.drawer)
-                technicalDetails = Self.details(error)
+                await approvalFailed(error)
             }
         }
     }
 
-    /// « A card » : la suite habituelle (PIN, tap), la préparation continue derrière.
-    func chooseCard() {
-        guard signingStage == .choosingApprover else { return }
-        if prepared != nil || signingSteps.first == .pin {
-            beginSigning()
-        } else {
-            signingStage = .preparing
-        }
-    }
-
-    /// « A passkey » : la feuille du système dès que l'envoi est prêt.
-    func choosePasskey() {
-        guard signingStage == .choosingApprover else { return }
-        approvesWithPasskey = true
-        if prepared != nil {
-            approveWithPasskey()
-        } else {
-            signingStage = .preparing
-        }
-    }
-
-    /// Autorisation refaite si elle arrive à expiration, puis la feuille des passkeys, puis l'envoi. Annulée : retour à
-    /// la vérification, sans message ; rien n'est parti.
-    private func approveWithPasskey() {
-        guard let current = prepared, let draft else { return }
-        signingStage = .preparing
-        Task {
-            do {
-                let fresh = try await service.refreshedIfNeeded(current)
-                prepared = fresh
-                let signed = try await service.signWithPasskey(fresh)
-                self.signed = signed
-                await send(signed)
-            } catch {
-                prepared = nil
-                signingStage = .idle
-                if let error = error as? PasskeyError {
-                    guard error.fault != .cancelled else { return }
-                    signingErrorMessage = PasskeyChangeModel.message(for: error, signing: true)
-                } else {
-                    signingErrorMessage = Self.preparationMessage(for: error, drawer: draft.drawer)
-                }
-                technicalDetails = Self.details(error)
-            }
-        }
-    }
-
-    private func beginSigning() {
+    func beginSigning() {
         pin = ""
         pinState = .entering
         cardCheck = nil
@@ -734,7 +673,7 @@ final class SendFlowModel {
     // MARK: Envoi et issue (étape C)
 
     /// Après la signature : envoi, puis C9 ; sinon l'issue est vérifiée (`check`), jamais devinée.
-    private func send(_ signed: SignedSend) async {
+    func send(_ signed: SignedSend) async {
         let draft = signed.prepared.draft
         summary = SendSummary(draft)
         signingStage = .sending(.checking)
@@ -921,6 +860,7 @@ final class SendFlowModel {
     /// Préparation ratée (avant la carte) : rien n'a été signé.
     static func preparationMessage(for error: Error, drawer: SendDrawer) -> String {
         switch error {
+        case let error as PasskeyError: error.approvalMessage
         case PaymentClient.PaymentError.insufficientBalance:
             String(localized: "Not enough in \(drawer.title). Nothing was sent.")
         default:
@@ -1026,7 +966,7 @@ enum SigningStep: Equatable {
 }
 
 /// Où en est la signature.
-enum SigningStage: Equatable {
+enum SigningStage: ApprovalStages {
     /// Son à jouer en arrivant sur cette étape : la carte vient de signer (confirmation), l'argent est arrivé (money),
     /// mauvaise carte (hurt), rien n'est parti (error).
     var sound: ChimpSound? {
@@ -1059,4 +999,37 @@ enum SigningStage: Equatable {
     case checking
     /// Issue connue ou affichée (C9, incertaine, rien n'est parti).
     case finished(SendOutcome)
+}
+
+extension SendFlowModel: MainApprovalFlow {
+    var approvalStage: SigningStage {
+        get { signingStage }
+        set { signingStage = newValue }
+    }
+
+    var isPrepared: Bool { prepared != nil }
+
+    func passkeySignature() async throws -> SignedSend {
+        guard let current = prepared else { throw CancellationError() }
+        let fresh = try await service.refreshedIfNeeded(current)
+        prepared = fresh
+        let signed = try await service.signWithPasskey(fresh)
+        self.signed = signed
+        return signed
+    }
+
+    func approvalFailed(_ error: Error) async {
+        prepared = nil
+        pin = ""
+        pinState = .entering
+        cardCheck = nil
+        tapProblem = nil
+        // Retour à la vérification : la feuille « Getting ready » disparaît en même temps, sans attendre la tâche du scan
+        // (course visible dans les tests en Release, 2026-11-06).
+        isGettingReady = false
+        signingStage = .idle
+        guard !PasskeyError.wasClosed(error), let draft else { return }
+        signingErrorMessage = Self.preparationMessage(for: error, drawer: draft.drawer)
+        technicalDetails = Self.details(error)
+    }
 }

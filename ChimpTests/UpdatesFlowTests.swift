@@ -169,7 +169,7 @@ struct UpdatesFlowTests {
         #expect(model.screen == .done(.updated(transactionHash: String(repeating: "e", count: 64))))
         #expect(passkeys.signedWith == [passkey.publicKey])
         #expect(service.sendCount == 1)
-        #expect(model.signerName == String(localized: "your passkey"))
+        #expect(model.signerName == Approval.passkeyName)
     }
 
     @Test("Déjà fait depuis un autre téléphone : « Already up to date », rien n'est signé")

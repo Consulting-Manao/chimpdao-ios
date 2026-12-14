@@ -183,7 +183,7 @@ struct RemoveCardTests {
         #expect(passkeys.signedWith == [passkey.publicKey])
         #expect(signer.accepted.isEmpty)
         #expect(model.screen == .done)
-        #expect(model.signerName == String(localized: "your passkey"))
+        #expect(model.signerName == Approval.passkeyName)
         #expect(service.submitCount == 1)
         #expect(store.wallet.account?.cards.contains { $0.publicKey == k1.hex } == false)
     }

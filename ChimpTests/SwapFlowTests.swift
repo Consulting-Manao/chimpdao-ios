@@ -9,9 +9,11 @@ struct SwapFlowTests {
         _ quote: MockSwapService.QuoteScenario = .normal,
         result: MockSendService.ResultScenario = .sent,
         order: SigningOrder = .pinThenTap,
-        drawerID: String? = nil
+        drawerID: String? = nil,
+        mainApproval: ApprovalRoute = .card
     ) async -> (SwapFlowModel, MockSwapService) {
         let service = MockSwapService(quoteScenario: quote, resultScenario: result, delay: .zero)
+        service.mainApproval = mainApproval
         // Le service factice compte l'attente en secondes entières.
         service.send.authorizationWait = .seconds(1)
         let model = SwapFlowModel(service: service, signingOrder: order, initialDrawerID: drawerID, quoteDebounce: .zero)
@@ -55,6 +57,49 @@ struct SwapFlowTests {
         await waitUntil { model.stage == .enteringPin }
         model.pinEntered("1234")
         model.scanCard()
+    }
+
+    @Test("Main avec cartes et passkeys : le choix ; « A passkey » envoie une fois sans carte ; « A card » mène au PIN ; feuille fermée : retour sans message")
+    func approverChoice() async {
+        let (model, service) = await self.model(mainApproval: .choice)
+        await quoted(model, 400)
+        model.continueToReview()
+        model.confirmReview()
+        #expect(model.stage == .choosingApprover, "Rien ne s'ouvre avant le choix")
+
+        service.nextPasskeyError = PasskeyError(fault: .cancelled, reason: "closed")
+        model.choosePasskey()
+        await waitUntil { model.stage == .idle && service.passkeyCount == 1 }
+        #expect(model.stage == .idle && model.preparationIssue == nil, "Feuille fermée : la vérification, sans message")
+        #expect(service.submitCount == 0)
+
+        model.confirmReview()
+        model.chooseCard()
+        await waitUntil { model.stage == .enteringPin }
+        #expect(model.stage == .enteringPin, "« A card » : le PIN, comme avant")
+        model.cancelSigning()
+
+        model.confirmReview()
+        model.choosePasskey()
+        await waitUntil { isSent(model) }
+        #expect(isSent(model))
+        #expect(service.submitCount == 1 && service.signCount == 0, "Une seule passkey, aucune carte")
+        #expect(service.submitted.first?.cardName == Approval.passkeyName)
+    }
+
+    @Test("Main sans carte : la feuille des passkeys dès que c'est prêt, sans choix ; refusée : un message, rien d'envoyé")
+    func passkeyOnlyMain() async {
+        let (model, service) = await self.model(mainApproval: .passkey)
+        await quoted(model, 400)
+        model.continueToReview()
+        service.nextPasskeyError = .invalid("wrong key")
+        model.confirmReview()
+        #expect(model.stage == .preparing)
+        await waitUntil { service.passkeyCount == 1 && model.stage == .idle }
+        #expect(model.preparationIssue == .passkey(PasskeyError.invalid("wrong key").approvalMessage))
+        model.confirmReview()
+        await waitUntil { isSent(model) }
+        #expect(service.submitCount == 1 && service.signCount == 0)
     }
 
     @Test("La feuille des actifs et les protocoles nommés viennent du service du réseau")

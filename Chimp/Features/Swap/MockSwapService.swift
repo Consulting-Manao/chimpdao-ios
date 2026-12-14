@@ -50,6 +50,11 @@ final class MockSwapService: SwapService {
     private(set) var checkCount = 0
     /// Erreur de la prochaine signature (tests), consommée une fois.
     var nextSignError: Error?
+    /// Comment Main approuve (relu sur la chaîne dans le vrai service).
+    var mainApproval = ApprovalRoute.card
+    /// La prochaine feuille des passkeys échoue ainsi (fermée, expirée…).
+    var nextPasskeyError: PasskeyError?
+    private(set) var passkeyCount = 0
     var pendingSend: PendingSend?
 
     /// Prix fixes par couple (donné, reçu), en millionièmes : 1 XLM → 0,2492 USDC ; 1 USDC → 4,0128 XLM ; et CETES comme
@@ -83,7 +88,10 @@ final class MockSwapService: SwapService {
         // Le Main de la maquette E3g/E3h détient aussi 1 820,40 CETES (Envoyer ne les voit pas : CETES ne s'envoie pas).
         let drawers = context.drawers.map { drawer in
             var drawer = drawer
-            if case .main = drawer.kind, !drawer.balances.isEmpty { drawer.balances[.cetes] = Decimal(string: "1820.4")! }
+            if case .main = drawer.kind {
+                if !drawer.balances.isEmpty { drawer.balances[.cetes] = Decimal(string: "1820.4")! }
+                drawer.approval = mainApproval
+            }
             return drawer
         }
         let main = drawers.first { $0.kind == .main }?.id
@@ -137,8 +145,13 @@ final class MockSwapService: SwapService {
     }
 
     func signWithPasskey(_ prepared: PreparedSwap) async throws -> SignedSwap {
-        try await Task.sleep(for: .milliseconds(600))
-        return SignedSwap(prepared: prepared, cardName: String(localized: "your passkey"))
+        passkeyCount += 1
+        try await Task.sleep(for: delay)
+        if let error = nextPasskeyError {
+            nextPasskeyError = nil
+            throw error
+        }
+        return SignedSwap(prepared: prepared, cardName: Approval.passkeyName)
     }
 
     func sign(_ prepared: PreparedSwap, pin: String?, onlyCard: ChipPublicKey?) async throws -> SignedSwap {

@@ -428,7 +428,7 @@ struct AddCardTests {
         #expect(passkeys.signedWith == [passkey.publicKey])
         #expect(model.screen == .done)
         #expect(service.addCount == 1)
-        #expect(model.memberName == String(localized: "your passkey"))
+        #expect(model.memberName == Approval.passkeyName)
         #expect(model.cardCount == 1)
     }
 

@@ -99,7 +99,7 @@ final class VaultFlowModel {
     private var prepared: PreparedVault?
     /// Préparation lancée par « Looks good », encore en cours (le PIN se tape pendant ce temps).
     /// Une passkey du Main approuve, pas une carte (choisie, ou le Main n'a que des passkeys).
-    private var approvesWithPasskey = false
+    var approvesWithPasskey = false
     private var preparation: Task<PreparedVault, Error>?
     private(set) var signed: SignedVault?
     private(set) var preparationIssue: PreparationIssue?
@@ -455,31 +455,19 @@ final class VaultFlowModel {
         // Si le PIN vient d'abord, son pavé s'ouvre tout de suite : la préparation se fait pendant la saisie.
         let task = Task { try await service.prepare(draft) }
         preparation = task
-        approvesWithPasskey = draft.drawer.approval == .passkey
-        switch draft.drawer.approval {
-        case .choice: stage = .choosingApprover
-        case .card where signingSteps.first == .pin: beginSigning()
-        case .card, .passkey: stage = .preparing
-        }
+        startApproval(draft.drawer.approval)
         Task {
             do {
                 let ready = try await task.value
                 guard preparation == task else { return }
                 prepared = ready
                 preparation = nil
-                if stage == .preparing { approvesWithPasskey ? approveWithPasskey() : beginSigning() }
+                preparationDone()
             } catch {
                 // Annulée par « Cancel » : `cancelSigning` a déjà tout remis à zéro.
                 guard preparation == task else { return }
                 preparation = nil
-                resetSigning()
-                technicalDetails = SendFlowModel.details(error)
-                let issue = Self.preparationIssue(for: error)
-                if issue == .priceMoved {
-                    await amountDidMove()
-                } else {
-                    preparationIssue = issue
-                }
+                await approvalFailed(error)
             }
         }
     }
@@ -488,6 +476,7 @@ final class VaultFlowModel {
         switch error {
         case VaultServiceError.priceMoved, YieldError.belowMinimum: .priceMoved
         case PaymentClient.PaymentError.insufficientBalance, YieldError.insufficientBalance: .insufficientBalance
+        case let error as PasskeyError: .passkey(error.approvalMessage)
         case YieldError.notEnoughShares: .notEnoughShares
         case YieldError.notEnoughLiquidity: .notEnoughLiquidity
         case VaultServiceError.vaultUnavailable, YieldError.vaultUnavailable: .vaultUnavailable
@@ -544,55 +533,7 @@ final class VaultFlowModel {
         isReviewPresented = false
     }
 
-    /// « A card » : la suite habituelle (PIN, tap), la préparation continue derrière.
-    func chooseCard() {
-        guard stage == .choosingApprover else { return }
-        if prepared != nil || signingSteps.first == .pin {
-            beginSigning()
-        } else {
-            stage = .preparing
-        }
-    }
-
-    /// « A passkey » : la feuille du système dès que l'appel est prêt.
-    func choosePasskey() {
-        guard stage == .choosingApprover else { return }
-        approvesWithPasskey = true
-        if prepared != nil {
-            approveWithPasskey()
-        } else {
-            stage = .preparing
-        }
-    }
-
-    /// Autorisation refaite si elle arrive à expiration, puis la feuille des passkeys, puis l'envoi. Annulée : retour à
-    /// la vérification, sans message ; rien n'est parti.
-    private func approveWithPasskey() {
-        guard let current = prepared else { return }
-        stage = .preparing
-        Task {
-            do {
-                let fresh = try await service.refreshedIfNeeded(current)
-                prepared = fresh
-                let signed = try await service.signWithPasskey(fresh)
-                self.signed = signed
-                await send(signed)
-            } catch {
-                resetSigning()
-                if let error = error as? PasskeyError {
-                    guard error.fault != .cancelled else { return }
-                    preparationIssue = .passkey(PasskeyChangeModel.message(for: error, signing: true))
-                } else if Self.preparationIssue(for: error) == .priceMoved {
-                    await amountDidMove()
-                } else {
-                    preparationIssue = Self.preparationIssue(for: error)
-                }
-                technicalDetails = SendFlowModel.details(error)
-            }
-        }
-    }
-
-    private func beginSigning() {
+    func beginSigning() {
         pin = ""
         pinState = .entering
         cardCheck = nil
@@ -753,7 +694,7 @@ final class VaultFlowModel {
 
     // MARK: Envoi et issue
 
-    private func send(_ signed: SignedVault) async {
+    func send(_ signed: SignedVault) async {
         let draft = signed.prepared.draft
         summary = VaultSummary(draft)
         stage = .sending(.checking)
@@ -915,7 +856,7 @@ enum VaultOutcome: Equatable {
 }
 
 /// Où en est la signature (mêmes étapes que Swap).
-enum VaultStage: Equatable {
+enum VaultStage: ApprovalStages {
     case idle
     case preparing
     /// Main avec cartes et passkeys : laquelle approuve.
@@ -935,6 +876,36 @@ enum VaultStage: Equatable {
         case .wrongCard: .hurt
         case .finished(.nothingSent), .finished(.waiting): .error
         default: nil
+        }
+    }
+}
+
+extension VaultFlowModel: MainApprovalFlow {
+    var approvalStage: VaultStage {
+        get { stage }
+        set { stage = newValue }
+    }
+
+    var isPrepared: Bool { prepared != nil }
+
+    func passkeySignature() async throws -> SignedVault {
+        guard let current = prepared else { throw CancellationError() }
+        let fresh = try await service.refreshedIfNeeded(current)
+        prepared = fresh
+        let signed = try await service.signWithPasskey(fresh)
+        self.signed = signed
+        return signed
+    }
+
+    func approvalFailed(_ error: Error) async {
+        resetSigning()
+        guard !PasskeyError.wasClosed(error) else { return }
+        technicalDetails = SendFlowModel.details(error)
+        let issue = Self.preparationIssue(for: error)
+        if issue == .priceMoved {
+            await amountDidMove()
+        } else {
+            preparationIssue = issue
         }
     }
 }

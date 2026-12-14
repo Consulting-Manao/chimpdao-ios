@@ -72,9 +72,12 @@ extension Approval {
     func name(cards: (ChipPublicKey) -> String) -> String {
         switch self {
         case .card(let signed): cards(signed.card.publicKey)
-        case .passkey: String(localized: "your passkey")
+        case .passkey: Self.passkeyName
         }
     }
+
+    /// « Signed by your passkey » : une passkey n'a pas de nom local.
+    static let passkeyName = String(localized: "your passkey")
 }
 
 /// Faire signer une autorisation du Main par l'une de ses passkeys (CLIENT-INTEGRATION §5.5, terminal
@@ -88,7 +91,7 @@ enum PasskeyMainSigning {
 
     /// La feuille du système, puis la clé de la passkey qui a répondu (son `credential_id` dit laquelle).
     @MainActor
-    static func sign(digest: Data, approvers: Approvers, authenticator: any PasskeyAuthenticator) async throws -> Approval {
+    static func sign(digest: Data, approvers: Approvers, authenticator: any PasskeyAuthenticator) async throws(PasskeyError) -> Approval {
         guard !approvers.passkeys.isEmpty else { throw PasskeyError.invalid("this account has no passkey for this app") }
         let assertion = try await authenticator.assertion(challenge: digest, allowedCredentialIDs: approvers.passkeys.map(\.credentialID))
         guard let signer = approvers.passkeys.first(where: { $0.credentialID == assertion.credentialID }) else {

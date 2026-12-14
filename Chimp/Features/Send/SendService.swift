@@ -446,7 +446,7 @@ final class MockSendService: SendService {
 
     func signWithPasskey(_ prepared: PreparedSend) async throws -> SignedSend {
         try await Task.sleep(for: nfcDelay)
-        return SignedSend(prepared: prepared, cardName: String(localized: "your passkey"))
+        return SignedSend(prepared: prepared, cardName: Approval.passkeyName)
     }
 
     /// Hash factice, visiblement faux.

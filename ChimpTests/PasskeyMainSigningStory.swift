@@ -59,7 +59,7 @@ struct PasskeyMainSigningStory {
         let payment = try await payments.prepareFromAccount(account: born.account, token: xlm, destination: config.feePayer, units: 0)
         #expect(payment.approvers.route == .passkey)
         let approval = try await send.approveWithPasskey(digest: payment.digest, approvers: payment.approvers)
-        #expect(send.approverName(approval) == String(localized: "your passkey"))
+        #expect(send.approverName(approval) == Approval.passkeyName)
         // `submit` attend la confirmation : un hash rendu est une transaction incluse et réussie.
         let hash = try await payments.submit(payment, signed: approval, feeSigner: WorkerFeeSigner(url: config.feeSignerURL))
         #expect(hash.count == 64)

@@ -170,16 +170,11 @@ final class UpdateFlowModel {
         guard let prepared = await readyPrepared() else { return }
         do {
             signature = try await PasskeyMainSigning.sign(digest: prepared.call.digest, approvers: prepared.call.approvers, authenticator: authenticator)
-        } catch let error as PasskeyError {
-            if error.fault != .cancelled {
-                problem = UpdateProblem(kind: .passkey(PasskeyChangeModel.message(for: error, signing: true)), technicalDetails: error.reason)
-            }
-            return
         } catch {
-            problem = UpdateProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
+            if error.fault != .cancelled { problem = UpdateProblem(kind: .passkey(error.approvalMessage), technicalDetails: error.reason) }
             return
         }
-        signerName = String(localized: "your passkey")
+        signerName = Approval.passkeyName
         screen = .updating
         isBusy = false
         await run()

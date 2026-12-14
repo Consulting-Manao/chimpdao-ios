@@ -221,11 +221,8 @@ final class PasskeyChangeModel {
         guard let prepared = await prepared() else { return }
         do {
             signature = try await PasskeyMainSigning.sign(digest: prepared.digest, approvers: prepared.approvers, authenticator: authenticator)
-        } catch let error as PasskeyError {
-            problem = error.fault == .cancelled ? nil : .passkey(Self.message(for: error, signing: true))
-            return
         } catch {
-            problem = .passkey(Self.message(for: .invalid(OnboardingModel.details(error)), signing: true))
+            problem = error.fault == .cancelled ? nil : .passkey(error.approvalMessage)
             return
         }
         screen = .sending

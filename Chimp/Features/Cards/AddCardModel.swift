@@ -752,16 +752,11 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
         guard let prepared = await readyPrepared(account: account, newCard: newCard) else { return }
         do {
             memberSignature = try await PasskeyMainSigning.sign(digest: prepared.digest, approvers: prepared.approvers, authenticator: authenticator)
-        } catch let error as PasskeyError {
-            if error.fault != .cancelled {
-                problem = AddCardProblem(kind: .passkey(PasskeyChangeModel.message(for: error, signing: true)), technicalDetails: error.reason)
-            }
-            return
         } catch {
-            problem = AddCardProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
+            if error.fault != .cancelled { problem = AddCardProblem(kind: .passkey(error.approvalMessage), technicalDetails: error.reason) }
             return
         }
-        memberName = String(localized: "your passkey")
+        memberName = Approval.passkeyName
         cardCount = prepared.approvers.cards.count + 1
         screen = .adding
         isBusy = false

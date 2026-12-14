@@ -121,7 +121,7 @@ final class MockLendingService: VaultService {
 
     func signWithPasskey(_ prepared: PreparedVault) async throws -> SignedVault {
         try await Task.sleep(for: .milliseconds(600))
-        return SignedVault(prepared: prepared, cardName: String(localized: "your passkey"))
+        return SignedVault(prepared: prepared, cardName: Approval.passkeyName)
     }
 
     func sign(_ prepared: PreparedVault, pin: String?, onlyCard: ChipPublicKey?) async throws -> SignedVault {
