@@ -285,9 +285,19 @@ struct IntegrationConfig: Equatable, Sendable {
     )
 
     /// Mainnet (tranche 3) : **de l'argent réel**. Les protocoles demandés par SCF, puis Aquarius, Ondo et XOXNO (2026-12-11,
-    /// décision de Pamphile) ; ni Sentora (adresses à obtenir), Solv, CCTP, NEAR Intents ou ROZO. Solv :
-    /// relu le 2026-12-11, son vault `CATBHFGH…` et l'autre frappeur d'xSolvBTC sont sur la liste noire des deux jetons
-    /// (`is_blacklisted`, erreur #156 au dépôt) : plus aucun dépôt possible. Absentes de
+    /// décision de Pamphile) ; ni Sentora, Solv, yXLM, CCTP, NEAR Intents ou ROZO. Seulement ce qui marche et qu'on sait sûr
+    /// (Pamphile, 2026-12-14), relu sur la chaîne :
+    /// - Sentora : les campagnes que l'app sait utiliser (vault USDC `CAHEWHOP…`, même wasm que le testnet) sont finies, et
+    ///   leurs récompenses se réclament avec une preuve du serveur de Sentora, ce que l'app ne fait pas. Aucune liste sur la
+    ///   chaîne pour en découvrir de nouvelles (dates et statut viennent de l'API de Sentora). Le vault « Evergreen » USDC
+    ///   d'Upshift (`CALFCZ4T…`) est un autre contrat, modifiable par une clé et qui confie les fonds à un opérateur : pas
+    ///   intégré.
+    /// - Solv : le vault `CATBHFGH…` et l'autre frappeur d'xSolvBTC sont sur la liste noire des deux jetons (erreur #156 au
+    ///   dépôt), et la NAV vaut 1,0 sans avoir bougé depuis le 2026-08-18 : un pot ne montrerait jamais rien.
+    /// - yXLM (Ultra Capital) : les intérêts partent chaque jour en paiements classiques, qui ne peuvent pas atteindre un
+    ///   compte contrat ; un tiroir de l'app n'en recevrait aucun.
+    ///
+    /// Absentes de
     /// `reference/` (le terminal attend leur vérification, `contracts.ts`) : chaque adresse vient du protocole lui-même et a
     /// été relue sur la chaîne.
     static let mainnet = IntegrationConfig(
