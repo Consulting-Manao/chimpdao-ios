@@ -300,12 +300,11 @@ struct SettingsTests {
     }
 }
 
-/// « Network » (I2). Affichage seulement dans l'app de l'App Store ; la bascule est réelle dans Chimp Dev, Chimp Admin
-/// et Chimp Test (`CHIMP_NETWORK_SWITCH`).
+/// « Network » (I2) : la bascule est réelle dans toutes les apps depuis le 2026-12-14.
 struct NetworkRowTests {
-    @Test("Avec la bascule : les deux réseaux proposés, aucun grisé puisque les deux sont configurés")
-    func switchingBuild() {
-        let row = SettingsModel.networkRow(current: .testnet, canSwitch: true)
+    @Test("Les deux réseaux proposés, aucun grisé puisque les deux sont configurés")
+    func bothNetworks() {
+        let row = SettingsModel.networkRow(current: .testnet)
         #expect(row.options == [.testnet, .mainnet])
         #expect(row.current == .testnet)
         #expect(row.comingSoon.isEmpty, "Le mainnet est configuré : plus de « Coming soon »")
@@ -319,29 +318,11 @@ struct NetworkRowTests {
         #expect(SettingsModel.isReady(.mainnet), "Il manque : \(ChimpNetworkConfig.mainnetDraft.missing)")
     }
 
-    /// Le choix de réseau n'existe pas dans l'app de l'App Store : elle ne bascule pas par un réglage.
-    @Test func theNetworkChoiceFollowsTheBuild() {
-        #if CHIMP_NETWORK_SWITCH
-        #expect(ChimpNetworkChoice.isAllowed)
-        #else
-        #expect(!ChimpNetworkChoice.isAllowed)
-        #expect(ChimpNetworkChoice.current == nil, "Sans bascule, aucun choix enregistré ne peut être lu")
-        #endif
-    }
-
-    @Test("Sans bascule : seulement le réseau réellement utilisé, sans autre option ni « Coming soon »")
-    func storeBuild() {
-        let testnet = SettingsModel.networkRow(current: .testnet, canSwitch: false)
-        #expect(testnet.options == [.testnet] && testnet.comingSoon.isEmpty)
-        let mainnet = SettingsModel.networkRow(current: .mainnet, canSwitch: false)
-        #expect(mainnet.options == [.mainnet] && mainnet.comingSoon.isEmpty)
-    }
-
     @Test("La ligne des réglages suit le réseau de la session, et montre l'autre réseau")
     func rowFollowsSession() {
         let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet)
         let model = SettingsModel(session: session, walletCards: [])
-        #expect(model.networkRow == SettingsModel.networkRow(current: .testnet, canSwitch: ChimpNetworkChoice.isAllowed))
+        #expect(model.networkRow == SettingsModel.networkRow(current: .testnet))
         #expect(StellarNetwork.testnet.shortName == "Testnet" && StellarNetwork.mainnet.shortName == "Mainnet")
     }
 }

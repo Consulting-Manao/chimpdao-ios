@@ -141,7 +141,7 @@ extension ChimpNetworkConfig {
     /// son réseau lui-même.
     ///
     /// Depuis le 2026-12-14, deux configurations sont sur le mainnet : « Beta » (schéma « Chimp Test »,
-    /// `com.consulting-manao.chimp.test`), l'app de tous les TestFlight, qui passe au testnet par les réglages ; et
+    /// `com.consulting-manao.chimp.test`), l'app de tous les TestFlight ; et
     /// « Mainnet » (schéma « Chimp Mainnet », `com.consulting-manao.chimp`), seulement pour la soumission à l'App Store.
     /// L'app publique (Release) reste sur le testnet.
     ///
@@ -150,8 +150,7 @@ extension ChimpNetworkConfig {
     /// future : retirer ces deux conditions de la Release, et il démarre avec `mainnetDraft`. Mainnet incomplet : une
     /// erreur qui empêche l'app de démarrer, **jamais** un retour au testnet.
     static func forThisBuild() throws -> ChimpNetworkConfig {
-        // Chimp Dev, Chimp Admin, Chimp Test : le réseau choisi dans les réglages l'emporte (`ChimpNetworkChoice`).
-        // Dans l'app de l'App Store, ce choix n'existe pas et le réseau reste celui de la compilation.
+        // Le réseau choisi dans les réglages l'emporte (`ChimpNetworkChoice`) ; sans choix, celui de la compilation.
         if let chosen = ChimpNetworkChoice.current {
             switch chosen {
             case .mainnet: return try mainnetDraft.complete()

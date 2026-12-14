@@ -403,8 +403,7 @@ struct SettingsView: View {
         }
     }
 
-    /// Bascule réelle (Chimp Dev, Chimp Admin, Chimp Test) : `ChimpApp` reconstruit la session sur l'autre réseau,
-    /// avec ses propres fichiers. Dans l'app de l'App Store l'action ne fait rien, et la ligne n'offre qu'un segment.
+    /// Bascule réelle : `ChimpApp` reconstruit la session sur l'autre réseau, avec ses propres fichiers.
     private func switchNetwork(_ network: StellarNetwork) {
         guard network != model.networkRow.current else { return }
         chimpSwitchNetwork(network)

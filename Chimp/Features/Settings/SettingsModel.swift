@@ -351,12 +351,9 @@ final class SettingsModel {
         let comingSoon: Set<StellarNetwork>
     }
 
-    /// Sans bascule (l'app de l'App Store) : **seulement** le réseau réellement utilisé, sans autre option ni
-    /// « Coming soon » (décision de Barth du 2026-09-30). Avec (`ChimpNetworkChoice.isAllowed`) : les deux réseaux, et
-    /// l'on bascule vraiment. Un réseau dont la configuration est incomplète reste grisé « Coming soon » plutôt que de
-    /// laisser démarrer une app qui ne saurait rien faire.
-    static func networkRow(current: StellarNetwork, canSwitch: Bool) -> NetworkRow {
-        guard canSwitch else { return NetworkRow(options: [current], current: current, comingSoon: []) }
+    /// Les deux réseaux, et l'on bascule vraiment. Un réseau dont la configuration est incomplète reste grisé
+    /// « Coming soon » plutôt que de laisser démarrer une app qui ne saurait rien faire.
+    static func networkRow(current: StellarNetwork) -> NetworkRow {
         let options: [StellarNetwork] = [.testnet, .mainnet]
         let unavailable = options.filter { $0 != current && !Self.isReady($0) }
         return NetworkRow(options: options, current: current, comingSoon: Set(unavailable))
@@ -371,7 +368,7 @@ final class SettingsModel {
     }
 
     var networkRow: NetworkRow {
-        Self.networkRow(current: session.network, canSwitch: ChimpNetworkChoice.isAllowed)
+        Self.networkRow(current: session.network)
     }
 
     /// Bulle « Real bananas are coming soon! » après un toucher sur un réseau grisé.

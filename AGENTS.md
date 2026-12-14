@@ -5,21 +5,21 @@ commit messages are in French.
 
 ## Apps and bundle IDs
 
-| Scheme | Configuration | Bundle ID | Network | Use |
+| Scheme | Configuration | Bundle ID | Network at first launch | Use |
 |---|---|---|---|---|
-| Chimp | Debug | `com.consulting-manao.chimp` (name "Chimp Dev") | testnet, switchable | development, design catalog |
-| Chimp Admin | Admin | `com.consulting-manao.chimp.admin` | testnet, switchable | enrolment and admin tools |
-| **Chimp Test** | Beta | `com.consulting-manao.chimp.test` | **mainnet, switchable** | **every TestFlight build** |
-| Chimp Mainnet | Mainnet | `com.consulting-manao.chimp` | mainnet only | **App Store submission only** |
-| (Release) | Release | `com.consulting-manao.chimp` | testnet only | the 2.2.0 app now on the App Store |
+| Chimp | Debug | `com.consulting-manao.chimp` (name "Chimp Dev") | testnet | development, design catalog |
+| Chimp Admin | Admin | `com.consulting-manao.chimp.admin` | testnet | enrolment and admin tools |
+| **Chimp Test** | Beta | `com.consulting-manao.chimp.test` | **mainnet** | **every TestFlight build** |
+| Chimp Mainnet | Mainnet | `com.consulting-manao.chimp` | mainnet | **App Store submission only** |
+| (Release) | Release | `com.consulting-manao.chimp` | testnet | the 2.2.0 app now on the App Store |
 
 - **TestFlight is always Chimp Test** (`chimp.test`). Never upload a test build under the production
   ID `com.consulting-manao.chimp`: that record is the App Store app. Switch to the Chimp Mainnet scheme
   only to archive the build that is submitted for review, with the same `MARKETING_VERSION` as the
   Chimp Test builds that were tested.
-- **The network is chosen in Settings › Network** in every build compiled with `CHIMP_NETWORK_SWITCH`
-  (Chimp Dev, Chimp Admin, Chimp Test). Do not make a separate build per network. The App Store build
-  has no switch: its network is the one it was compiled for.
+- **The network is chosen in Settings › Network, in every app**, the App Store one included. The
+  compiled network (`CHIMP_TESTNET`) is only the default at first launch. Do not make a build per
+  network and do not gate the switch on a build flag.
 - Both IDs are in `chimpdao.xyz/.well-known/apple-app-site-association` (passkeys); `chimp.admin` is
   deliberately not.
 
