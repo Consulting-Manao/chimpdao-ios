@@ -89,9 +89,9 @@ struct SetupTapSheet: ViewModifier {
     }
 
     private var tapSheet: some View {
-        var who: LocalizedStringKey?
+        var what: LocalizedStringKey = "Your card signs two things: a check that it's really yours, and the link to your new Main account."
         #if CHIMP_ADMIN
-        if model.isRehearsal { who = untranslated("Practice run: nothing is sent, and the PIN isn't set on the card.") }
+        if model.isRehearsal { what = untranslated("Practice run: nothing is sent, and the PIN isn't set on the card.") }
         #endif
         let cancel: (() -> Void)? = model.isBusy ? nil : { model.cancelTapSheet() }
         return CardTapSheet(
@@ -99,11 +99,7 @@ struct SetupTapSheet: ViewModifier {
             cardColor: model.cardColor,
             cardDesign: model.cardDesign,
             stepLabel: "Last step",
-            what: model.pinMode == .choose
-                ? "Your card takes your new PIN, then signs two things: a check that it's really yours, and the link to your new Main account."
-                : "Your card signs two things: a check that it's really yours, and the link to your new Main account.",
-            who: who,
-            pinStatus: model.pinMode == .none ? .notNeeded : .ready,
+            what: what,
             isScanning: model.isBusy,
             isGettingReady: model.phase == .preparing,
             onScan: onScan,

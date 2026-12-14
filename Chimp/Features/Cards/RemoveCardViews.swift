@@ -54,7 +54,6 @@ struct RemoveCardFlowView: View {
                     what: model.mode == .remove
                         ? "Removing \(model.target.name) from your account. Its wallet stays on the card."
                         : "Removing \(model.target.name) from your account, for good.",
-                    pinStatus: model.usesPIN ? .ready : .notNeeded,
                     isScanning: model.isBusy,
                     isGettingReady: model.isGettingReady,
                     problem: model.problem.map { Self.message(for: $0.kind, card: model.target.name) },

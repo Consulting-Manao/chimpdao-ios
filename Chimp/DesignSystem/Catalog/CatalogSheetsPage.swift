@@ -5,7 +5,6 @@ import SwiftUI
 struct CatalogSheetsPage: View {
     let settings: CatalogSettings
 
-    @State private var tapStatus: CardTapPinStatus = .ready
     @State private var isTapSheetPresented = false
     @State private var isPinSheetPresented = false
     @State private var isScanning = false
@@ -32,11 +31,9 @@ struct CatalogSheetsPage: View {
                 Toggle(isOn: $usesDesign) {
                     Text("Card shows its NFT design").chimpFont(.rowTitle)
                 }
-                ChimpButton("Infineon · PIN already typed", kind: .secondary) { presentTapSheet(.ready) }
-                ChimpButton("Infineon · PIN after the tap", kind: .secondary) { presentTapSheet(.afterTap) }
-                ChimpButton("DUOX · no PIN", kind: .secondary) { presentTapSheet(.notNeeded) }
+                ChimpButton("Card sheet", kind: .secondary, action: presentTapSheet)
                 ChimpButton("Getting ready (4 s), then the tap", kind: .secondary) {
-                    presentTapSheet(.ready)
+                    presentTapSheet()
                     isGettingReady = true
                     Task {
                         try? await Task.sleep(for: .seconds(4))
@@ -67,10 +64,8 @@ struct CatalogSheetsPage: View {
                 cardName: "Jungle",
                 cardColor: .jungle,
                 cardDesign: usesDesign ? "art" : nil,
-                stepLabel: tapStatus == .afterTap ? "Step 1 of 2" : "Last step",
+                stepLabel: "Last step",
                 what: "Paying Maya $25.00",
-                who: "It's from Jungle's wallet, so only that card works.",
-                pinStatus: tapStatus,
                 isScanning: isScanning,
                 isGettingReady: isGettingReady,
                 onScan: simulateScan,
@@ -99,8 +94,7 @@ struct CatalogSheetsPage: View {
         }
     }
 
-    private func presentTapSheet(_ status: CardTapPinStatus) {
-        tapStatus = status
+    private func presentTapSheet() {
         isScanning = false
         isTapSheetPresented = true
     }

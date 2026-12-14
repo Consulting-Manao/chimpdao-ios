@@ -47,11 +47,8 @@ struct PasskeyChangeFlowView: View {
                 CardTapSheet(
                     cardName: "",
                     cardColor: nil,
-                    stepLabel: "Tap",
                     title: "Tap one of your cards",
                     what: isAdding ? "Adding a passkey to Main." : "Removing a passkey from Main.",
-                    who: "Any card of your account can do it.",
-                    pinStatus: model.usesPIN ? .ready : .notNeeded,
                     isScanning: model.isBusy,
                     isGettingReady: model.isGettingReady,
                     problem: model.problem.map { Self.message(for: $0) },

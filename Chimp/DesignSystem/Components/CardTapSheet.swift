@@ -1,19 +1,9 @@
 import SwiftUI
 
-/// Où en est le PIN au moment d'approcher la carte. La feuille ne suppose aucun ordre PIN / tap.
-enum CardTapPinStatus {
-    /// Carte avec PIN (Infineon), PIN déjà saisi avant ce tap.
-    case ready
-    /// Carte avec PIN (Infineon), PIN à saisir juste après ce tap.
-    case afterTap
-    /// Carte sans PIN (DUOX).
-    case notNeeded
-}
-
 /// Contenu de la feuille « approchez la carte » (« Chimp Sign » dans la maquette), affichée **avant** le scan.
 ///
-/// Elle accompagne la fenêtre NFC d'iOS (non personnalisable, sauf son texte) : ce qu'on signe, avec quelle carte, où
-/// la poser, et où en est le PIN. Les ViewModels ouvrent le scan tout seuls avec elle (`AutoScan`) ; « Scan my card »
+/// Elle accompagne la fenêtre NFC d'iOS (non personnalisable, sauf son texte) : quelle carte (le titre et sa vignette)
+/// et ce qu'elle signe, rien d'autre. Ni le PIN ni « qui peut signer » : le titre le dit déjà. Les ViewModels ouvrent le scan tout seuls avec elle (`AutoScan`) ; « Scan my card »
 /// sert à retaper après une annulation ou un échec. Aucun code NFC ici.
 ///
 /// À présenter avec `.chimpSheet(isPresented:height: ChimpSize.cardTapSheetHeight, ...)`.
@@ -32,9 +22,6 @@ struct CardTapSheet: View {
     var title: LocalizedStringKey?
     /// Ce qu'on signe (« Paying Maya $25.00 »). Toujours montré avant la session NFC (règle 8).
     let what: LocalizedStringKey
-    /// Qui peut signer et pourquoi (« Only your Jungle card can sign »).
-    var who: LocalizedStringKey?
-    let pinStatus: CardTapPinStatus
     /// Session NFC en cours d'ouverture : le bouton affiche une roue et ne réagit plus.
     var isScanning = false
     /// L'app prépare encore ce que la carte va signer (réseau, avant la session NFC) : la fenêtre d'iOS n'est pas encore
@@ -100,24 +87,6 @@ struct CardTapSheet: View {
                 .frame(maxWidth: .infinity)
                 .cartoonSurface(RoundedRectangle(cornerRadius: ChimpRadius.control), fill: Color(.chimpSurface))
 
-            if let who {
-                ChimpNoticeBanner(text: who, marker: cardColor.map { .card($0) } ?? .info)
-                    .padding(.top, ChimpSpacing.sm)
-            }
-
-            if let pinHint {
-                HStack(spacing: ChimpSpacing.xs) {
-                    Image(systemName: pinHint.icon)
-                        .fontWeight(.heavy)
-                        .accessibilityHidden(true)
-                    Text(pinHint.text)
-                        .chimpFont(.caption)
-                }
-                .foregroundStyle(.chimpTextSecondary)
-                .accessibilityElement(children: .combine)
-                .padding(.top, ChimpSpacing.m)
-            }
-
             if let problem {
                 VStack(alignment: .leading, spacing: ChimpSpacing.xxs) {
                     ChimpFieldMessage(text: problem, kind: .error)
@@ -140,20 +109,10 @@ struct CardTapSheet: View {
         .multilineTextAlignment(.center)
         .padding(.horizontal, ChimpSpacing.fullScreenMargin)
     }
-
-    /// Rien quand le PIN est déjà saisi : la feuille ne dit que ce qui reste à faire.
-    private var pinHint: (icon: String, text: LocalizedStringKey)? {
-        switch pinStatus {
-        case .ready: nil
-        case .afterTap: ("circle.grid.3x3.fill", "You'll type your PIN right after.")
-        case .notNeeded: ("hand.raised.fill", "No PIN needed")
-        }
-    }
 }
 
 private struct CardTapSheetPreview: View {
     @State private var isPresented = true
-    var pinStatus: CardTapPinStatus
     var isGettingReady = false
 
     var body: some View {
@@ -165,8 +124,6 @@ private struct CardTapSheetPreview: View {
                     cardColor: .jungle,
                     stepLabel: "Last step",
                     what: "Paying Maya $25.00",
-                    who: "It's from Jungle's wallet, so only that card works.",
-                    pinStatus: pinStatus,
                     isGettingReady: isGettingReady,
                     onScan: {},
                     onCancel: { isPresented = false }
@@ -175,15 +132,15 @@ private struct CardTapSheetPreview: View {
     }
 }
 
-#Preview("Infineon · PIN saisi") {
-    CardTapSheetPreview(pinStatus: .ready)
+#Preview("Carte") {
+    CardTapSheetPreview()
 }
 
 #Preview("Préparation en cours") {
-    CardTapSheetPreview(pinStatus: .ready, isGettingReady: true)
+    CardTapSheetPreview(isGettingReady: true)
 }
 
-#Preview("DUOX · sombre") {
-    CardTapSheetPreview(pinStatus: .notNeeded)
+#Preview("Sombre") {
+    CardTapSheetPreview()
         .preferredColorScheme(.dark)
 }

@@ -258,10 +258,7 @@ private struct NewCardTapSheet: ViewModifier {
                 cardBadge: "New",
                 stepLabel: AddCardFlowView.stepLabel(model, at: model.screen == .pin ? .pin : .confirm),
                 title: "Hold \(model.displayCardName) to your phone",
-                what: model.pinMode == .choose
-                    ? "\(model.displayCardName) takes your new PIN, then signs its link to your account."
-                    : "\(model.displayCardName) signs its link to your account.",
-                pinStatus: model.pinMode == .none ? .notNeeded : .ready,
+                what: "\(model.displayCardName) signs its link to your account.",
                 isScanning: model.isBusy,
                 isGettingReady: model.isGettingReady,
                 problem: model.problem.map { AddCardFlowView.message(for: $0.kind) },
@@ -352,7 +349,6 @@ struct AddCardMemberView: View {
                     stepLabel: AddCardFlowView.stepLabel(model, at: .member),
                     title: tapTitle,
                     what: "Letting \(model.displayCardName) into your account.",
-                    pinStatus: model.memberUsesPIN ? .ready : .notNeeded,
                     isScanning: model.isBusy,
                     isGettingReady: model.isGettingReady,
                     problem: model.problem.map { AddCardFlowView.message(for: $0.kind) },

@@ -40,7 +40,6 @@ struct ReconnectPINView: View {
                 stepLabel: "Step 2 of 2 · Tap",
                 title: "Tap the same card again",
                 what: "Opening your account on this phone. Nothing is signed or moved.",
-                pinStatus: .ready,
                 isScanning: model.isScanning,
                 problem: model.tapProblem.map { CardReadingView.message(for: $0.kind) },
                 problemDetails: model.tapProblem?.technicalDetails,

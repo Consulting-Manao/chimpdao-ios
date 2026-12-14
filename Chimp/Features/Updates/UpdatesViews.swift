@@ -155,7 +155,6 @@ struct UpdateFlowView: View {
                     cardDesign: model.cardDesign,
                     title: model.row.isAccount ? "Tap any of your cards" : "Tap your \(Self.cardName(model.row)) card",
                     what: "Updating \(Self.subject(model.row)) to ChimpDAO's latest code. No money moves.",
-                    pinStatus: model.usesPIN ? .ready : .notNeeded,
                     isScanning: model.isBusy,
                     isGettingReady: model.isGettingReady,
                     problem: model.problem.map { Self.message(for: $0.kind, row: model.row) },

@@ -325,7 +325,6 @@ struct VaultReviewView: View {
                     stepLabel: stepLabel(for: step),
                     title: tapTitle(draft, step: step),
                     what: whatIsSigned(draft),
-                    pinStatus: pinStatus(for: step),
                     isScanning: model.isSigningLocked,
                     isGettingReady: model.isGettingReady,
                     problem: model.tapProblem.map { SendReviewView.message(for: $0) },
@@ -381,11 +380,6 @@ struct VaultReviewView: View {
         if step == .tapToSign, let check = model.cardCheck { return "Tap your \(check.cardName) card again" }
         if case .main = draft.drawer.kind { return "Tap any of your cards" }
         return nil
-    }
-
-    private func pinStatus(for step: SigningStep) -> CardTapPinStatus {
-        if step == .tapToRead { return .afterTap }
-        return model.signingSteps.contains(.pin) ? .ready : .notNeeded
     }
 }
 

@@ -49,7 +49,6 @@ struct ChangePINFlowView: View {
                 cardDesign: model.card.design,
                 title: "Tap your \(model.card.name) card",
                 what: "Changing \(model.card.name)'s PIN. Nothing is signed or moved.",
-                pinStatus: .ready,
                 isScanning: model.isBusy,
                 problem: model.problem.map { Self.message(for: $0.kind, card: model.card.name) },
                 problemDetails: model.problem?.technicalDetails,

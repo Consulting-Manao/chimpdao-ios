@@ -214,7 +214,6 @@ struct SendReviewView: View {
                     stepLabel: stepLabel(for: step),
                     title: tapTitle(draft, step: step),
                     what: whatIsSigned(draft),
-                    pinStatus: pinStatus(for: step),
                     isScanning: model.isSigningLocked,
                     isGettingReady: model.isGettingReady,
                     problem: model.tapProblem.map { Self.message(for: $0) },
@@ -281,10 +280,5 @@ struct SendReviewView: View {
         case .card(let kind): CardReadingView.message(for: kind)
         case .network: "Couldn't get ready to send. Nothing was sent. Check your connection and try again."
         }
-    }
-
-    private func pinStatus(for step: SigningStep) -> CardTapPinStatus {
-        if step == .tapToRead { return .afterTap }
-        return model.signingSteps.contains(.pin) ? .ready : .notNeeded
     }
 }
