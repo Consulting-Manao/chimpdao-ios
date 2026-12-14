@@ -196,31 +196,20 @@ struct CrossNetworkAccountTests {
     // MARK: Le rappel des cartes absentes
 
     /// Raccorder une carte est une écriture signée, donc jamais automatique. Mais l'app sait dire
-    /// qu'une carte connue d'ailleurs n'est pas sur ce compte.
-    @Test func aCardKnownElsewhereIsReportedMissing() {
+    /// qu'une carte d'un compte de l'autre réseau n'est pas sur ce compte. Le compte se juge sur ce
+    /// que la chaîne en dit : une carte ajoutée depuis un autre téléphone n'est pas dans le fichier
+    /// d'ici, mais elle est bien là (le cas vu sur TestFlight le 2026-12-14).
+    @Test func theReminderNamesOnlyCardsTheChainDoesNotListHere() {
         var other = LocalWallet()
-        other.account = SavedAccount(address: testnetAccount, cards: [card(0x11, name: "Verte"), card(0x22, name: "Rouge")])
-        let here = SavedAccount(address: mainnetAccount, cards: [card(0x11)])
+        other.account = SavedAccount(address: testnetAccount, cards: [card(0x11), card(0x22, name: "Rouge")])
+        other.otherAccounts = [SavedAccount(address: "CYYY", cards: [card(0x33, name: "Bleue")])]
+        other.disconnectedAccounts = [SavedAccount(address: "CZZZ", cards: [card(0x44)])]
+        let onChainHere = [key(0x11).uppercased(), key(0x33)]
 
-        let missing = CrossNetworkAccountFinder.cardsMissingFromAccount(here, others: [other])
-        #expect(missing.map(\.name) == ["Rouge"], "Seule celle qui n'est pas déjà là")
-    }
-
-    /// La casse de l'écriture d'une clé ne doit pas faire croire à une carte manquante.
-    @Test func theSameCardInAnotherCaseIsNotMissing() {
-        var other = LocalWallet()
-        other.account = SavedAccount(address: testnetAccount, cards: [card(0x11)])
-        var upper = card(0x11)
-        upper.publicKey = upper.publicKey.uppercased()
-        let here = SavedAccount(address: mainnetAccount, cards: [upper])
-
-        #expect(CrossNetworkAccountFinder.cardsMissingFromAccount(here, others: [other]).isEmpty)
-    }
-
-    @Test func noAccountMeansEveryKnownCardIsMissing() {
-        var other = LocalWallet()
-        other.account = SavedAccount(address: testnetAccount, cards: [card(0x11), card(0x22)])
-        #expect(CrossNetworkAccountFinder.cardsMissingFromAccount(nil, others: [other]).count == 2)
+        let missing = CrossNetworkAccountFinder.cardsMissing(from: onChainHere, others: [other])
+        #expect(missing.map(\.name) == ["Rouge"],
+                "Ni une carte que la chaîne liste ici (quelle que soit la casse), ni une carte écartée par Disconnect")
+        #expect(CrossNetworkAccountFinder.cardsMissing(from: [key(0x11), key(0x22), key(0x33)], others: [other]).isEmpty)
     }
 
     /// Les fichiers sont bien séparés par réseau : on ne lit jamais celui du réseau courant.

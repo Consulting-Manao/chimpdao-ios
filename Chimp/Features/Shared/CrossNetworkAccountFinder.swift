@@ -22,8 +22,10 @@ enum CrossNetworkAccountFinder {
     ///
     /// Les `cardHints` ne sont pas repris : ils ne portent qu'une clé, sans nom ni couleur, et une
     /// carte qui compte pour la personne est forcément dans l'un des trois ensembles ci-dessus.
-    static func knownCards(in wallet: LocalWallet) -> [SavedCard] {
-        let accounts = [wallet.account].compactMap { $0 } + (wallet.otherAccounts ?? []) + (wallet.disconnectedAccounts ?? [])
+    /// `includingDisconnected: false` laisse de côté les comptes fermés par « Disconnect ».
+    static func knownCards(in wallet: LocalWallet, includingDisconnected: Bool = true) -> [SavedCard] {
+        let accounts = [wallet.account].compactMap { $0 } + (wallet.otherAccounts ?? [])
+            + (includingDisconnected ? wallet.disconnectedAccounts ?? [] : [])
         var seen = Set<String>()
         return accounts.flatMap(\.cards).filter { seen.insert($0.publicKey).inserted }
     }
@@ -73,7 +75,7 @@ struct CrossNetworkSignIn {
         // Un compte est déjà ouvert sur ce réseau : il n'y a rien à retrouver.
         guard session.wallet.account == nil else { return .nothingKnown }
 
-        let cards = otherWallets(session.network).flatMap(CrossNetworkAccountFinder.knownCards(in:))
+        let cards = otherWallets(session.network).flatMap { CrossNetworkAccountFinder.knownCards(in: $0) }
         var seen = Set<String>()
         let known = cards.filter { seen.insert($0.publicKey).inserted }
         guard !known.isEmpty else { return .nothingKnown }
@@ -111,17 +113,21 @@ struct CrossNetworkNote: Equatable {
 }
 
 extension CrossNetworkAccountFinder {
-    /// Les cartes que ce téléphone connaît d'un **autre** réseau et qui ne sont pas sur le compte
-    /// ouvert ici. Sert au rappel du Wallet : raccorder une carte est une écriture signée sur la
-    /// chaîne, jamais automatique, mais on peut au moins éviter d'avoir à y penser.
+    /// Les cartes des comptes ouverts d'un **autre** réseau qui ne sont pas sur le compte affiché ici.
+    /// Sert au rappel du Wallet : raccorder une carte est une écriture signée sur la chaîne, jamais
+    /// automatique, mais on peut au moins éviter d'avoir à y penser.
+    ///
+    /// `onAccount` est la liste que la **chaîne** donne pour ce compte (`cards()`, celle que le Wallet
+    /// affiche), pas celle enregistrée sur le téléphone : une carte ajoutée depuis un autre appareil n'y
+    /// est pas, et serait annoncée absente alors qu'elle est sous les yeux. Les comptes fermés par
+    /// « Disconnect » ne comptent pas : la personne les a écartés.
     ///
     /// Comparaison sur la clé publique, en ignorant la casse : c'est la carte physique qui compte,
     /// pas la façon dont un fichier l'a écrite.
-    static func cardsMissingFromAccount(_ account: SavedAccount?, others: [LocalWallet]) -> [SavedCard] {
-        let here = Set((account?.cards ?? []).map { $0.publicKey.lowercased() })
-        var seen = Set<String>()
+    static func cardsMissing(from onAccount: [String], others: [LocalWallet]) -> [SavedCard] {
+        var seen = Set(onAccount.map { $0.lowercased() })
         return others
-            .flatMap { knownCards(in: $0) }
-            .filter { !here.contains($0.publicKey.lowercased()) && seen.insert($0.publicKey.lowercased()).inserted }
+            .flatMap { knownCards(in: $0, includingDisconnected: false) }
+            .filter { seen.insert($0.publicKey.lowercased()).inserted }
     }
 }
