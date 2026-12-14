@@ -29,8 +29,6 @@ struct WalletView: View {
     /// J2, J3 : seulement quand le Wallet lui-même est à l'écran, jamais par-dessus un autre écran.
     @State private var isVisible = false
 
-    /// De combien l'en-tête est tiré vers le bas (« tirer pour rafraîchir »).
-    @State private var pull = ChimpPull()
 
     var body: some View {
         // Le défilement passe sous la barre d'état : l'en-tête comble lui-même la zone sûre du haut,
@@ -54,8 +52,6 @@ struct WalletView: View {
         ScrollView {
             VStack(spacing: 0) {
                 header(topSafeArea: topSafeArea)
-                    // Seulement quand on tire vers le bas : 0 au repos et pendant le défilement normal (aucune mise à jour).
-                    .onGeometryChange(for: CGFloat.self) { max(0, $0.frame(in: .global).minY) } action: { pull.distance = $0 }
                 VStack(alignment: .leading, spacing: 0) {
                     switch model.phase {
                     case .failed:
@@ -80,9 +76,7 @@ struct WalletView: View {
             await model.pullToRefresh()
         }
         // Tiré vers le bas, le haut de l'écran garde la couleur et le motif de l'en-tête (retour de Barth, 2026-10-02).
-        .background(alignment: .top) {
-            ChimpPullBackground(pull: pull, color: Color(.chimpHeader))
-        }
+        .chimpPullBackground(Color(.chimpHeader))
         .ignoresSafeArea(edges: .top)
     }
 

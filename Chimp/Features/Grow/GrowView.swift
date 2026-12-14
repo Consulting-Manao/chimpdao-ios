@@ -35,8 +35,6 @@ struct GrowView: View {
     /// Le tiroir choisi ; `nil` = « All drawers ».
     @State private var selectedDrawerID: String?
     @State private var plantChoice: PlantChoice?
-    /// De combien l'en-tête est tiré vers le bas : le vert et son motif remontent, comme sur le Wallet (Barth, 2026-11-05).
-    @State private var pull = ChimpPull()
 
     /// Les protocoles à proposer dans un tiroir (feuille « Plant something else »).
     struct PlantChoice: Identifiable {
@@ -50,7 +48,6 @@ struct GrowView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     GrowHeader(total: total, isLoss: isLoss, onToggleAmounts: onToggleAmounts)
-                        .onGeometryChange(for: CGFloat.self) { max(0, $0.frame(in: .global).minY) } action: { pull.distance = $0 }
                     pills
                     content
                         .padding(.horizontal, ChimpSpacing.xxl)
@@ -68,9 +65,7 @@ struct GrowView: View {
                 ChimpSoundPlayer.shared.play(.branch)
                 await model.refresh()
             }
-            .background(alignment: .top) {
-                ChimpPullBackground(pull: pull, color: Color(.chimpCardLeaf), patternOpacity: GrowHeader.patternOpacity)
-            }
+            .chimpPullBackground(Color(.chimpCardLeaf), patternOpacity: GrowHeader.patternOpacity)
             .ignoresSafeArea(edges: .top)
         }
         .background(Color(.chimpBackground))

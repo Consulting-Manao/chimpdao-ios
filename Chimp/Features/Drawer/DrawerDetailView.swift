@@ -23,15 +23,12 @@ struct DrawerDetailView: View {
     @State private var renameModel: SettingsModel?
     /// G5 : le compte n'a qu'une carte (dernière lecture) ; retirer ou déclarer perdue est refusé avant tout tap.
     @State private var lastCardMode: RemoveCardModel.Mode?
-    /// Distance tirée (rafraîchir) : seul le fond la lit.
-    @State private var pull = ChimpPull()
 
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ChimpDrawerBanner(scene: scene, title: title, onBack: actions.onBack)
-                        .onGeometryChange(for: CGFloat.self) { max(0, $0.frame(in: .global).minY) } action: { pull.distance = $0 }
                     page
                 }
                 .frame(minHeight: proxy.size.height + proxy.safeAreaInsets.top, alignment: .top)
@@ -43,9 +40,7 @@ struct DrawerDetailView: View {
                 async let vault: Void? = grow?.refresh()
                 _ = await (wallet, vault)
             }
-            .background(alignment: .top) {
-                ChimpPullBackground(pull: pull, color: scene.banner { cardArt($0) }, patternOpacity: 0.14)
-            }
+            .chimpPullBackground(scene.banner { cardArt($0) }, patternOpacity: 0.14)
             .ignoresSafeArea(edges: .top)
         }
         .background(Color(.chimpBackground))
