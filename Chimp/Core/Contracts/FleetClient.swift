@@ -2,7 +2,7 @@ import Foundation
 import stellarsdk
 
 /// Mises à jour du code des contrats, partie **lecture de la chaîne** : portage fidèle de
-/// `reference/terminal/src/chain/fleet.ts` (lectures seulement ; `restoreWasm` viendra avec la mise à jour elle-même).
+/// `fleet.ts` du terminal (lectures seulement ; `restoreWasm` viendra avec la mise à jour elle-même).
 /// Ici on lit, jamais on ne décide : `ContractUpdates` juge.
 ///
 /// - `FleetClient.readFleet` : la vue `fleet()` du factory.

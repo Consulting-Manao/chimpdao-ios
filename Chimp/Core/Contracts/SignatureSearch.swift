@@ -2,8 +2,8 @@ import Foundation
 import stellarsdk
 
 /// Recherche du `recovery_id` d'une signature Infineon **par simulation**, sans bibliothèque secp256k1
-/// (décision de Pamphile du 2026-09-29). Portage de `determineRecoveryId` de
-/// `reference/ios-app-tupui/Chimp/Services/BlockchainService.swift` : on simule le même appel avec 0, 1, 2 puis 3 ;
+/// (décision de Pamphile du 2026-09-29). Portage de `determineRecoveryId` :
+/// on simule le même appel avec 0, 1, 2 puis 3 ;
 /// le premier accepté par le contrat est le bon. Une signature refusée fait passer au suivant ; toute autre erreur remonte.
 enum RecoveryIDSearch {
     /// Codes d'erreur « signature invalide » de chaque contrat : l'ancien numéro, puis le nouveau (contrats renumérotés,

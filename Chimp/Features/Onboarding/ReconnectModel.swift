@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// Reconnexion d'une carte déjà liée à un compte, sur un téléphone qui ne connaît pas (ou plus) ce compte
-/// (décisions de Barth du 2026-09-29, DESIGN_NOTES §12) :
+/// (décisions de Barth du 2026-09-29) :
 /// - **Infineon avec PIN** : le PIN est demandé, puis un second tap de **la même carte** le fait vérifier par la puce
 ///   (VERIFY PIN, `ChipSigner.verifyPIN`). Rien n'est signé ni payé.
 /// - **DUOX** (pas de PIN) ou Infineon sans PIN : le tap d'A2 suffit, comme `resolveAccountForCard` du terminal.

@@ -3,7 +3,7 @@ import Foundation
 import stellarsdk
 
 /// Stellar Asset Contract : la version « contrat » d'un actif (XLM, USDC). Portage de `sacForAsset`
-/// (`reference/terminal/src/chain/sac.ts`) et de `sacBalance` (`chain/stellar.ts`).
+/// et de `sacBalance` (`chain/stellar.ts`).
 struct SACClient {
     let client: SorobanClient
 

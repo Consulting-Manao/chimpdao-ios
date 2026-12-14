@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Après le tap : envoi en cours, puis l'issue (textes validés le 2026-09-29, DESIGN_NOTES §12, états absents de la
+/// Après le tap : envoi en cours, puis l'issue (textes validés le 2026-09-29, états absents de la
 /// maquette sauf C9). Rien ne peut interrompre ces écrans : pas de retour, ni par bouton ni par glissement ; on n'en
 /// sort que par leurs boutons.
 ///

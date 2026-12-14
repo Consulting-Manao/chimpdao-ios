@@ -1,9 +1,9 @@
 import Foundation
 import stellarsdk
 
-/// Contrat `pocket` : le wallet d'une carte, qui n'obéit qu'à sa puce (ARCHITECTURE §2.3).
+/// Contrat `pocket` : le wallet d'une carte, qui n'obéit qu'à sa puce.
 /// Portage de `pocketAccountOf` / `readCardState` (lecture de `owner`) et de `pocketSignedCall` + `purseSignedCallOn`
-/// (`reference/terminal/src/chain/provisioning.ts`, `purse-call.ts`) pour `set_owner`.
+/// pour `set_owner`.
 ///
 /// **Ordre 1** (§3.3, règle 3) : l'entrée d'autorisation est déclarée et signée par la puce **avant** toute simulation,
 /// parce qu'une simulation en mode « recording » échoue sur une Pocket `Managed` depuis le Protocol 28 (CAP-85).

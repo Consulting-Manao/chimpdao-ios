@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A2 · Reading the card : écran plein pendant que la feuille NFC d'iOS lit la carte, puis pendant la vérification
-/// en ligne. États ajoutés à la maquette (DESIGN_NOTES §11) : attente d'un nouveau scan, vérification, problème
+/// en ligne. États ajoutés à la maquette : attente d'un nouveau scan, vérification, problème
 /// (message de Chimpy + détails techniques). Rien n'est signé ni payé.
 ///
 /// H2 · New phone (« Look who's back! ») : même écran, quand ce téléphone a déjà ouvert un compte fermé depuis par
@@ -133,7 +133,7 @@ struct CardReadingView: View {
         return "Scan my card"
     }
 
-    /// Messages de Chimpy (textes proposés pour les états absents de la maquette, DESIGN_NOTES §11.2).
+    /// Messages de Chimpy (textes proposés pour les états absents de la maquette).
     static func message(for kind: OnboardingProblem.Kind) -> LocalizedStringKey {
         switch kind {
         case .nfcUnavailable: "This iPhone can't read cards. You'll need an iPhone that can tap cards."

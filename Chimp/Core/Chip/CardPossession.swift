@@ -4,7 +4,7 @@ import stellarsdk
 
 /// Preuve de possession : la puce signe un défi aléatoire tout neuf, et on vérifie la signature contre la clé
 /// publique qu'elle a annoncée. Faite **avant** de déployer un Main account, pour que le payeur de frais ne paie
-/// jamais pour une clé simplement annoncée. Portage de `verifyCardPossession` (`reference/terminal/src/chain/possession.ts`).
+/// jamais pour une clé simplement annoncée. Portage de `verifyCardPossession`.
 ///
 /// - DUOX (P-256) : vérification locale avec CryptoKit, comme le terminal.
 /// - Infineon (secp256k1) : le terminal retrouve la clé avec une bibliothèque secp256k1, que l'app n'a pas.

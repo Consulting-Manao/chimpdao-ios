@@ -1,8 +1,8 @@
 import Foundation
 import stellarsdk
 
-/// Contrats `nfc-nft` (une campagne chacun) et registre `collection` (ARCHITECTURE §2.3).
-/// Portage de `nftContractFor` et de la partie NFT de `readCardState` (`reference/terminal/src/chain/provisioning.ts`).
+/// Contrats `nfc-nft` (une campagne chacun) et registre `collection`.
+/// Portage de `nftContractFor` et de la partie NFT de `readCardState`.
 struct NfcNftClient {
     let client: SorobanClient
     /// Campagne par défaut (testnet : `chi4`).

@@ -1,8 +1,7 @@
 import Foundation
 import stellarsdk
 
-/// Prix en dollars des actifs, pour le total du Wallet. Portage de `usdRates` et `netWorthIn`
-/// (`reference/terminal/src/chain/prices.ts`).
+/// Prix en dollars des actifs, pour le total du Wallet. Portage de `usdRates` et `netWorthIn` du terminal.
 protocol PriceOracle: Sendable {
     /// Prix en USD de chaque code demandé. **Un code absent n'a pas pu être lu** : jamais de prix inventé, et
     /// l'appelant n'affiche alors pas de total partiel (il revient aux montants par actif, décision du 2026-09-29).

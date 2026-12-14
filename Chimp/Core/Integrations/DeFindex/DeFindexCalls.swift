@@ -2,7 +2,7 @@ import Foundation
 import stellarsdk
 
 /// Les appels d'un vault DeFindex, construits et relus : `depositOp` et `withdrawOp`
-/// (`reference/terminal/src/modules/earn/defindex/defindex.ts`) et leur décodage en bornes signées (`SignedTerms`).
+/// et leur décodage en bornes signées (`SignedTerms`).
 enum DeFindexCalls {
     /// `deposit(amounts_desired, amounts_min, from, invest)` : vault à un seul actif, donc minimum = désiré (aucun ratio
     /// ne peut dériver), et `invest: true` (« idle undeposited funds earn nothing »).

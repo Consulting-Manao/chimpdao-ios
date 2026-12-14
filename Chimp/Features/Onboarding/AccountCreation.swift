@@ -1,7 +1,7 @@
 import Foundation
 import stellarsdk
 
-/// Étapes de la création du compte, dans l'ordre (ARCHITECTURE §3.5, `startCreate` du terminal).
+/// Étapes de la création du compte, dans l'ordre.
 enum CreationStep: Int, CaseIterable, Comparable, Sendable {
     /// Preuve de possession (avant tout ce qui coûte au payeur de frais).
     case checkingCard

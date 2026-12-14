@@ -6,7 +6,7 @@ enum StellarNetwork: String, Equatable, Sendable {
     case testnet
     case mainnet
 
-    /// Nom affiché (glossaire, DESIGN_NOTES §1.2) : nom propre, non traduit.
+    /// Nom affiché (glossaire) : nom propre, non traduit.
     var displayName: String {
         switch self {
         case .testnet: "Stellar Testnet"

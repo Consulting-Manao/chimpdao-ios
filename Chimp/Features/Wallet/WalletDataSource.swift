@@ -8,7 +8,7 @@ struct AssetAmount: Hashable, Sendable, Codable {
 
 /// Soldes du Wallet : montants par actif de chaque tiroir, et prix en dollars lus au même moment.
 ///
-/// Donnée encore sans source décidée (DESIGN_NOTES §12, question 8) : `weeklyChange`, facultatif et masqué s'il manque.
+/// Donnée encore sans source décidée : `weeklyChange`, facultatif et masqué s'il manque.
 /// Le prénom n'en fait pas partie : il vient du téléphone (`WalletDataSource.firstName`), même si la lecture échoue.
 struct WalletSnapshot: Equatable, Codable {
     /// Devise d'affichage choisie dans les réglages (I3) au moment de la lecture ; son prix est dans `usdPrices`.

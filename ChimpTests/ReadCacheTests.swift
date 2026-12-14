@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import ChimpDAO
 
-/// Mêmes cas que `reference/terminal/src/chain/read-cache.test.ts`, avec une horloge factice.
+/// Mêmes cas que `read-cache.test.ts` du terminal, avec une horloge factice.
 struct ReadCacheTests {
     /// Horloge réglable à la main (`vi.advanceTimersByTime` du terminal).
     private final class Clock {

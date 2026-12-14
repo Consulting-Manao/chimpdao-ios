@@ -6,7 +6,7 @@ import UIKit
 ///
 /// Le `relyingPartyIdentifier` est **toujours** ``PasskeyWebAuthn/relyingPartyID``, dans toutes les
 /// configurations. Une passkey est liée à son domaine à vie : une variante par build fabriquerait des
-/// passkeys définitivement inutilisables (DESIGN_NOTES §17). iOS n'accepte ce domaine que si
+/// passkeys définitivement inutilisables. iOS n'accepte ce domaine que si
 /// `com.apple.developer.associated-domains` le déclare **et** que le site publie
 /// `/.well-known/apple-app-site-association` ; sinon la feuille ne s'ouvre jamais.
 ///

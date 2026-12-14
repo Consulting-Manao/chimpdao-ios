@@ -1,8 +1,8 @@
 import Foundation
 import stellarsdk
 
-/// Un appel d'intégration (swap, dépôt, retrait, lot du router) autorisé par une carte : portage de `earnSignedCall`
-/// (`reference/terminal/src/chain/earn-call.ts`), découpé pour l'iPhone en **avant le tap** (réseau, règle 9) et **après
+/// Un appel d'intégration (swap, dépôt, retrait, lot du router) autorisé par une carte : portage de `earnSignedCall`,
+/// découpé pour l'iPhone en **avant le tap** (réseau, règle 9) et **après
 /// le tap** (signature posée, simulation, frais, envoi), comme le paiement (`PaymentClient`).
 ///
 /// « Signer puis simuler » pour tout autorisateur (`AuthorizedCall`) : l'arbre déclaré par l'adaptateur devient l'entrée,

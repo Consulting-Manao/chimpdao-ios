@@ -2,7 +2,7 @@ import SwiftUI
 
 /// C7 · « Wrong banana! » (maquette) : écran plein sur le fond de l'en-tête, Chimpy debout, la carte tapée (pâle) et la
 /// carte attendue (entourée), et un seul bouton pour retaper. Rien n'a été envoyé à la carte tapée après la lecture de
-/// sa clé : ni PIN, ni signature. Variantes absentes de la maquette (textes proposés, DESIGN_NOTES §12) : carte qui
+/// sa clé : ni PIN, ni signature. Variantes absentes de la maquette (textes proposés) : carte qui
 /// n'est pas du compte, envoi depuis Main (n'importe quelle carte), second tap de l'ordre « tap puis PIN ».
 struct WrongCardView: View {
     let wrongCard: WrongCard

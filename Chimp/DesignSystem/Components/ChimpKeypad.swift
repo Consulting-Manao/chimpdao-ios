@@ -19,7 +19,7 @@ enum ChimpKeypadKey: Hashable {
 ///
 /// Le pavé ne fait qu'annoncer la touche appuyée : c'est l'écran qui décide quoi en faire.
 /// Pour un montant, la conversion du texte saisi en montant on-chain devra être indépendante
-/// de la langue du téléphone (voir ROADMAP, points ouverts, jalon 5).
+/// de la langue du téléphone.
 struct ChimpKeypad: View {
     var mode: ChimpKeypadMode = .pin
     /// Touches moins hautes (environ 48 pt au lieu de 56), pour les petits écrans (iPhone SE).

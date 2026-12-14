@@ -7,12 +7,12 @@ struct ChimpNetworkConfig: Equatable, Sendable {
     let passphrase: String
     let endpoints: Endpoints
     let contracts: Contracts
-    /// Serveur qui signe les frais (Cloudflare Worker, ARCHITECTURE §3.3). Pour l'onboarding :
+    /// Serveur qui signe les frais (Cloudflare Worker). Pour l'onboarding :
     /// l'enregistrement (mint) ne l'utilise pas, c'est l'admin qui paie.
     let feeSignerURL: URL
     /// Compte G du payeur de frais (clé **publique** seulement, `VITE_STELLAR_FEE_PUBLIC` du terminal) :
     /// source de toutes les transactions payées par le serveur de frais, et déployeur des Main accounts
-    /// (l'adresse d'un Main account en dépend, ARCHITECTURE §3.5). Transmis par Pamphile le 2026-09-29.
+    /// (l'adresse d'un Main account en dépend). Transmis par Pamphile le 2026-09-29.
     let feePayer: String
     /// Émetteur de l'USDC du réseau (Circle).
     let usdcIssuer: String
@@ -68,7 +68,7 @@ struct ChimpNetworkConfig: Equatable, Sendable {
         passphrase: "Test SDF Network ; September 2015",
         endpoints: Endpoints(
             // Gateway.fm plutôt que le RPC public de la SDF (celui du terminal) : même testnet, mêmes réponses, mais ~0,1 s
-            // par appel au lieu de 1 à 4 s (mesuré le 2026-11-05, décision de Barth ; DESIGN_NOTES §13).
+            // par appel au lieu de 1 à 4 s (mesuré le 2026-11-05, décision de Barth).
             rpc: URL(string: "https://soroban-rpc.testnet.stellar.gateway.fm")!,
             horizon: URL(string: "https://horizon-testnet.stellar.org")!,
             explorer: URL(string: "https://stellar.expert/explorer/testnet")!,
@@ -255,7 +255,7 @@ enum NetworkConfigError: Error, Equatable, LocalizedError {
 }
 
 /// Oracles de prix Reflector (SEP-40), **toujours sur mainnet et en lecture seule**, quel que soit le réseau de l'app
-/// (décision du 2026-09-29, DESIGN_NOTES §12). Valeurs de `reference/terminal/src/chain/prices.ts`.
+/// (décision du 2026-09-29). Valeurs du terminal.
 struct PriceOracleConfig: Equatable, Sendable {
     /// RPC mainnet utilisé par le terminal pour les prix (Quasar).
     let rpc: URL

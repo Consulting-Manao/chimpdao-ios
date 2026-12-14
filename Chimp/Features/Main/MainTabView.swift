@@ -3,7 +3,7 @@ import SwiftUI
 /// Coque de l'app : onglets Wallet / Grow / Activity et barre d'onglets du design system.
 /// Chaque onglet a sa propre pile de navigation pour les écrans à venir. La barre d'onglets
 /// appartient à l'écran racine de chaque onglet : les écrans poussés la recouvrent
-/// (DESIGN_NOTES §8.1 : les flux d'action s'ouvrent sans barre d'onglets).
+/// (les flux d'action s'ouvrent sans barre d'onglets).
 struct MainTabView: View {
     @State private var selection = ChimpTab.wallet
     /// Gardé ici pour que les soldes restent chargés quand on change d'onglet.

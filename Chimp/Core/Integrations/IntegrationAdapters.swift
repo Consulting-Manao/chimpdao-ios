@@ -110,7 +110,7 @@ struct YieldPosition: Equatable, Sendable {
     let value: Int128
 }
 
-/// Un protocole de rendement : portage de `StrategyProtocol` (`reference/terminal/src/modules/earn/registry/protocols.ts`),
+/// Un protocole de rendement : portage de `StrategyProtocol`,
 /// découpé pour l'iPhone : l'adaptateur rend l'appel et sa forme **avant** le tap au lieu d'exécuter (`execute`) ; la
 /// signature passe par `IntegrationCallClient`. Le déplacement d'une position (`move`) n'est pas repris (cosignataire).
 protocol YieldAdapter {

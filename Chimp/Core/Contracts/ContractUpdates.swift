@@ -1,8 +1,8 @@
 import Foundation
 
 /// Mises à jour du code des contrats (« Updates »), partie **sans réseau** : portage fidèle de
-/// `reference/terminal/src/chain/updates.ts` (et du type `Executable` de `read.ts`). Voir aussi
-/// `reference/chimp-contracts/docs/CLIENT-INTEGRATION.md` §6.
+/// `updates.ts` du terminal (et du type `Executable` de `read.ts`). Voir aussi
+/// `chimpdao-contracts/docs/CLIENT-INTEGRATION.md` §6.
 ///
 /// Deux faits seulement décident : le code qu'un contrat fait tourner maintenant, et ce que la « flotte » du factory dit
 /// être à jour. Le wallet d'une carte (Pocket) est jugé contre la cible `pocket`, le Main account contre la cible

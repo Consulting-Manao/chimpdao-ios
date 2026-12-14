@@ -3,8 +3,8 @@ import Foundation
 import Security
 import stellarsdk
 
-/// Entrées d'autorisation Soroban signées par une puce (modèle A, ARCHITECTURE §3.2 et §3.3).
-/// Portage de `reference/terminal/src/chain/chip-auth.ts` : `addressCreds`, `credsKind`, `restamp`,
+/// Entrées d'autorisation Soroban signées par une puce (modèle A).
+/// Portage du terminal : `addressCreds`, `credsKind`, `restamp`,
 /// `authPayloadHash`, `preSignedAuthEntries` / `preSignedAuthEntry`.
 ///
 /// La puce signe toujours le même objet : `sha256(HashIdPreimage…)`, qui couvre le réseau, le nonce,

@@ -3,13 +3,13 @@ import Foundation
 /// Un tiroir d'où l'argent peut partir : Main (le compte partagé) ou le wallet d'une carte (sa Pocket).
 struct SendDrawer: Equatable, Identifiable {
     enum Kind: Equatable {
-        /// Chimp account : n'importe quelle carte du compte peut signer (ARCHITECTURE §3.7).
+        /// Chimp account : n'importe quelle carte du compte peut signer.
         case main
         /// Pocket d'une carte : seule cette carte peut signer (ordre 1). Nom et couleur sont des données locales.
         case card(name: String, color: ChimpCardColor)
     }
 
-    /// « main », ou le numéro de la carte (`token_id` de son NFT, d'après DESIGN_NOTES §1.1).
+    /// « main », ou le numéro de la carte (`token_id` de son NFT).
     let id: String
     let kind: Kind
     /// Adresse du contrat (`C…`) : sert à refuser un envoi vers soi-même (il faut passer par Move).
@@ -29,7 +29,7 @@ struct SendDrawer: Equatable, Identifiable {
         balances[asset] ?? 0
     }
 
-    /// Nom affiché (glossaire, DESIGN_NOTES §1.2) : « Main account », « Jungle's wallet ».
+    /// Nom affiché (glossaire) : « Main account », « Jungle's wallet ».
     var title: String {
         switch kind {
         case .main: String(localized: "Main account")
@@ -60,8 +60,8 @@ struct SendContext: Equatable {
     /// Main d'abord, puis les wallets des cartes.
     var drawers: [SendDrawer]
     var recents: [SendContact]
-    /// Prix en dollars des actifs à prix variable (XLM), pour l'équivalent « ≈ $ ». Source à confirmer
-    /// (DESIGN_NOTES §12, question 8) : absent = pas d'équivalent affiché.
+    /// Prix en dollars des actifs à prix variable (XLM), pour l'équivalent « ≈ $ ». Source à confirmer :
+    /// absent = pas d'équivalent affiché.
     var usdPrices: [SendAsset: Decimal]
 }
 

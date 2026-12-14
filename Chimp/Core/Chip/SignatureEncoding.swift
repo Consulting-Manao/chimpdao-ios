@@ -1,8 +1,8 @@
 import Foundation
 
 /// Mise en forme des signatures renvoyées par les puces (règles 2, 5 et 11).
-/// Portage de `reference/nfc-bridge/server/der.js` (`toRS`, `parseDer`) et de `normalizeSignature`
-/// (`reference/terminal/src/chain/chip-auth.ts`) : même découpage DER, même règle low-S.
+/// Portage de `toRS` et `parseDer` du bridge et de `normalizeSignature` du terminal : même découpage DER,
+/// même règle low-S.
 enum SignatureEncoding {
     /// Ordre `n` des deux courbes, grand-boutiste (`ORDERS` dans der.js).
     static func order(of curve: ChipCurve) -> [UInt8] {

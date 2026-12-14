@@ -29,7 +29,7 @@ struct StellarRecipient: Equatable {
 enum RecipientIssue: Error, Equatable {
     /// `S…` : une clé secrète Stellar collée à la place d'une adresse.
     case secretKey
-    /// `nom*domaine` : adresse de fédération, hors référence (DESIGN_NOTES §10, point 12).
+    /// `nom*domaine` : adresse de fédération, hors référence.
     case federation
     /// `r…` : adresse XRP Ledger.
     case xrpl
@@ -47,7 +47,7 @@ enum RecipientIssue: Error, Equatable {
 
 /// Pourquoi un memo ID est refusé.
 enum MemoIDIssue: Error, Equatable {
-    /// Lettres ou symboles : un memo texte ne peut pas partir d'un compte contrat (ARCHITECTURE §3.7).
+    /// Lettres ou symboles : un memo texte ne peut pas partir d'un compte contrat.
     case notANumber
     /// Au-delà de 18 446 744 073 709 551 615 (64 bits).
     case tooLarge
@@ -115,7 +115,7 @@ enum StellarAddressParser {
     /// avec l'ID dedans (SEP-23 : clé de 32 octets **puis** ID de 8 octets, encodés par le SDK).
     ///
     /// ⚠️ Écart avec la référence : `withMemoId` du terminal (`chain/address.ts`) place l'ID **avant** la clé,
-    /// ce qui désignerait un autre compte. Question posée à Pamphile (DESIGN_NOTES §12).
+    /// ce qui désignerait un autre compte. Question posée à Pamphile.
     static func folding(memoID: UInt64, into recipient: StellarRecipient) -> StellarRecipient? {
         guard recipient.kind == .account,
               let muxed = try? MuxedAccount(accountId: recipient.address, id: memoID).accountId,

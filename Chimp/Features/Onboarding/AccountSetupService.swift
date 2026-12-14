@@ -2,7 +2,7 @@ import Foundation
 import stellarsdk
 
 /// Ce que la carte signera au tap d'A6, préparé **avant** d'ouvrir la session NFC (règles 8 et 9) :
-/// la preuve de possession et `set_owner` vers le Main account à créer (ARCHITECTURE §3.5).
+/// la preuve de possession et `set_owner` vers le Main account à créer.
 struct AccountSetupPlan {
     let card: ChipKeyInfo
     /// Wallet de la carte (Pocket), qui autorise `set_owner`.
@@ -19,7 +19,7 @@ struct AccountSetupPlan {
     /// Entrée `set_upgrade_policy(Manual)`, seulement si la Pocket est encore `Managed` : signée au même tap.
     var policy: DeclaredAuthorization?
 
-    /// Dans l'ordre du tap : preuve de possession, `set_owner` (DESIGN_NOTES §13), puis la politique s'il y en a une.
+    /// Dans l'ordre du tap : preuve de possession, `set_owner`, puis la politique s'il y en a une.
     var digests: [Data] { [challenge, setOwner.digest] + (policy.map { [$0.digest] } ?? []) }
 }
 
@@ -36,7 +36,7 @@ struct RehearsalReport: Equatable {
     let setOwnerRecoveryID: UInt32?
     /// Frais simulés de `set_owner` après `refitAuth` (stroops).
     let setOwnerFee: UInt32
-    /// Texte exact d'un refus de signature par la Pocket (question 21 de DESIGN_NOTES §12), s'il a été observé.
+    /// Texte exact d'un refus de signature par la Pocket, s'il a été observé.
     let rejectionSamples: [String]
     /// Frais simulés de `set_upgrade_policy(Manual)` ; `nil` si la Pocket n'est pas `Managed` (rien à changer).
     var policyFee: UInt32?

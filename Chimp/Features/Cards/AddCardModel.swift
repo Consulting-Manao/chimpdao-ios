@@ -29,7 +29,7 @@ struct AddCardProblem: Equatable {
     let technicalDetails: String
 }
 
-/// ViewModel de l'ajout d'une carte à un compte (ARCHITECTURE §3.12, `startAddCard` du terminal). Deux entrées :
+/// ViewModel de l'ajout d'une carte à un compte. Deux entrées :
 /// - **G1 → G3** : « + Add » du Wallet, le compte est connu ;
 /// - **A8 → A9** : « Join an account I already have » (A3), nouveau téléphone : la nouvelle carte a été lue en A2, le
 ///   compte vient d'une carte membre lue en A8.

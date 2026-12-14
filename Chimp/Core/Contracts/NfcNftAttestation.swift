@@ -3,7 +3,7 @@ import CryptoKit
 import Foundation
 import stellarsdk
 
-/// Attestation de présence de la puce pour `nfc-nft` (modèle B, ARCHITECTURE §3.2) — utilisée seulement par
+/// Attestation de présence de la puce pour `nfc-nft` (modèle B) — utilisée seulement par
 /// l'enregistrement (mint), donc compilée uniquement en mode admin (`CHIMP_ADMIN`).
 /// Portage de `callDigest`, `NFC_NFT_DOMAIN` et des arguments de `mintCardNft` (`chip-auth.ts`, `provisioning.ts`),
 /// identique octet pour octet à `chimpdao_chip_auth::call_digest` (Rust).
@@ -22,7 +22,7 @@ enum NfcNftAttestation {
     }
 
     /// Arguments attestés par `mint` : `[clé publique, courbe, politique, uri]` (tout fait partie de ce que la carte signe).
-    /// `uri` : `Option<String>` du contrat nfc-nft (`reference/chimp-contracts`, `mint_digest` de ses tests ;
+    /// `uri` : `Option<String>` du contrat nfc-nft (`chimpdao-contracts`, `mint_digest` de ses tests ;
     /// `uri.into_val(e)`, donc la chaîne telle quelle pour `Some`, `ScVal::Void` pour `None`).
     ///
     /// - `nil` : la carte prend l'image par défaut de la campagne, `{base_uri}/{token_id}`.

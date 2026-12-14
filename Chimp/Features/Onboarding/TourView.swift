@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A1·1 à A1·4 · How ChimpDAO works : visite guidée du premier lancement (« Skip » sur chaque page).
-/// Termes du glossaire (DESIGN_NOTES §1.2) : « Main account » au lieu de « Main wallet », « Jungle's wallet »
+/// Termes du glossaire : « Main account » au lieu de « Main wallet », « Jungle's wallet »
 /// au lieu de « Jungle wallet ». Les pages se changent avec « Next » ou d'un glissement.
 struct TourView: View {
     @Binding var page: Int

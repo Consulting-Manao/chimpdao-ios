@@ -4,7 +4,7 @@ import Testing
 @testable import ChimpDAO
 
 /// Vault Sentora : appels, arbre d'autorisation, bornes, lecture du dépôt. Vecteurs : la copie de test du 2026-11-05
-/// (`tools/grow-testnet`, même wasm que le mainnet), après un vrai dépôt de 1 USDC puis un retrait de 0,4 USDC par le compte
+/// (même wasm que le mainnet), après un vrai dépôt de 1 USDC puis un retrait de 0,4 USDC par le compte
 /// `GDEC3N4X…` (`smoke.mjs`) : il reste 0,6 USDC (6 000 000 unités).
 struct SentoraTests {
     static let vault = "CDGXALH6TAXVN3G26TQYMH7ORXESODQQHXL2BNGMZEC4BP5NMHMIAL2V"

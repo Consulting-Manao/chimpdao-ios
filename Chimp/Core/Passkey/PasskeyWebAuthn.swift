@@ -3,7 +3,7 @@ import Foundation
 import stellarsdk
 
 /// Pourquoi un appel passkey a échoué, nommé pour qu'un écran puisse le formuler sans lire un message
-/// (`PasskeyFault` de `reference/terminal/src/chain/passkey/credential.ts`, formulations de
+/// (`PasskeyFault` du terminal, formulations de
 /// CLIENT-INTEGRATION §10 « Client-side faults »).
 enum PasskeyFault: Equatable, Sendable {
     /// Ce téléphone ne sait pas faire de passkey (pas de code d'accès, API absente).
@@ -49,9 +49,9 @@ struct PasskeySigner: Equatable, Sendable {
 }
 
 /// Fonctions pures de WebAuthn pour le signataire passkey : aucune entrée/sortie, aucune API du système,
-/// aucun stockage. Portage de `reference/terminal/src/chain/passkey/webauthn.ts`.
+/// aucun stockage. Portage du terminal.
 ///
-/// Trois écarts assumés par rapport au terminal, tous notés dans DESIGN_NOTES §17 :
+/// Trois écarts assumés par rapport au terminal :
 ///
 /// - **Le `rpId` est toujours `chimpdao.xyz`.** Le terminal choisit entre le domaine et `localhost`
 ///   selon l'hôte qui a servi la page (`rpIdFor`) ; une app iOS ne sert aucune page, son `rpId` vient
@@ -75,7 +75,7 @@ enum PasskeyWebAuthn {
     static let credentialIDBytes = 1...255
     /// Nombre de passkeys qu'un compte peut tenir (`MAX_PASSKEYS` de `contracts/account/src/lib.rs`,
     /// §11, erreur `#509`). **Trois** depuis le commit `6fd7523` des contrats (« three passkeys at most ») :
-    /// la valeur de huit de DESIGN_NOTES §17 est périmée. Compté avant la feuille des passkeys, pour ne
+    /// l'ancienne valeur de huit est périmée. Compté avant la feuille des passkeys, pour ne
     /// pas créer une passkey que le compte refuserait ensuite.
     static let maxPasskeys = 3
     /// Longueurs d'`authenticator_data` que le contrat accepte (§11).

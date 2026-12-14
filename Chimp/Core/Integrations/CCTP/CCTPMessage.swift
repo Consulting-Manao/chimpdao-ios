@@ -2,7 +2,7 @@ import Foundation
 import stellarsdk
 
 /// Message Circle CCTP V2 (tranche 2, D4), lu tel que l'attestation de Circle le fige : c'est ce que reçoit
-/// `CctpForwarder.mint_and_forward(message, attestation)` sur Stellar. **Absent de `reference/`** : écrit d'après la
+/// `CctpForwarder.mint_and_forward(message, attestation)` sur Stellar. **Absent du terminal** : écrit d'après la
 /// documentation de Circle (« CCTP on Stellar », hook data du forwarder) et vérifié octet par octet sur de vrais transferts
 /// Ethereum Sepolia → Stellar finalisés sur testnet (`CCTPMessageTests`).
 ///

@@ -2,7 +2,7 @@ import Foundation
 import stellarsdk
 
 /// Soroswap comme protocole d'échange : portage du chemin de lecture et de `runSwap`
-/// (`reference/terminal/src/modules/earn/soroswap/view.ts` et `soroswap.ts`).
+/// du terminal.
 ///
 /// - Devis : `router.router_get_amounts_out(montant, chemin)`, l'arithmétique du router lui-même (jamais recalculée ici).
 /// - Paire : `router.router_pair_for(a, b)`, vérifiée (`token_0` est l'un des deux actifs) et gardée en mémoire, comme

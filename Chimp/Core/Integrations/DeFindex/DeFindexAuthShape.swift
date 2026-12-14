@@ -1,8 +1,7 @@
 import Foundation
 import stellarsdk
 
-/// Ce qu'un vault DeFindex fait signer à son déposant : portage de `defindexAuthShape`
-/// (`reference/terminal/src/modules/earn/defindex/auth.ts`).
+/// Ce qu'un vault DeFindex fait signer à son déposant : portage de `defindexAuthShape` du terminal.
 ///
 /// `deposit(amounts_desired, amounts_min, from, invest)` prend `amounts_desired[0]` de l'actif du vault à `from` (vaults
 /// à un seul actif : une prise, de ce montant exactement, vérifié par simulation sur testnet le 2026-10-14).

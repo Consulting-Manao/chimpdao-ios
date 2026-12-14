@@ -1,7 +1,7 @@
 import Foundation
 import stellarsdk
 
-/// Les appels du vault xSolvBTC de Solv, construits et relus (décision de Barth du 2026-11-05). **Absent de `reference/`.**
+/// Les appels du vault xSolvBTC de Solv, construits et relus (décision de Barth du 2026-11-05). **Absent du terminal.**
 /// Interfaces lues dans les wasm qui tournent sur le mainnet le 2026-11-05 : vault `CATBHFGH…` (`7e2328d8…`), jetons
 /// SolvBTC `CBIJBDNZ…` et xSolvBTC `CAUP7NFA…` (`f1107839…`, source `solv-finance/SolvBTC-Stellar-Contract`, vérifiée par
 /// stellar.expert), oracle de NAV `CD2KTWZ3…`.

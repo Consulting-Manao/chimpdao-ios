@@ -2,8 +2,8 @@ import CryptoKit
 import Foundation
 import stellarsdk
 
-/// Contrat `pocket-factory` : « quelle est la Pocket de cette puce ? » (ARCHITECTURE §2.3).
-/// Portage de `lookupPocket` (`reference/terminal/src/chain/pocket.ts`) et de `predictPocket` (`provisioning.ts`).
+/// Contrat `pocket-factory` : « quelle est la Pocket de cette puce ? ».
+/// Portage de `lookupPocket` et de `predictPocket` (`provisioning.ts`).
 struct PocketFactoryClient {
     let client: SorobanClient
     let contract: String

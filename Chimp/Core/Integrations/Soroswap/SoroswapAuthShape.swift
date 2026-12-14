@@ -1,8 +1,7 @@
 import Foundation
 import stellarsdk
 
-/// Ce que le router Soroswap fait signer : portage de `soroswapAuthShape`
-/// (`reference/terminal/src/modules/earn/soroswap/auth.ts`).
+/// Ce que le router Soroswap fait signer : portage de `soroswapAuthShape` du terminal.
 ///
 /// Chaque jambe envoie des jetons **à la paire**, pas au router appelé, et l'adresse de la paire n'est dans aucun
 /// argument : elle est lue avant (`router_pair_for`) et donnée à la forme. Vérifié par simulation sur testnet

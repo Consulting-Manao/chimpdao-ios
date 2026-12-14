@@ -3,7 +3,7 @@ import Foundation
 import stellarsdk
 
 /// Adaptateurs factices pour le simulateur, les aperçus et les tests : l'UI des intégrations tourne sans réseau ni carte
-/// (CLAUDE.md : tout service de `Core/` a une implémentation Mock). Leurs contrats sont des adresses inventées, dérivées
+/// (tout service de `Core/` a une implémentation Mock). Leurs contrats sont des adresses inventées, dérivées
 /// d'un libellé : aucune ne correspond à un vrai protocole, rien de ce qu'ils construisent n'est jamais envoyé.
 enum MockIntegrationAddress {
     /// Une adresse C valide, dérivée de `label` (`sha256`), qui n'existe sur aucun réseau.

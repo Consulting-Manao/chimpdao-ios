@@ -15,12 +15,12 @@ extension ActivityEventSource {
 
 extension SorobanClient: ActivityEventSource {}
 
-/// Historique lu sur la chaîne. Portage de `backfillChainHistory` (`reference/terminal/src/lib/chain-history.ts`) :
+/// Historique lu sur la chaîne. Portage de `backfillChainHistory` :
 /// les événements `transfer` des SAC où un tiroir du compte est l'expéditeur ou le destinataire, sur les ~7 jours que le
 /// RPC garde (`getEvents`, **aucun autre service**), ajoutés à l'historique du téléphone ; une transaction déjà connue
 /// n'est pas relue (la ligne du téléphone fait foi).
 ///
-/// Écarts (DESIGN_NOTES §13) :
+/// Écarts :
 /// - seuls les événements des SAC **XLM et USDC** sont gardés (décision de Barth du 2026-09-30) : le terminal accepte un
 ///   `transfer` émis par n'importe quel contrat, donc un faux paiement reçu. Le filtre est fait ici, sur l'adresse du
 ///   contrat émetteur (fixée par Stellar), et non dans la requête : mesuré sur testnet, la requête filtrée par contrat est
@@ -179,7 +179,7 @@ struct ChainActivityHistory {
     static let transferTopic = symbolTopic("transfer")
     static let clawbackTopic = symbolTopic("clawback")
     static let cardAddedTopic = symbolTopic("card_added")
-    /// Même événement renommé `add_card` par le contrat de compte mis à jour (`reference/chimp-contracts` e9e6c84,
+    /// Même événement renommé `add_card` par le contrat de compte mis à jour (`chimpdao-contracts` e9e6c84,
     /// `events::AddCard { key }`) : les anciens comptes émettent `card_added`, les nouveaux `add_card`. Les deux sont lus.
     static let addCardTopic = symbolTopic("add_card")
 

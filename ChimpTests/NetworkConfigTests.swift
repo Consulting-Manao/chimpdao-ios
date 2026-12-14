@@ -30,7 +30,7 @@ struct NetworkConfigTests {
 
     /// Ces valeurs engagent de l'argent **réel**. Le test les épingle pour qu'une modification soit un
     /// geste conscient et non un accident : elles viennent de
-    /// `reference/chimp-contracts/.config/stellar/*_mainnet*` et de `docs/MAINNET-MIGRATION.md`.
+    /// `chimpdao-contracts/.config/stellar/*_mainnet*` et de `chimpdao-contracts/docs/MAINNET-MIGRATION.md`.
     @Test("Mainnet : les contrats migrés, le Worker partagé et le payeur de frais")
     func mainnetValues() throws {
         let config = try ChimpNetworkConfig.mainnetDraft.complete()

@@ -4,7 +4,7 @@ import Testing
 
 /// Règle de l'app (2026-10-14, validée par Barth) : **aucun montant 128 bits nu en paramètre d'une fonction ou d'une
 /// closure `async`**, dans tout `Chimp/`. Swift 6.3.3 (Xcode 26.6), en Debug, corrompt la moitié haute d'un `Int128`
-/// passé à une fonction `async` après d'autres paramètres (DESIGN_NOTES §13) ; un montant passe par `TokenAmount`.
+/// passé à une fonction `async` après d'autres paramètres ; un montant passe par `TokenAmount`.
 ///
 /// Deux vérifications :
 /// 1. le code source : un `Int128` / `UInt128` dans les paramètres d'une fonction ou d'une closure `async` est refusé,

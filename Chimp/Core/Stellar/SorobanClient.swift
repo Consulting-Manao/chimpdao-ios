@@ -59,7 +59,7 @@ extension StellarError: LocalizedError {
 }
 
 /// Client Soroban minimal : construire, simuler, assembler, envoyer et attendre une transaction.
-/// Portage de `reference/terminal/src/chain/soroban.ts` (`builderFor`, `simulateOutcome`, `simulateValue`,
+/// Portage de `soroban.ts` du terminal (`builderFor`, `simulateOutcome`, `simulateValue`,
 /// `submit`) et de l'assemblage de `prepareTransaction` du SDK JS (`assembleTransaction`).
 struct SorobanClient {
     let config: ChimpNetworkConfig

@@ -1,8 +1,8 @@
 import Foundation
 import stellarsdk
 
-/// Encodage ScVal des types partagés des contrats (ARCHITECTURE §2.2).
-/// Portage de `reference/terminal/src/chain/chip-auth.ts` : `scCurve`, `scUpgradePolicy`, `scMap`,
+/// Encodage ScVal des types partagés des contrats.
+/// Portage du terminal : `scCurve`, `scUpgradePolicy`, `scMap`,
 /// `scChipAuthK1`, `scChipAuthR1`, `scCardSigner`. Octets comparés au terminal dans les tests.
 enum ChipAuthEncoding {
     /// `Curve` : `Vec[Symbol("Secp256k1")]` ou `Vec[Symbol("Secp256r1")]`.
@@ -56,7 +56,7 @@ enum ChipAuthEncoding {
     }
 
     /// `AccountProof::Webauthn(WebauthnAuth { authenticator_data, client_data_json, signature })`.
-    /// Portage de `scAccountProofWebauthn` de `reference/terminal/src/chain/passkey/account-proof.ts`.
+    /// Portage de `scAccountProofWebauthn` du terminal.
     static func accountProofWebauthn(
         authenticatorData: Data,
         clientDataJSON: Data,

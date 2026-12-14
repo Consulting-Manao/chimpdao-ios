@@ -44,7 +44,7 @@ struct RemoveCardProblem: Equatable {
 
 /// ViewModel de G6 (retirer une carte) et G7 (carte perdue) : `account.remove_card(clé)`, portage de `removeCard` (`chain/provisioning.ts`) et `startRemoveCard` (`useCardCeremonies.ts`) pour la
 /// partie Stellar. G6 : la carte retirée signe elle-même (terminal). G7 : une **autre** carte ou une passkey du compte
-/// approuve (le contrat accepte n'importe quel signataire ; absent du terminal, DESIGN_NOTES §13), le choix s'il a les
+/// approuve (le contrat accepte n'importe quel signataire ; absent du terminal), le choix s'il a les
 /// deux. Dernier signataire (G5, aucune autre carte ni passkey) : refusé avant toute signature. Ne fait aucune crypto :
 /// `RemoveCardService` (chaîne), `ChipSigner` (carte) et `PasskeyMainSigning` (passkey).
 @Observable

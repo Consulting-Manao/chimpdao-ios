@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import ChimpDAO
 
-/// Changer le PIN d'une Infineon. ⚠️ CHANGE PIN n'est pas dans `reference/` : APDU et statuts du manuel Infineon
+/// Changer le PIN d'une Infineon. ⚠️ CHANGE PIN n'est pas dans le bridge : APDU et statuts du manuel Infineon
 /// « Blockchain Security 2Go Starter Kit », Edition 2019-03-10, §3.3 et §4.3.3.3 (journal du 2026-09-30).
 struct ChangePINTests {
     private let key = MockChipReader.secp256k1Key

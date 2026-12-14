@@ -2,7 +2,7 @@ import Foundation
 import Security
 
 /// Commandes de la NXP MIFARE DUOX (P-256), lecture seule de la clé.
-/// Portage de `reference/nfc-bridge/server/chips/duox.js` : commandes natives DESFire enveloppées
+/// Portage du bridge : commandes natives DESFire enveloppées
 /// en ISO 7816 (CLA `90`), certificat X.509 d'origine dans le fichier 1 du PICC, clé publique dans son SPKI.
 /// Clé préchargée en usine : pas de PIN et pas de génération de clé sur cette puce.
 enum Duox {
@@ -202,7 +202,7 @@ extension Duox {
         try await expectOK(native(transport, selectPICCAPDU), command: "SelectApplication")
         let challenge = digest.prefix(16)
         let (rndB, raw) = try parseInternalAuthenticate(try await transport.send(internalAuthenticateAPDU(challenge: Data(challenge))))
-        // Le terminal compte sur le bridge pour le low-S P-256 (ARCHITECTURE §3.1) : on l'applique ici.
+        // Le terminal compte sur le bridge pour le low-S P-256 : on l'applique ici.
         return .p256(signature: try SignatureEncoding.lowS(raw, curve: .p256), rndB: rndB)
     }
 }

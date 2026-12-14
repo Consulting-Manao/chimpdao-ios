@@ -1,6 +1,6 @@
 import Foundation
 
-/// CHANGE PIN de l'Infineon 2Go. ⚠️ **Absent de `reference/`** : commande lue dans le manuel Infineon « Blockchain
+/// CHANGE PIN de l'Infineon 2Go. ⚠️ **Absent du bridge** : commande lue dans le manuel Infineon « Blockchain
 /// Security 2Go Starter Kit », Edition 2019-03-10, §3.3 et §4.3.3.3 (journal du 2026-09-30). À faire valider par Pamphile.
 ///
 /// `00 42 00 00 <Lc> <Lcur> <PIN actuel> <Lnew> <nouveau PIN> 08`, Lc = Lcur + Lnew + 2. La carte vérifie le PIN actuel,

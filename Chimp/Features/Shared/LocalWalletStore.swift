@@ -1,7 +1,7 @@
 import Foundation
 
 /// Ce que l'app garde sur le téléphone. **Aucun secret** (règle 1) : des adresses et des clés publiques, déjà
-/// publiques sur la chaîne, plus le prénom et le nom des cartes (décision du 2026-09-29, DESIGN_NOTES §12).
+/// publiques sur la chaîne, plus le prénom et le nom des cartes (décision du 2026-09-29).
 /// Jamais de PIN, de PUK, de clé privée ni de seed.
 struct LocalWallet: Codable, Equatable {
     static let currentVersion = 1
@@ -18,7 +18,7 @@ struct LocalWallet: Codable, Equatable {
     var cardHints: [CardHint] = []
     /// Paiement signé dont l'issue n'est pas encore certaine (envoyé sans confirmation, ou autorisation encore valable).
     /// Tant qu'il est là, Envoyer rouvre son écran d'état au lieu d'un nouvel envoi : jamais de double paiement, même
-    /// après un redémarrage de l'app (décision de Barth, DESIGN_NOTES §12 et question 16).
+    /// après un redémarrage de l'app (décision de Barth).
     var pendingSend: PendingSend?
     /// Comptes fermés par « Disconnect this phone », avec les noms et couleurs de leurs cartes : une reconnexion au même
     /// compte les retrouve sans rien redemander (demande de Barth du 2026-09-30). Données publiques et noms, comme
@@ -186,7 +186,7 @@ struct SavedCard: Codable, Equatable, Identifiable {
     var id: String { publicKey }
 }
 
-/// `CardHint` de `reference/terminal/src/session/cardHint.ts` : un **indice**, jamais une autorité.
+/// `CardHint` du terminal : un **indice**, jamais une autorité.
 /// Chaque entrée est la copie d'une réponse que `has_card` a déjà donnée, et chaque lecture est revérifiée
 /// par `has_card` avant de servir. Il existe parce que `account.add_card` n'écrit aucun pointeur on-chain :
 /// une carte ajoutée à un compte ne le retrouve que grâce à lui.

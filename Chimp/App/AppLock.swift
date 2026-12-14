@@ -199,7 +199,7 @@ final class AppLock {
         }
         if authenticator.kind() == .unavailable {
             // Plus de code sur l'iPhone : impossible de vérifier qui ouvre l'app. Celui qui l'a retiré avait l'iPhone
-            // déverrouillé ; le compte s'ouvre et son réglage se coupe (DESIGN_NOTES §12).
+            // déverrouillé ; le compte s'ouvre et son réglage se coupe.
             try? session.setOpensWithFaceID(false)
             isLocked = false
             return

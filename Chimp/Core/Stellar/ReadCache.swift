@@ -1,7 +1,7 @@
 import Foundation
 
 /// Mémoire courte des lectures sur la chaîne (soldes, positions, cartes d'un compte), pour que passer du Wallet à Envoyer,
-/// Swap ou Grow ne refasse pas les mêmes simulations. Portage de `reference/terminal/src/chain/read-cache.ts` :
+/// Swap ou Grow ne refasse pas les mêmes simulations. Portage du `read-cache` du terminal :
 ///
 /// - Toute écriture réussie vide tout (`invalidate`, appelé par `SorobanClient.submitAndWait`, le seul passage de tous les
 ///   envois) : l'app ne montre jamais les chiffres d'avant une opération.

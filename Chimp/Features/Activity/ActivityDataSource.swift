@@ -1,6 +1,6 @@
 import Foundation
 
-/// Un tiroir du compte, nommé comme sur le téléphone (glossaire, DESIGN_NOTES §1.2).
+/// Un tiroir du compte, nommé comme sur le téléphone (glossaire).
 struct ActivityDrawer: Equatable, Identifiable, Sendable {
     let address: String
     /// Nom court des pastilles et des lignes : « Main », « Jungle ».

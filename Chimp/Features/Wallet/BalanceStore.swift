@@ -3,7 +3,7 @@ import Foundation
 /// Derniers soldes lus de chaque compte, pour que le Wallet s'affiche tout de suite au lancement, puis se relise sur la
 /// chaîne (demande de Barth du 2026-11-04). **Affichage seulement** : aucun envoi ne s'en sert, chacun relit la chaîne
 /// avant de signer. Des montants, aucun secret ; protégés comme l'historique (`completeFileProtection`), effacés par
-/// « Erase everything on this phone ». Écart avec le terminal, qui ne garde rien d'un lancement à l'autre (DESIGN_NOTES §13).
+/// « Erase everything on this phone ». Écart avec le terminal, qui ne garde rien d'un lancement à l'autre.
 protocol BalanceStore: AnyObject {
     /// Les derniers soldes lus de ce compte, `nil` s'il n'y en a pas (ou si le fichier est illisible).
     func snapshot(of account: String) -> WalletSnapshot?

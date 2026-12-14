@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Icône d'un actif : le vrai logo de chaque jeton, dans un carré arrondi (demande de Barth du 2026-11-10, remplace les
-/// dessins de DESIGN_NOTES §2.4).
+/// dessins précédents).
 enum ChimpAssetGlyph: Equatable {
     case usdc
     case xlm

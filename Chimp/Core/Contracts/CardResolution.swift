@@ -1,7 +1,7 @@
 import Foundation
 import stellarsdk
 
-/// État d'une carte sur la chaîne (`CardState` de `reference/terminal/src/chain/provisioning.ts`).
+/// État d'une carte sur la chaîne (`CardState` du terminal).
 struct CardState: Equatable, Sendable {
     /// Pocket déployée, ou `nil` si la carte n'a jamais été enregistrée.
     let pocket: String?
@@ -14,7 +14,7 @@ struct CardState: Equatable, Sendable {
     let nftOwner: String?
 }
 
-/// Ce qu'une carte tapée se révèle être (`CardResolution` de `reference/terminal/src/chain/resolve.ts`).
+/// Ce qu'une carte tapée se révèle être (`CardResolution` du terminal).
 enum CardResolution: Equatable, Sendable {
     enum CandidateSource: String, Equatable, Sendable {
         /// Compte mémorisé sur le téléphone pour cette carte.

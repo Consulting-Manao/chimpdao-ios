@@ -2,8 +2,8 @@ import CryptoKit
 import Foundation
 import stellarsdk
 
-/// Contrat `account` : le Main account, partagé par toutes les cartes du compte (ARCHITECTURE §2.3 et §3.5).
-/// Portage de `ensureAccount` / `deployAccount` et de `hasCard` (`reference/terminal/src/chain/provisioning.ts`).
+/// Contrat `account` : le Main account, partagé par toutes les cartes du compte.
+/// Portage de `ensureAccount` / `deployAccount` et de `hasCard`.
 ///
 /// L'adresse est déterministe : déployeur = **payeur de frais** (compte G), sel = `sha256(clé publique)`.
 /// Le déploiement ne demande aucune signature de la puce : la carte fondatrice est passée au constructeur.

@@ -35,7 +35,7 @@ struct ScanRules: Equatable {
     }
 }
 
-/// Lit le contenu d'un code QR scanné en C1 (hors `reference/` : le terminal ne scanne pas ; DESIGN_NOTES §13) :
+/// Lit le contenu d'un code QR scanné en C1 (absent du terminal, qui ne scanne pas) :
 /// - une adresse seule, G, M ou C, vérifiée comme une adresse collée (`StellarAddressParser`) ;
 /// - un lien de paiement SEP-7 `web+stellar:pay?destination=…`, avec `amount`, `asset_code`, `asset_issuer`,
 ///   `memo` + `memo_type=MEMO_ID` facultatifs.

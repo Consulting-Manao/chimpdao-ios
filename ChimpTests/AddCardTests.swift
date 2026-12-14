@@ -3,7 +3,7 @@ import Testing
 import stellarsdk
 @testable import ChimpDAO
 
-/// Ajouter une carte (ARCHITECTURE §3.12) : `add_card` (ordre 2) comparé au terminal, puis les parcours G1 → G3
+/// Ajouter une carte : `add_card` (ordre 2) comparé au terminal, puis les parcours G1 → G3
 /// (Wallet) et A8 → A9 (rejoindre) sur une fausse chaîne.
 struct AddCardTests {
     private let account = "CDU45A6K2WTMLRDUEQ7SXGOUICJVRWSLZCYPLWB7W6FVQLD7LPNRVVFR"

@@ -5,7 +5,7 @@ import UIKit
 /// destinataires récents. Aucune carte demandée ici.
 ///
 /// « Scan QR » (maquette) : la caméra lit une adresse ou un lien de paiement SEP-7 (`ScannedCodeParser`). Pas de
-/// « Show their code » pour l'instant. Pas de « name » ni de « handle » : la fédération (`maya*chimp.xyz`) est hors référence (DESIGN_NOTES §10, point 12).
+/// « Show their code » pour l'instant. Pas de « name » ni de « handle » : la fédération (`maya*chimp.xyz`) est hors référence.
 struct SendRecipientView: View {
     @Bindable var model: SendFlowModel
     /// Bouton retour affiché seulement si une action est fournie.

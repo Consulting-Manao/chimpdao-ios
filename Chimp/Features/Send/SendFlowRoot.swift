@@ -84,7 +84,7 @@ enum SendMockSettings {
     }
 
     /// Ordre PIN / tap. TODO(ordre PIN / tap) : figé en Release sur « PIN puis tap » tant que Barth n'a pas
-    /// tranché après le test avec une vraie carte (DESIGN_NOTES §12, question 1).
+    /// tranché après le test avec une vraie carte.
     static var signingOrder: SigningOrder {
         #if DESIGN_CATALOG
         stored(signingOrderKey) ?? .pinThenTap

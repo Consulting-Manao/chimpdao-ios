@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import ChimpDAO
 
-/// Débloquer une Infineon avec son PUK. ⚠️ UNLOCK PIN n'est pas dans `reference/` : APDU et statuts relevés dans la
+/// Débloquer une Infineon avec son PUK. ⚠️ UNLOCK PIN n'est pas dans le bridge : APDU et statuts relevés dans la
 /// bibliothèque officielle d'Infineon `BlockchainSecurity2Go-Python-Library` (`blocksec2go/commands.py`,
 /// `unlock_pin`, et `blocksec2go/cli/unlock_pin.py`), source autorisée par Pamphile le 2026-12-09.
 struct UnlockPINTests {

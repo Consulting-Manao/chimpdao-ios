@@ -4,7 +4,7 @@ import Testing
 @testable import ChimpDAO
 
 /// Tranche 2, phase 3, étape 1 : appels Aquarius et leur forme d'autorisation (`AquariusCalls`, `AquariusAuthShape`).
-/// Aquarius n'est pas dans `reference/` : les arbres attendus sont ceux que le testnet a rendus le 2026-10-14 par
+/// Aquarius n'est pas dans le terminal : les arbres attendus sont ceux que le testnet a rendus le 2026-10-14 par
 /// simulation « recording » (rien de signé), pour le Main account `CCDO6J…DDYB`, router `CBCFTQSP…`, pool XLM/USDC à
 /// 0,3 % `CAYBMZYJ…` (`pool_index` `9ac7a9cd…`), pool USDC/CETES `CBJPT2SC…`.
 struct AquariusCallsTests {

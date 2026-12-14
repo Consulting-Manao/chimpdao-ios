@@ -3,7 +3,7 @@ import SwiftUI
 /// Onglet Activity (I1, maquette « tickets de caisse » du 2026-09-30) : un ticket par journée, les plus récentes d'abord,
 /// filtres par tiroir, paiement en attente en haut ; toucher une ligne ouvre son reçu.
 ///
-/// États absents de la maquette (textes proposés, DESIGN_NOTES §12) : chargement (ticket squelette), vide, erreur réseau
+/// États absents de la maquette (textes proposés) : chargement (ticket squelette), vide, erreur réseau
 /// (sans rien : message + « Try again » ; avec des lignes gardées : bandeau + « Retry »), lecture en cours.
 struct ActivityView: View {
     @Bindable var model: ActivityViewModel

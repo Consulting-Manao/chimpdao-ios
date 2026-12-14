@@ -89,7 +89,7 @@ struct AddCardFlowView: View {
         sound(for: kind) == .hurt ? .stop : .head
     }
 
-    /// Messages de Chimpy (textes proposés, DESIGN_NOTES §12).
+    /// Messages de Chimpy (textes proposés).
     static func message(for kind: AddCardProblem.Kind) -> LocalizedStringKey {
         switch kind {
         case .card(let kind): CardReadingView.message(for: kind)

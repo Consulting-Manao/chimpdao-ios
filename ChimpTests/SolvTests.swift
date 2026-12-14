@@ -3,7 +3,7 @@ import stellarsdk
 import Testing
 @testable import ChimpDAO
 
-/// Solv (xSolvBTC) et les jetons à 8 décimales. Vecteurs : la copie de test du 2026-11-05 (`tools/grow-testnet`), NAV du
+/// Solv (xSolvBTC) et les jetons à 8 décimales. Vecteurs : la copie de test du 2026-11-05, NAV du
 /// mainnet relevée le même jour (1,00000000, 8 décimales), formule `calculate_mint_amount` du vault
 /// (`solv-finance/SolvBTC-Stellar-Contract`, `vault/src/vault.rs`).
 struct SolvTests {

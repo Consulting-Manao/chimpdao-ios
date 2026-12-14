@@ -3,7 +3,7 @@ import stellarsdk
 
 /// Les appels du contrôleur XOXNO, construits et relus (phase 7, décisions de Barth du 2026-10-16 : dépôt et retrait
 /// seulement, jamais d'emprunt). Signatures lues dans la spécification du contrat déployé sur testnet (code `52ed959d…`) et
-/// dans `XOXNO/rs-lending-xlm` (`interfaces/controller`). **Absent de `reference/`.**
+/// dans `XOXNO/rs-lending-xlm` (`interfaces/controller`). **Absent du terminal.**
 ///
 /// - `supply(caller, account_id, spoke_id, [(HubAssetKey, montant)]) -> u64` : `account_id = 0` crée la position (et son
 ///   jeton) ; sinon on ajoute à la position existante du tiroir.

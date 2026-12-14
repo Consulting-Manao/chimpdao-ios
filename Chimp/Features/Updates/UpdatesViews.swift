@@ -70,7 +70,7 @@ struct UpdateFlowView: View {
         }
     }
 
-    /// Textes proposés (pas de maquette), DESIGN_NOTES §15.
+    /// Textes proposés (pas de maquette).
     static func message(for kind: UpdateProblem.Kind, row: UpdatesModel.Row) -> LocalizedStringKey {
         switch kind {
         case .card(let kind): CardReadingView.message(for: kind)

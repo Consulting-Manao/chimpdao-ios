@@ -85,7 +85,7 @@ struct RemoveCardFlowView: View {
         model.mode == .remove ? "Tap your \(model.target.name) card" : "Tap another of your cards"
     }
 
-    /// Textes proposés (absents de la maquette), DESIGN_NOTES §12.
+    /// Textes proposés (absents de la maquette),
     static func message(for kind: RemoveCardProblem.Kind, card: String) -> LocalizedStringKey {
         switch kind {
         case .card(let kind): CardReadingView.message(for: kind)

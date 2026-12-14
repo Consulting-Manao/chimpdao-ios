@@ -1,6 +1,6 @@
 import Foundation
 
-/// SET PIN de l'Infineon 2Go : portage de `setPin()` de `reference/nfc-bridge/server/chips/infineon2go.js`.
+/// SET PIN de l'Infineon 2Go : portage de `setPin()` du bridge.
 /// `00 40 00 00 <Lc> <PIN en UTF-8> 08` → la carte renvoie le **PUK (8 octets), une seule fois**.
 /// Utilisé seulement par l'onboarding (décision du 2026-09-29 : PIN obligatoire, choisi par l'utilisateur).
 /// Garde plus stricte que le bridge : jamais envoyé à une carte dont le SELECT dit « PIN déjà actif ».

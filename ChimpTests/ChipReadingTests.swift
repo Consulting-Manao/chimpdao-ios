@@ -3,7 +3,7 @@ import Testing
 @testable import ChimpDAO
 
 /// Lecture des cartes (étape A) : octets des APDU et décodage des réponses, comparés à
-/// `reference/nfc-bridge/server/chips/infineon2go.js` et `duox.js`.
+/// `infineon2go.js` et `duox.js` du bridge.
 /// Les cartes sont simulées par de faux transports : aucun NFC ici.
 struct ChipReadingTests {
 

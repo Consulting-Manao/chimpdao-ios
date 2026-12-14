@@ -4,7 +4,7 @@ import Observation
 /// ViewModel de Recevoir (D1) : charge les tiroirs et leurs adresses, gère le choix du tiroir,
 /// la copie et les états. Ne fait aucun calcul crypto et ne connaît que le protocole `ReceiveDataSource`.
 ///
-/// Rien à signer ici : recevoir ne demande jamais la carte (ARCHITECTURE §3.8).
+/// Rien à signer ici : recevoir ne demande jamais la carte.
 @Observable
 final class ReceiveViewModel {
     enum Phase: Equatable {

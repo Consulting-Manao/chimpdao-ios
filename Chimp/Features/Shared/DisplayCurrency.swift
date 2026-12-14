@@ -3,7 +3,7 @@ import Foundation
 /// Devise d'affichage du Wallet et des pages de tiroir (I3 « Show amounts in »). **Ne change que l'affichage** : les
 /// montants signés, envoyés et ceux de l'Activity restent ceux des actifs réellement bougés.
 /// Liste de la maquette I3, **limitée aux devises cotées par Reflector** comme `listDenominations` du terminal : le franc
-/// suisse de la maquette est retiré, le flux FX ne le cote pas (vérifié le 2026-09-30, DESIGN_NOTES §13).
+/// suisse de la maquette est retiré, le flux FX ne le cote pas (vérifié le 2026-09-30).
 enum DisplayCurrency: String, CaseIterable, Identifiable, Sendable, Codable {
     case usd, eur, gbp, jpy
     /// « Show everything in XLM ».
@@ -50,11 +50,11 @@ enum DisplayCurrency: String, CaseIterable, Identifiable, Sendable, Codable {
     }
 
     /// Décimales affichées, **toujours coupées, jamais arrondies** (comme `fromUnits` du terminal). Le terminal en montre
-    /// 2 partout ; le yen n'en a pas (adaptation, DESIGN_NOTES §13).
+    /// 2 partout ; le yen n'en a pas (adaptation).
     var fractionDigits: Int { self == .jpy ? 0 : 2 }
 }
 
-/// Montants convertis dans la devise d'affichage : portage de `netWorthIn` (`reference/terminal/src/chain/prices.ts`),
+/// Montants convertis dans la devise d'affichage : portage de `netWorthIn`,
 /// sans les dettes (l'app n'emprunte pas). Somme exacte des avoirs × prix en dollars, divisée par le prix en dollars de
 /// la devise, coupée à 7 décimales (`in7`) puis aux décimales de la devise (`fromUnits(…, 2)`), vers zéro. Un avoir non
 /// nul sans prix, ou une devise sans prix : **pas de montant** (« a total that quietly skips a holding is a lie ») ; l'écran affiche alors les montants par actif.

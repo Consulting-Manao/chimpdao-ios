@@ -5,7 +5,7 @@ import SwiftUI
 ///
 /// États : chargement, erreur réseau (« Try again »), Main, wallet d'une carte, un seul tiroir (pas de choix),
 /// adresse copiée (« Copied! », retour haptique, annonce VoiceOver).
-/// Bulle d'avertissement et bandeau « seule cette carte… » retirés à la demande de Barth (DESIGN_NOTES §12, décisions).
+/// Bulle d'avertissement et bandeau « seule cette carte… » retirés à la demande de Barth.
 struct ReceiveView: View {
     @Bindable var model: ReceiveViewModel
     /// Bouton retour affiché seulement si une action est fournie.

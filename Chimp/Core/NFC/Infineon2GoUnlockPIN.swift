@@ -2,7 +2,7 @@ import Foundation
 
 /// UNLOCK PIN de l'Infineon 2Go : rendre son PIN utilisable à une carte bloquée, avec le PUK.
 ///
-/// ⚠️ **Absente de `reference/`** : aucun des quatre dépôts n'a de commande de déblocage. Le bridge sait seulement
+/// ⚠️ **Absente du bridge et du terminal** : aucun n'a de commande de déblocage. Le bridge sait seulement
 /// *lire* `69 83` (« PIN locked »), donc jusqu'ici le PUK qu'on fait noter à l'utilisateur ne servait à rien.
 /// Commande relevée dans la bibliothèque **officielle d'Infineon** `BlockchainSecurity2Go-Python-Library`
 /// (`blocksec2go/commands.py`, fonction `unlock_pin`, et son CLI `blocksec2go/cli/unlock_pin.py`) : le code

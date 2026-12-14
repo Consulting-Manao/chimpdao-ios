@@ -1,6 +1,6 @@
 import Foundation
 
-/// Les deux puces de carte ChimpDAO (ARCHITECTURE §0).
+/// Les deux puces de carte ChimpDAO.
 enum ChipKind: String, Equatable, Sendable {
     /// Infineon Blockchain Security 2Go (`infineon2go` dans nfc-bridge).
     case infineon2Go

@@ -6,8 +6,8 @@ import Foundation
 /// **Pourquoi ce fichier n'existe pas dans le terminal.** Un navigateur donne la clé d'une nouvelle
 /// passkey directement (`getPublicKey()`, un SPKI de 91 octets que §5.4 découpe). iOS ne l'expose
 /// pas : `ASAuthorizationPublicKeyCredentialRegistration` ne porte que `rawAttestationObject`, et la
-/// clé est dedans, en CBOR. Ce fichier est donc l'adaptation minimale imposée par l'iPhone
-/// (DESIGN_NOTES §17) ; le résultat est le même point SEC1 non compressé de 65 octets, `04 ‖ X ‖ Y`.
+/// clé est dedans, en CBOR. Ce fichier est donc l'adaptation minimale imposée par l'iPhone ;
+/// le résultat est le même point SEC1 non compressé de 65 octets, `04 ‖ X ‖ Y`.
 ///
 /// Découpage lu dans l'objet d'attestation (CBOR `{fmt, attStmt, authData}`), puis dans `authData` :
 ///

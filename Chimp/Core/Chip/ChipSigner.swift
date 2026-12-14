@@ -17,7 +17,7 @@ enum ChipSignedDigest: Equatable, Sendable {
 /// Fait signer un ou plusieurs digests par la carte présente, **en un seul tap**, après avoir vérifié que
 /// c'est bien la carte attendue. Implémenté par `NFCChipSigner` (Core NFC) et `MockChipSigner` (tests, simulateur).
 ///
-/// Plusieurs digests : adaptation à l'iPhone (DESIGN_NOTES §12). Le terminal garde la carte posée sur le lecteur
+/// Plusieurs digests : adaptation à l'iPhone. Le terminal garde la carte posée sur le lecteur
 /// entre deux signatures ; sur iPhone, chaque signature demanderait un nouveau tap. L'onboarding fait donc signer
 /// la preuve de possession et `set_owner` dans la même session NFC. Les signatures sont renvoyées dans l'ordre des digests.
 protocol ChipSigner {
@@ -215,7 +215,7 @@ enum ChipSigning {
     }
 
     /// Reconnexion : lecture de la clé (même carte qu'en A2 ?) → SELECT → VERIFY PIN. Rien n'est signé.
-    /// Adaptation à l'iPhone (DESIGN_NOTES §13) : le terminal se reconnecte par simple lecture ; Barth demande le PIN
+    /// Adaptation à l'iPhone : le terminal se reconnecte par simple lecture ; Barth demande le PIN
     /// d'une Infineon (2026-09-29). Une carte sans PIN actif ou une DUOX est refusée **sans** VERIFY PIN : l'app ne
     /// demande le PIN que si la lecture d'A2 a dit « PIN actif », et une Infineon ne perd jamais son PIN.
     /// Un PIN faux coûte un essai à la carte (`63 Cx`), comme pour une signature.

@@ -64,7 +64,7 @@ struct ChimpPinPad<Middle: View>: View {
     @ViewBuilder var middle: Middle
 
     // TODO(jalon 4) : texte provisoire. Que doit faire l'utilisateur d'une carte bloquée (PUK ?) ?
-    // À écrire quand le déblocage sera décidé avec Pamphile (DESIGN_NOTES §10, points 3 et 16).
+    // À écrire quand le déblocage sera décidé avec Pamphile.
     static var defaultBlockedHelp: LocalizedStringKey { "Unlocking a card isn't available yet." }
 
     @State private var isShowingError = false

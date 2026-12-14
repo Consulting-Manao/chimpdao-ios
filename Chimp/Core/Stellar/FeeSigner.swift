@@ -2,7 +2,7 @@ import Foundation
 import stellarsdk
 
 /// Fait signer les frais d'une transaction par le payeur de frais de ChimpDAO. L'app ne détient aucune clé :
-/// elle envoie l'enveloppe au serveur de frais, qui la renvoie signée **sans la soumettre** (ARCHITECTURE §3.3).
+/// elle envoie l'enveloppe au serveur de frais, qui la renvoie signée **sans la soumettre**.
 /// Implémenté par `WorkerFeeSigner` (le Worker) et `MockFeeSigner` (tests, simulateur).
 protocol FeeSigner {
     func signFees(_ transaction: Transaction, network: Network, passphrase: String) async throws -> Transaction
@@ -31,7 +31,7 @@ enum FeeSignerError: Error, Equatable, LocalizedError {
     }
 }
 
-/// Portage de `signRemotely` (`reference/terminal/src/chain/soroban.ts`) :
+/// Portage de `signRemotely` :
 /// `POST <url>` avec `{"xdr": <enveloppe base64>, "network": <passphrase>}` → `{"xdr": <enveloppe signée>}`.
 /// Un 429 est attendu une fois (délai `retry-after` s'il est > 0, plafonné à 10 s, sinon 5 s), puis signalé :
 /// l'onboarding enchaîne deux transactions et le serveur n'accepte qu'une signature toutes les 5 s par adresse IP.

@@ -2,7 +2,7 @@ import Foundation
 import stellarsdk
 
 /// Les appels du router Soroswap, construits et relus : l'opération de `runSwap`
-/// (`reference/terminal/src/modules/earn/soroswap/soroswap.ts`) et son décodage en bornes signées (`SignedTerms`).
+/// et son décodage en bornes signées (`SignedTerms`).
 enum SoroswapCalls {
     static let swapFunction = "swap_exact_tokens_for_tokens"
     /// 5 minutes (`SWAP_DEADLINE_SECS`).

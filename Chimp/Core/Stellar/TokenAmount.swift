@@ -5,7 +5,7 @@ import Foundation
 /// **Règle de l'app** : aucun `Int128` ni `UInt128` nu en paramètre d'une fonction ou d'une closure `async` ; un montant
 /// qui doit en traverser une passe par `TokenAmount`. Swift 6.3.3 (Xcode 26.6), en Debug (`-Onone`), corrompt la moitié
 /// haute d'un `Int128` passé à une fonction `async` après d'autres paramètres, et une structure qui ne contient qu'un
-/// `Int128` aussi (alignement 16) ; deux mots de 64 bits passent intacts (DESIGN_NOTES §13, 2026-10-14). La règle est
+/// `Int128` aussi (alignement 16) ; deux mots de 64 bits passent intacts (2026-10-14). La règle est
 /// vérifiée par `AsyncAmountRuleTests` (lecture du code source de `Chimp/`, et montant intact à l'exécution).
 struct TokenAmount: Hashable, Sendable, Comparable, CustomStringConvertible, ExpressibleByIntegerLiteral {
     private let high: Int64

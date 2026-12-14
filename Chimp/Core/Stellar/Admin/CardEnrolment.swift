@@ -3,8 +3,8 @@ import Foundation
 import stellarsdk
 
 /// Enregistrement (mint) d'une carte sur **testnet**, signé et payé par la clé admin — mode admin uniquement.
-/// Portage de `enrolCard` (`reference/terminal/src/modules/onboarding/enrol.ts`) et de `mintCardNft`,
-/// `readCardState`, `nftContractFor`, `predictPocket` (`reference/terminal/src/chain/provisioning.ts`).
+/// Portage de `enrolCard` et de `mintCardNft`,
+/// `readCardState`, `nftContractFor`, `predictPocket`.
 /// Une seule écriture : `nfc-nft.mint(auth, public_key, curve, Managed, nonce)` crée le NFT, la Pocket et le lien.
 /// Jamais via le serveur de frais : l'admin est la source de la transaction et la signe lui-même.
 protocol CardEnrolmentService {

@@ -61,7 +61,7 @@ final class MockReceiveDataSource: ReceiveDataSource {
     enum Scenario: String, CaseIterable, Identifiable {
         /// Maquette D1 : Main + les wallets de Jungle et Banana, testnet.
         case standard
-        /// Main seul (question 11 de DESIGN_NOTES §12 : « Main seul en V1 ? »).
+        /// Main seul (question ouverte : « Main seul en V1 ? »).
         case mainOnly
         /// Comme la maquette, sur mainnet : pas de badge Testnet.
         case mainnet

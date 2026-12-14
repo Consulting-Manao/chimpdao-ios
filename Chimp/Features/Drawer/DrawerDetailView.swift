@@ -4,7 +4,7 @@ import SwiftUI
 /// illustré (Chimpy dans son hamac pour Main, Chimpy et la carte pour une carte), le panneau du total avec sa barre
 /// « ready » / « growing », quatre tuiles d'action, puis les listes N1b (« Ready to spend », « Growing », « This card »).
 ///
-/// Écarts avec la maquette (DESIGN_NOTES §14) : l'adresse copiable est dans le panneau (décision de Barth du
+/// Écarts avec la maquette : l'adresse copiable est dans le panneau (décision de Barth du
 /// 2026-11-12) ; toute la page défile (le bandeau part avec), pour « tirer pour rafraîchir » et les grandes tailles de
 /// texte ; le bouton retour est celui de l'app ; « Change PIN » est gardé dans « This card » ; « Give this card away »
 /// (G4) reste masqué ; l'avertissement du vault est le bloc complet de l'app (principe 6) ; les stablebonds (CETES)

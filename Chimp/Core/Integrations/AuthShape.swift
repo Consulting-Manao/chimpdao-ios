@@ -2,15 +2,15 @@ import Foundation
 import stellarsdk
 
 /// Ce qu'un contrat fait signer à une adresse, **déclaré** par le protocole : `AuthShape` de
-/// `reference/terminal/src/chain/auth-tree.ts`.
+/// `auth-tree.ts` du terminal.
 ///
 /// Une simulation « recording » découvre d'habitude les autorisations d'un appel, mais elle échoue pour une Pocket
-/// (CAP-85, ARCHITECTURE §3.3) : pour une Pocket, l'arbre doit être connu d'avance. Il l'est, parce que le contrat du
+/// (CAP-85) : pour une Pocket, l'arbre doit être connu d'avance. Il l'est, parce que le contrat du
 /// protocole le dit et qu'il ne change pas d'un appel à l'autre : un `deposit` de vault prend le montant déposé au
 /// déposant et rien d'autre, un retrait ne prend rien.
 ///
 /// Sur iPhone, la même forme sert aussi au Main account : l'arbre rendu par la simulation doit être exactement l'arbre
-/// déclaré, sinon rien n'est signé (DESIGN_NOTES §13, 2026-10-14).
+/// déclaré, sinon rien n'est signé (2026-10-14).
 protocol AuthShape {
     /// L'adresse dont `call` exige l'autorisation ; `nil` quand cette forme ne connaît pas l'appel.
     func signer(of call: ContractCall) -> String?

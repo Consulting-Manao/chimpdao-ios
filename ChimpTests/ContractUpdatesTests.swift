@@ -4,7 +4,7 @@ import stellarsdk
 @testable import ChimpDAO
 
 /// Mises à jour du code des contrats, étape 1 (lecture) : portage des cas de
-/// `reference/terminal/src/chain/updates.test.ts` et `fleet.test.ts`, mêmes valeurs.
+/// `updates.test.ts` et `fleet.test.ts` du terminal, mêmes valeurs.
 struct ContractUpdatesTests {
     // Trois versions publiées, de la plus ancienne à la plus récente, tête en dernier : la forme que rend `fleet()`.
     static let r1 = String(repeating: "11", count: 32)

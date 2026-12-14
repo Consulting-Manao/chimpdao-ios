@@ -406,7 +406,7 @@ struct SwapAmountView: View {
     }
 
     /// Actif gelé par son émetteur dans ce tiroir (lu sur la chaîne) : dit clairement, aucun devis, aucun swap. État absent
-    /// de la maquette : texte proposé, à valider (DESIGN_NOTES §12).
+    /// de la maquette : texte proposé, à valider.
     private func frozenNotice(_ asset: SendAsset) -> some View {
         let issuer = asset.issuerName ?? String(localized: "The issuer")
         return VStack(alignment: .leading, spacing: 2) {

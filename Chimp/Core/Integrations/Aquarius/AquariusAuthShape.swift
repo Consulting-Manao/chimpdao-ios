@@ -1,7 +1,7 @@
 import Foundation
 import stellarsdk
 
-/// Ce que le router Aquarius fait signer. **Hors de `reference/`** : relevé par simulation « recording » sur testnet
+/// Ce que le router Aquarius fait signer. **Absent du terminal** : relevé par simulation « recording » sur testnet
 /// (2026-10-14, Main account `CCDO6J…DDYB`, router `CBCFTQSP…`), une seule entrée d'autorisation par swap :
 ///
 /// - `swap` : router.`swap(user, …)` → pool.`swap(user, in_idx: u32, out_idx: u32, in_amount, out_min)` →

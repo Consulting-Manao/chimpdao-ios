@@ -43,7 +43,7 @@ protocol OneClickQuoting: AnyObject {
 /// L'API publique 1Click de NEAR Intents (`docs.near-intents.org`), **sans clé** (principe 1 : une API publique sans clé
 /// est tolérée pour un devis, jamais pour signer). Tranche 2, D4, voie de repli du grant : **devis seulement**. NEAR
 /// Intents n'a pas de testnet (Stellar mainnet seulement) et refuse les adresses de carte (C…, revérifié le 2026-10-15) :
-/// l'app ne demande jamais d'adresse de dépôt et ne propose aucun envoi. Absent de `reference/`.
+/// l'app ne demande jamais d'adresse de dépôt et ne propose aucun envoi. Absent du terminal.
 ///
 /// Devis : `POST /v0/quote` avec `dry: true`, `EXACT_INPUT`, remboursement `INTENTS` (aucun dépôt n'existe, donc rien
 /// n'est jamais remboursé ; on évite ainsi de donner l'adresse de quelqu'un d'autre sur la chaîne d'origine).

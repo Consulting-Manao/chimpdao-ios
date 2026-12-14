@@ -30,7 +30,7 @@ struct ChangePINProblem: Equatable {
     let technicalDetails: String
 }
 
-/// ViewModel du changement de PIN (réglages et page d'une carte). ⚠️ CHANGE PIN n'est pas dans `reference/` (manuel
+/// ViewModel du changement de PIN (réglages et page d'une carte). ⚠️ CHANGE PIN n'est pas dans le bridge (manuel
 /// Infineon) : à faire valider par Pamphile. Écran de revue, PIN actuel, nouveau PIN (deux fois), puis **un tap** qui
 /// démarre tout seul (lecture de la clé, puis CHANGE PIN), nouveau code de déblocage affiché une seule fois. Aucun PIN n'est gardé après l'écran.
 ///

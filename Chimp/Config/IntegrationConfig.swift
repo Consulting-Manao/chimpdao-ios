@@ -57,7 +57,7 @@ struct IntegrationConfig: Equatable, Sendable {
     /// montre l'évolution de son prix. Réservé aux personnes non américaines (conditions d'Ondo).
     ///
     /// Mainnet : `USDY:GAJMPX5N…TADAZ6` (home domain `ondo.finance`), révocable et clawback, SAC `CB3YA656…`. Pas de
-    /// testnet officiel : copie de test (`tools/grow-testnet`), d'un émetteur aux **mêmes pouvoirs**, avec une paire
+    /// testnet officiel : copie de test, d'un émetteur aux **mêmes pouvoirs**, avec une paire
     /// Soroswap USDC/USDY au prix RedStone du jour de sa création.
     struct Ondo: Equatable, Sendable {
         let issuer: String
@@ -67,7 +67,7 @@ struct IntegrationConfig: Equatable, Sendable {
     /// Sentora (décision de Barth du 2026-11-05) : un vault qui garde le montant déposé et paie, en fin de période, un taux
     /// publié par Sentora (récompenses réclamées avec une preuve de son serveur ; retirer avant la fin les fait perdre).
     /// Mainnet : vaults USDC `CAHEWHOP…`, XLM `CA54LVHM…`, PYUSD `CAQRAXBU…`, escrow `CCZSNGVM…`. Pas de testnet officiel :
-    /// copie de test (`tools/grow-testnet`), **le même wasm** copié depuis le mainnet (`ca6b85a1…`, escrow `f22e4a52…`).
+    /// copie de test, **le même wasm** copié depuis le mainnet (`ca6b85a1…`, escrow `f22e4a52…`).
     /// L'app propose le vault USDC (un pot par protocole) ; le vault XLM de test existe aussi.
     struct Sentora: Equatable, Sendable {
         let vault: String
@@ -80,7 +80,7 @@ struct IntegrationConfig: Equatable, Sendable {
     /// Solv (décision de Barth du 2026-11-05) : SolvBTC (du bitcoin sur Stellar, adossé 1:1) et xSolvBTC (SolvBTC qui
     /// rapporte : sa valeur en SolvBTC suit la NAV de l'oracle de Solv). Jetons SEP-41 à **8 décimales**. Mainnet : SolvBTC
     /// `CBIJBDNZ…`, xSolvBTC `CAUP7NFA…`, vault `CATBHFGH…`, oracle `CD2KTWZ3…`. Pas de testnet officiel : copie de test
-    /// (`tools/grow-testnet`), **les mêmes wasm** copiés depuis le mainnet, NAV du mainnet, paires Soroswap USDC/SolvBTC et
+    /// **les mêmes wasm** copiés depuis le mainnet, NAV du mainnet, paires Soroswap USDC/SolvBTC et
     /// SolvBTC/xSolvBTC. On entre par le vault (une signature, par le router) ; on sort par un swap (un retrait du vault
     /// exige une signature du serveur de Solv).
     struct Solv: Equatable, Sendable {
@@ -134,8 +134,8 @@ struct IntegrationConfig: Equatable, Sendable {
     /// ROZO (D4, décision de Barth du 2026-10-16) : un **intermédiaire de confiance**. L'utilisateur envoie de l'USDC depuis
     /// son propre wallet à une adresse de dépôt de ROZO ; ROZO paie ensuite le tiroir sur Stellar depuis son propre stock
     /// (un `transfer` du SAC, que la carte ne signe pas). Entre les deux, l'argent est chez ROZO. L'app ne signe jamais rien
-    /// d'une autre blockchain : elle crée la commande, montre l'adresse de dépôt et suit **sa** commande. Absent de
-    /// `reference/` ; API publique sans clé (`docs.rozo.ai`, « Testnet: Base Sepolia → Stellar »), revérifiée le 2026-10-16.
+    /// d'une autre blockchain : elle crée la commande, montre l'adresse de dépôt et suit **sa** commande. Absent du
+    /// terminal ; API publique sans clé (`docs.rozo.ai`, « Testnet: Base Sepolia → Stellar »), revérifiée le 2026-10-16.
     struct Rozo: Equatable, Sendable {
         /// API de paiement (`…/payment-api`).
         let api: URL
@@ -167,7 +167,7 @@ struct IntegrationConfig: Equatable, Sendable {
     /// (`audits/2026-11-runtime-verification.pdf` de `XOXNO/rs-lending-xlm`) et accord de Pamphile. Reste à faire : la
     /// prolongation des positions (`renew_account`) ; d'ici là, une position que rien n'a touchée depuis 120 jours s'affiche
     /// « à renouveler » et ne se retire pas depuis l'app. Adresses du dépôt `XOXNO/rs-lending-xlm`
-    /// (`configs/networks.json`), relues sur la chaîne. Absent de `reference/`.
+    /// (`configs/networks.json`), relues sur la chaîne. Absent du terminal.
     struct Xoxno: Equatable, Sendable {
         /// Le contrôleur : `supply`, `withdraw` et les lectures de position.
         let controller: String
@@ -262,18 +262,18 @@ struct IntegrationConfig: Equatable, Sendable {
             assetCodes: ["USDC", "XLM"], hubID: 1, spokeID: 1,
             ratesAPI: URL(string: "https://testnet-api.xoxno.com")!
         ),
-        // Copie de test du 2026-11-05 (`tools/grow-testnet`) : émetteur révocable + clawback, comme celui d'Ondo.
+        // Copie de test du 2026-11-05 : émetteur révocable + clawback, comme celui d'Ondo.
         ondo: Ondo(
             issuer: "GCSNYZ25ZBQJVHLOAPONBUKDXFLD5WCMETW75QNV3LO2NQMBTSUWP2DQ",
             usdy: Stablebond(code: "USDY", contract: "CBHI53SV3OMRU3TJPCUHEORL6O2OD4W4CKYUNUV2YPLLA7UYTGYEUZWI")
         ),
         redstone: redstone,
-        // Copie de test du 2026-11-05 (`tools/grow-testnet`), même wasm que le mainnet ; dépôt et retrait vérifiés.
+        // Copie de test du 2026-11-05, même wasm que le mainnet ; dépôt et retrait vérifiés.
         sentora: Sentora(
             vault: "CDGXALH6TAXVN3G26TQYMH7ORXESODQQHXL2BNGMZEC4BP5NMHMIAL2V", assetCode: "USDC", name: "Sentora USDC",
             escrow: "CD4P36A22VCGWUWV4Z6WU3SAFCJTO7HEQWF5Y6R7DWLTFKQ6TI7QHWE5"
         ),
-        // Copie de test du 2026-11-05 (`tools/grow-testnet`), mêmes wasm que le mainnet ; dépôt vérifié par le router.
+        // Copie de test du 2026-11-05, mêmes wasm que le mainnet ; dépôt vérifié par le router.
         solv: Solv(
             solvBTC: Stablebond(code: "SolvBTC", contract: "CBEBG4NVDGZ2UZXXEYZATVF77SFCLG2U2ISOLKJI7RF2TZWBQCAWJ7MU"),
             xSolvBTC: Stablebond(code: "xSolvBTC", contract: "CBO6MQP2L2GITZXPU7H7HZJU7JRH7VBBGXOQRU6NVAKXIL35AOWVOCEC"),
@@ -296,8 +296,8 @@ struct IntegrationConfig: Equatable, Sendable {
     /// - yXLM (Ultra Capital) : les intérêts partent chaque jour en paiements classiques, qui ne peuvent pas atteindre un
     ///   compte contrat ; un tiroir de l'app n'en recevrait aucun.
     ///
-    /// Absentes de
-    /// `reference/` (le terminal attend leur vérification, `contracts.ts`) : chaque adresse vient du protocole lui-même et a
+    /// Absentes du
+    /// terminal (il attend leur vérification, `contracts.ts`) : chaque adresse vient du protocole lui-même et a
     /// été relue sur la chaîne.
     static let mainnet = IntegrationConfig(
         // `public/mainnet.contracts.json` de soroswap/core. Relu le 2026-12-11 : `router.get_factory()` rend bien cette

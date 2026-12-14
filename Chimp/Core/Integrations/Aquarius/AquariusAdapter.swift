@@ -1,7 +1,7 @@
 import Foundation
 import stellarsdk
 
-/// Aquarius comme second protocole d'échange (D2). **Hors de `reference/`** : uniquement des appels de contrats, sans
+/// Aquarius comme second protocole d'échange (D2). **Absent du terminal** : uniquement des appels de contrats, sans
 /// l'API `find-path` (décision du 2026-10-14) ; fonctions et erreurs lues dans les spécifications publiées sur testnet
 /// (router `CBCFTQSP…`, pool à produit constant `CAYBMZYJ…`).
 ///

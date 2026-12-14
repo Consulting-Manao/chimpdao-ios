@@ -16,8 +16,8 @@ struct NFCChipReader: ChipReader {
 /// Une session `NFCTagReaderSession` (ISO 14443) qui attend une seule carte, la connecte,
 /// exécute une opération APDU pendant que la feuille est ouverte, puis ferme la feuille.
 /// Inspiré de `ios-app-tupui/Chimp/NFC/NFCHelper.swift`, avec deux différences voulues :
-/// - la DUOX peut être présentée par iOS comme `.miFare` (famille DESFire) plutôt que `.iso7816`
-///   (ARCHITECTURE §4.3 piège 1) : les deux sont acceptées ;
+/// - la DUOX peut être présentée par iOS comme `.miFare` (famille DESFire) plutôt que `.iso7816` :
+///   les deux sont acceptées ;
 /// - aucune erreur n'est avalée (règle 7) : annulation, délai de 60 s et erreurs radio remontent à l'appelant.
 /// La limite de 60 s est celle d'iOS : la session se ferme d'elle-même et on le signale par `.timeout`.
 final class NFCTagSession: NSObject, NFCTagReaderSessionDelegate {

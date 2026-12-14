@@ -1,7 +1,7 @@
 import Foundation
 import stellarsdk
 
-/// Ajouter une carte à un compte (ARCHITECTURE §3.12), découpé pour l'iPhone en avant / pendant / après chaque tap.
+/// Ajouter une carte à un compte, découpé pour l'iPhone en avant / pendant / après chaque tap.
 /// Portage de `assertAddable` et `startAddCard` (`modules/card/useCardCeremonies.ts`), `purseAction` et
 /// `linkCardToAccount` (`modules/card/ceremonies.ts`), `addCard` (`chain/provisioning.ts`).
 ///
@@ -183,7 +183,7 @@ struct CardMembershipClient {
 
     /// Qui approuve `remove_card` : la carte retirée elle-même (terminal, `removeCard` : « it signs its own departure »),
     /// ou, pour une carte **perdue**, n'importe quel autre signataire du compte, carte ou passkey (le contrat accepte
-    /// n'importe lequel ; absent du terminal, DESIGN_NOTES §13).
+    /// n'importe lequel ; absent du terminal).
     enum RemovalSigner: Equatable, Sendable {
         case theCardItself
         case anotherCard

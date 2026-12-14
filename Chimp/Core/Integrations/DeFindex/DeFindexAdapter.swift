@@ -2,7 +2,7 @@ import Foundation
 import stellarsdk
 
 /// DeFindex comme protocole de rendement (D1) : portage de `vaultDeposit`, `vaultWithdraw`, `discoverDefindexPositions` et
-/// `loadDefindexDetail` (`reference/terminal/src/modules/earn/defindex/`), uniquement par appels de contrats.
+/// `loadDefindexDetail`, uniquement par appels de contrats.
 ///
 /// - Lecture : `get_assets` (l'actif du vault, vérifié avant tout mouvement, `assertVaultAsset`), `balance(holder)` (parts),
 ///   `get_asset_amounts_per_shares(parts)` (valeur), `fetch_total_managed_funds` et `total_supply` (fonds gérés, valeur

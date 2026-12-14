@@ -1,7 +1,7 @@
 import Foundation
 
 /// Commandes de l'Infineon Blockchain Security 2Go (secp256k1).
-/// Portage de `reference/nfc-bridge/server/chips/infineon2go.js` : mêmes APDU, mêmes décalages.
+/// Portage du bridge : mêmes APDU, mêmes décalages.
 /// Volontairement absent : GENERATE KEY (`00 02`). Une carte sans clé est refusée (règle 6).
 enum Infineon2Go {
     /// AID de l'appli « blocksec2go » (`BLOCKCHAIN_AID` dans `server/constants.js`).
@@ -111,7 +111,7 @@ extension Infineon2Go {
     }
 
     /// SELECT puis VERIFY PIN, sans signer (reconnexion d'une carte, décision de Barth du 2026-09-29). Mêmes commandes
-    /// que le début de `signDigest` du bridge : il n'existe pas de « VERIFY PIN seul » dans `reference/`.
+    /// que le début de `signDigest` du bridge : il n'existe pas de « VERIFY PIN seul » dans le bridge.
     static func verifyPIN(_ transport: some APDUTransport, pin: String) async throws {
         let apdu = try verifyPINAPDU(pin: pin)
         _ = try parseSelect(try await transport.send(selectAPDU))

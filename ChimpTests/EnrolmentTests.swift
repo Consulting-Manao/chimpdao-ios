@@ -39,7 +39,7 @@ struct EnrolmentTests {
         #expect(digest.hexString == "2b23d024c62e7c8d1d37f118e574ef030ffc7b37efc8bb77439c09b93c97ce7c")
     }
 
-    /// Contrat nfc-nft de testnet mis à jour (`reference/chimp-contracts` e9e6c84) : `uri: Option<String>` est attesté
+    /// Contrat nfc-nft de testnet mis à jour (`chimpdao-contracts` e9e6c84) : `uri: Option<String>` est attesté
     /// après la politique. Vecteurs : `callDigest`, `scCurve`, `scUpgradePolicy` du terminal recopiés tels quels, liste
     /// d'arguments du `mint_digest` des tests du contrat, `uri` = `None` (`ScVal::Void`). Le même script redonne les
     /// anciens vecteurs à 3 arguments (f8a98f…, 1986079…), qui ne sont plus acceptés par le contrat.

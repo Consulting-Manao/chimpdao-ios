@@ -90,7 +90,7 @@ final class ChainSendService: SendService {
         return PasskeyMainSigning.usable(listed)
     }
 
-    /// Infineon : PIN obligatoire à l'onboarding (DESIGN_NOTES §12). DUOX : jamais de PIN. Puce inconnue sur ce
+    /// Infineon : PIN obligatoire à l'onboarding. DUOX : jamais de PIN. Puce inconnue sur ce
     /// téléphone : on suppose un PIN (la carte dira au tap si elle en a vraiment un).
     private func usesPin(cardID: String) -> Bool {
         let saved = session.wallet.account?.cards.first { $0.publicKey == cardID }

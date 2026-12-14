@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import ChimpDAO
 
-/// Move (E1, E2) : le parcours Envoyer entre ses propres tiroirs (`moveFunds` du terminal, ARCHITECTURE §3.9).
+/// Move (E1, E2) : le parcours Envoyer entre ses propres tiroirs (`moveFunds` du terminal).
 struct MoveTests {
     private func loadedMove(cards: MockSendService.CardSetup = .allWithPin, order: SigningOrder = .pinThenTap) async -> (SendFlowModel, MockSendService) {
         let service = MockSendService(cardSetup: cards, delay: .zero, nfcDelay: .zero)

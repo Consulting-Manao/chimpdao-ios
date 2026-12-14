@@ -2,7 +2,7 @@ import Foundation
 import stellarsdk
 
 /// Un paiement signé par une carte : `SAC.transfer(from, to, montant)`, frais payés par ChimpDAO.
-/// Portage de `payFromChipAccount` / `paySmartAccount` (`reference/terminal/src/chain/stellar.ts`), découpé en trois
+/// Portage de `payFromChipAccount` / `paySmartAccount`, découpé en trois
 /// temps pour l'iPhone : **avant le tap** (réseau, règle 9), **le tap** (fait par l'appelant avec `ChipSigner`),
 /// **après le tap** (simulation, frais, envoi).
 ///
@@ -111,7 +111,7 @@ struct PaymentClient {
 
     // MARK: « Check again »
 
-    /// Que sait-on de ce paiement ? Décision de Barth (2026-09-29, DESIGN_NOTES §12) :
+    /// Que sait-on de ce paiement ? Décision de Barth (2026-09-29) :
     /// 1. notre transaction est confirmée → `sent` ;
     /// 2. elle peut encore être incluse (le dernier ledger lu par le RPC a fermé avant sa limite de 60 s) → `pending` ;
     /// 3. elle ne passera plus, mais l'autorisation signée reste valable jusqu'à son ledger d'expiration : n'importe qui

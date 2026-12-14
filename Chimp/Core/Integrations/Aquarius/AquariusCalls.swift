@@ -1,7 +1,7 @@
 import Foundation
 import stellarsdk
 
-/// Les appels du router Aquarius, construits et relus. **Hors de `reference/`** (le terminal ne connaît pas Aquarius) :
+/// Les appels du router Aquarius, construits et relus. (le terminal ne connaît pas Aquarius) :
 /// signatures lues dans la spécification du router publiée sur testnet (`CBCFTQSP…`, 2026-10-14) et dans la documentation
 /// d'Aquarius pour les intégrateurs ; arbres d'autorisation confirmés par simulation (`AquariusAuthShape`).
 ///

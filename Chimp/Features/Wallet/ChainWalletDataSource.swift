@@ -6,7 +6,7 @@ struct AccountCard: Equatable, Sendable {
     let publicKey: ChipPublicKey
     let curve: ChipCurve
 
-    /// Chaque puce a sa courbe (ARCHITECTURE §0) : secp256k1 = Infineon 2Go, P-256 = DUOX.
+    /// Chaque puce a sa courbe : secp256k1 = Infineon 2Go, P-256 = DUOX.
     var chip: ChipKind { curve == .p256 ? .duox : .infineon2Go }
 }
 
@@ -23,8 +23,8 @@ protocol WalletChain {
     func tokenID(of card: ChipPublicKey) async throws -> UInt32
 }
 
-/// Le vrai Wallet, lu sur la chaîne : portage de la partie Stellar de `loadAccountView`
-/// (`reference/terminal/src/modules/account/view.ts`). Les cartes sont celles que le **compte** déclare (`cards()`),
+/// Le vrai Wallet, lu sur la chaîne : portage de la partie Stellar de `loadAccountView`.
+/// Les cartes sont celles que le **compte** déclare (`cards()`),
 /// comme le terminal ; le prénom, le nom, la couleur et le numéro viennent du stockage local quand il les connaît.
 /// Prix : USDC = 1 $, XLM et la devise d'affichage par l'oracle Reflector de mainnet (lecture seule). Rien n'est signé
 /// ni envoyé.

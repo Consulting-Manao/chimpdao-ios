@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Reconnexion d'une Infineon avec PIN (écran absent de la maquette, textes proposés, DESIGN_NOTES §12) :
+/// Reconnexion d'une Infineon avec PIN (écran absent de la maquette, textes proposés) :
 /// le PIN de la carte lue en A2, puis la feuille « Tap the same card again » : la carte vérifie le PIN (VERIFY PIN).
 /// Rien n'est signé ni payé. Même enchaînement que l'ordre « tap puis PIN » d'Envoyer.
 struct ReconnectPINView: View {

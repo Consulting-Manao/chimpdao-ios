@@ -1,7 +1,7 @@
 import Foundation
 import stellarsdk
 
-/// Les appels d'un vault Sentora, construits et relus (décision de Barth du 2026-11-05). **Absent de `reference/`.**
+/// Les appels d'un vault Sentora, construits et relus (décision de Barth du 2026-11-05). **Absent du terminal.**
 /// Interface lue dans le wasm qui tourne sur le mainnet (`ca6b85a1…`, vault USDC `CAHEWHOP…`, le 2026-11-05) ; code source
 /// `Into-The-Block-Corp/StellarVaults` (commit `c29a8bf9`, vérifié par stellar.expert contre ce wasm).
 ///

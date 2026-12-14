@@ -2,8 +2,8 @@
 import Foundation
 import stellarsdk
 
-/// Argent de test sur **testnet**, mode admin uniquement. Portage fidèle de `chain.fund` et `fundFromAdmin`
-/// (`reference/terminal/src/chain/stellar.ts`) : une adresse G est financée par friendbot ; une adresse C (Main account,
+/// Argent de test sur **testnet**, mode admin uniquement. Portage fidèle de `chain.fund` et `fundFromAdmin` :
+/// une adresse G est financée par friendbot ; une adresse C (Main account,
 /// Pocket) reçoit 1000 XLM de testnet par un `transfer` du SAC XLM, signé et payé par la clé admin. L'admin est d'abord
 /// rechargé par friendbot s'il a moins de 2000 XLM. Aucune clé n'est créée : il n'y a que l'admin.
 protocol TestnetFunding {

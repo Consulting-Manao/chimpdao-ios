@@ -1,7 +1,7 @@
 import Foundation
 import stellarsdk
 
-/// Lecture d'un contrat par simulation (`readContract` de `reference/terminal/src/chain/read.ts`) : rien n'est signé ni
+/// Lecture d'un contrat par simulation (`readContract` du terminal) : rien n'est signé ni
 /// envoyé. Ce dont un adaptateur a besoin du réseau ; une implémentation scriptée sert aux tests.
 protocol ContractReading {
     /// La valeur rendue par `function` ; une simulation sans valeur est une erreur (`readValue`), jamais « rien ».

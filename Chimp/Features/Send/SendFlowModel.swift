@@ -5,7 +5,7 @@ import Observation
 /// actif, montant, puis (étapes B et C) vérification, signature et envoi.
 ///
 /// **Move** (E1, E2) : le même parcours, sans C1. Déplacer de l'argent entre ses tiroirs est un `SAC.transfer` comme un
-/// envoi, vers l'adresse d'un de ses tiroirs (`moveFunds` du terminal, ARCHITECTURE §3.9) : même préparation (Pocket :
+/// envoi, vers l'adresse d'un de ses tiroirs (`moveFunds` du terminal) : même préparation (Pocket :
 /// seulement sa carte ; Main : n'importe quelle carte), mêmes feuilles et issues.
 ///
 /// Ne fait aucun calcul crypto et ne connaît que le protocole `SendService`. La vérification des adresses
@@ -387,7 +387,7 @@ final class SendFlowModel {
     }
 
     /// Tout le solde de l'actif dans ce tiroir. Rien à garder pour les frais (payés par ChimpDAO)
-    /// ni pour une réserve (une adresse C n'en a pas) : à confirmer par Pamphile (DESIGN_NOTES §12).
+    /// ni pour une réserve (une adresse C n'en a pas) : à confirmer par Pamphile.
     func setMax() {
         setAmount(available)
     }
@@ -924,7 +924,7 @@ struct WrongCard: Equatable {
 
 /// Échec d'un tap, avant toute signature : rien n'est parti (la carte refusée a son écran, C7).
 enum TapProblem: Equatable {
-    /// Erreur NFC ou de la carte : messages de Chimpy de l'onboarding (DESIGN_NOTES §11.2).
+    /// Erreur NFC ou de la carte : messages de Chimpy de l'onboarding.
     case card(OnboardingProblem.Kind)
     /// Préparation refaite juste avant le tap, ratée (réseau).
     case network
@@ -945,7 +945,7 @@ enum SendOutcome: Equatable {
     case undetermined
 }
 
-/// Ordre du PIN et du tap (DESIGN_NOTES §12, question 1 : à trancher après un test avec une vraie carte).
+/// Ordre du PIN et du tap.
 enum SigningOrder: String, CaseIterable, Identifiable {
     /// Vérification → PIN → un tap qui vérifie la carte, envoie le PIN et signe.
     case pinThenTap

@@ -6,7 +6,7 @@ import Testing
 
 /// Cœur passkey, étape 1 : lecture de l'attestation, DER → `r ‖ s` en low-S, encodage ScVal.
 ///
-/// Les trois vecteurs épinglés viennent de `reference/chimp-contracts/docs/CLIENT-INTEGRATION.md` §4
+/// Les trois vecteurs épinglés viennent de `chimpdao-contracts/docs/CLIENT-INTEGRATION.md` §4
 /// (`TERMINAL_ACCOUNT_AUTH_WEBAUTHN`, `TERMINAL_PASSKEY_SIGNER`, `TERMINAL_VEC_PASSKEYS`) : ils fixent
 /// l'encodage ScVal, et le test les reconstruit depuis la clé, l'`authenticator_data`, le
 /// `clientDataJSON` et la signature que la même section donne.

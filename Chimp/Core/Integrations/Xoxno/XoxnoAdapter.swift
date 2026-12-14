@@ -101,7 +101,7 @@ struct SorobanXoxnoLedger: XoxnoLedgerReading {
 
 /// XOXNO comme lieu de dépôt (phase 7) : un marché (actif) par adaptateur, **jamais d'emprunt**, uniquement par appels de
 /// contrats, sans clé d'API. Positions retrouvées **sur la chaîne** à partir du tiroir (jeton de position OpenZeppelin « Enumerable » :
-/// `balance`, `get_owner_token_id`), jamais seulement sur le téléphone. **Absent de `reference/`.**
+/// `balance`, `get_owner_token_id`), jamais seulement sur le téléphone. **Absent du terminal.**
 final class XoxnoAdapter {
     let market: IntegrationConfig.Xoxno
     let asset: IntegrationAsset

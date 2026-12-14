@@ -1,6 +1,6 @@
 import Foundation
 
-/// Une ligne de l'historique. Portage de `ActivityRecord` (`reference/terminal/src/chain/types.ts`), réduit à Stellar et
+/// Une ligne de l'historique. Portage de `ActivityRecord`, réduit à Stellar et
 /// aux mouvements du wallet. **Aucun secret** : des adresses publiques, des montants et des hash, comme sur la chaîne.
 struct ActivityRecord: Codable, Equatable, Identifiable, Sendable {
     enum Event: String, Codable, Sendable {
@@ -72,7 +72,7 @@ struct ActivityRecord: Codable, Equatable, Identifiable, Sendable {
     var bridgeFee: Decimal? = nil
 
     /// Ce que la ligne représente pour ce compte. `classifyTransfer` du terminal (`lib/chain-history.ts`), sans les
-    /// protocoles DeFi (hors V1), plus **Move** : les deux côtés sont des tiroirs du compte (DESIGN_NOTES §13).
+    /// protocoles DeFi (hors V1), plus **Move** : les deux côtés sont des tiroirs du compte.
     /// `nil` : aucun côté n'est un tiroir actuel du compte (par exemple le wallet d'une carte retirée).
     func kind(drawers: Set<String>) -> ActivityKind? {
         switch event {
@@ -296,7 +296,7 @@ enum ActivityKind: Equatable, Sendable {
 struct AccountActivity: Codable, Equatable, Sendable {
     /// Les plus récentes d'abord, `ActivityLog.maximum` au plus.
     var records: [ActivityRecord] = []
-    /// Ledgers déjà relus sur la chaîne pour ces tiroirs (adaptation à l'iPhone, DESIGN_NOTES §13 : le RPC public met
+    /// Ledgers déjà relus sur la chaîne pour ces tiroirs (adaptation à l'iPhone : le RPC public met
     /// jusqu'à 2 minutes à relire 7 jours ; on ne relit que ce qui manque).
     var coverage: ActivityCoverage?
 }

@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import ChimpDAO
 
-/// Devise d'affichage (I3) : portage de `netWorthIn` (`reference/terminal/src/chain/prices.ts`), vecteurs repris de
+/// Devise d'affichage (I3) : portage de `netWorthIn`, vecteurs repris de
 /// `prices.test.ts`, plus le formatage et le branchement dans le Wallet et les pages de tiroir.
 struct DisplayCurrencyTests {
     /// Taux de `prices.test.ts` : XLM 0,20 $, XRP 2 $, USDC 1 $, EUR 0,90 $.

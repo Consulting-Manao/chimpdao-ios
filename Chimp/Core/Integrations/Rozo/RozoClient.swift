@@ -51,7 +51,7 @@ struct RozoOrder: Equatable, Sendable {
     let errorMessage: String?
 
     /// Ce qui ne va pas dans cette commande par rapport à ce qu'on a demandé ; vide = elle peut être montrée. Même règle
-    /// que `orderProblems` du script `tools/rozo-base-sepolia`. Une commande qui ne passe pas n'est jamais montrée : son
+    /// que le script d'essai Rozo (`orderProblems`). Une commande qui ne passe pas n'est jamais montrée : son
     /// adresse de dépôt pourrait envoyer l'argent ailleurs.
     func problems(recipient: String, requested: Decimal?, config: IntegrationConfig.Rozo) -> [String] {
         var problems: [String] = []
@@ -108,7 +108,7 @@ protocol RozoPaying: AnyObject {
 /// chaque commande. Tranche 2, D4, décision de Barth du 2026-10-16 : ROZO est un **intermédiaire de confiance** ; l'app
 /// crée la commande, en vérifie chaque champ, montre l'adresse de dépôt et suit **sa** commande par son identifiant
 /// (jamais `/payments/check`, qui montre les commandes des autres). L'app n'envoie rien sur la chaîne d'origine : c'est
-/// l'utilisateur, depuis son propre wallet. Absent de `reference/`.
+/// l'utilisateur, depuis son propre wallet. Absent du terminal.
 final class RozoClient: RozoPaying {
     typealias HTTPTransport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 

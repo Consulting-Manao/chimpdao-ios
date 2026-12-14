@@ -9,7 +9,7 @@ import Foundation
 ///
 /// Règles reprises du terminal (`lib/amount.ts`, `appendAmount`) : 12 chiffres au plus, décimales
 /// limitées par l'actif, pas de zéro inutile en tête.
-/// Tests unitaires : à écrire au jalon 5, avec la première cible de tests (ROADMAP, points ouverts).
+/// Tests unitaires : à écrire au jalon 5, avec la première cible de tests.
 struct AmountEntry: Equatable {
     /// Nombre maximal de chiffres (partie entière + décimales), comme `MAX_DIGITS` du terminal.
     static let maxDigits = 12
