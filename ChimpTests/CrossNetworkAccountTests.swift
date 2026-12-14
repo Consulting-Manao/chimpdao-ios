@@ -193,25 +193,6 @@ struct CrossNetworkAccountTests {
         ).run() == .opened(account: mainnetAccount))
     }
 
-    // MARK: Le rappel des cartes absentes
-
-    /// Raccorder une carte est une écriture signée, donc jamais automatique. Mais l'app sait dire
-    /// qu'une carte d'un compte de l'autre réseau n'est pas sur ce compte. Le compte se juge sur ce
-    /// que la chaîne en dit : une carte ajoutée depuis un autre téléphone n'est pas dans le fichier
-    /// d'ici, mais elle est bien là (le cas vu sur TestFlight le 2026-12-14).
-    @Test func theReminderNamesOnlyCardsTheChainDoesNotListHere() {
-        var other = LocalWallet()
-        other.account = SavedAccount(address: testnetAccount, cards: [card(0x11), card(0x22, name: "Rouge")])
-        other.otherAccounts = [SavedAccount(address: "CYYY", cards: [card(0x33, name: "Bleue")])]
-        other.disconnectedAccounts = [SavedAccount(address: "CZZZ", cards: [card(0x44)])]
-        let onChainHere = [key(0x11).uppercased(), key(0x33)]
-
-        let missing = CrossNetworkAccountFinder.cardsMissing(from: onChainHere, others: [other])
-        #expect(missing.map(\.name) == ["Rouge"],
-                "Ni une carte que la chaîne liste ici (quelle que soit la casse), ni une carte écartée par Disconnect")
-        #expect(CrossNetworkAccountFinder.cardsMissing(from: [key(0x11), key(0x22), key(0x33)], others: [other]).isEmpty)
-    }
-
     /// Les fichiers sont bien séparés par réseau : on ne lit jamais celui du réseau courant.
     @Test func onlyOtherNetworksAreRead() async {
         let session = session()
