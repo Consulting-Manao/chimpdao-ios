@@ -280,6 +280,8 @@ final class SettingsModel {
     // MARK: Disconnect this phone
 
     /// Un paiement signé attend encore son issue : le téléphone doit le garder, la déconnexion est refusée.
+    func makeRawSigningModel() -> RawSigningModel { .live(session: session) }
+
     var hasPendingPayment: Bool { session.wallet.pendingSend != nil }
 
     /// Après confirmation : le compte affiché est oublié sur ce téléphone ; l'app affiche le compte suivant, ou A1.

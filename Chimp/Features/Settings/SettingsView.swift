@@ -2,7 +2,8 @@ import SwiftUI
 
 /// I2 · Settings (maquette) : prénom, changement de compte (I6), nom et couleur des cartes, devise (I3), apparence,
 /// réseau (affichage seulement), Face ID pour ouvrir l'app, visite, « Disconnect », « Erase everything on this phone », liens (licences, aide),
-/// version. Les lignes de la maquette pas encore faisables (paranoid mode, shop mode, raw signing) ne sont pas affichées :
+/// version, « Sign a transaction » (`RawSigningScreen`). Les lignes de la maquette pas encore faisables (paranoid mode, shop
+/// mode) ne sont pas affichées :
 /// aucune ligne sans destination. « Support » et « Privacy » ouvrent les pages web (`PublicPages`) ; « to add » tant que
 /// leurs adresses manquent (décisions de Barth du 2026-09-30 et du 2026-10-20 : pas de page « Terms »). « Network » montre le réseau de la configuration de build, jamais un interrupteur
 /// (2026-09-30). En Debug et dans Chimp Admin, une section « Developer » ouvre le catalogue et le mode admin.
@@ -20,6 +21,7 @@ struct SettingsView: View {
     @State private var isShowingBananaMode = false
     /// Carte dont on change le PIN.
     @State private var pinCard: PINCard?
+    @State private var isSigningRaw = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppLock.self) private var lock
     @Environment(\.chimpSwitchNetwork) private var chimpSwitchNetwork
@@ -91,6 +93,9 @@ struct SettingsView: View {
                         }
                         ChimpSettingsRow(title: "How ChimpDAO works", value: String(localized: "Replay the tour")) {
                             model.isReplayingTour = true
+                        }
+                        ChimpSettingsRow(title: "Sign a transaction", value: String(localized: "For another app")) {
+                            isSigningRaw = true
                         }
                     }
                     .padding(.top, ChimpSpacing.s)
@@ -173,6 +178,9 @@ struct SettingsView: View {
         }
         .fullScreenCover(isPresented: $model.isReplayingTour) {
             TourReplayView { model.isReplayingTour = false }
+        }
+        .navigationDestination(isPresented: $isSigningRaw) {
+            RawSigningScreen(model: model.makeRawSigningModel()) { isSigningRaw = false }
         }
         .navigationDestination(item: $pinCard) { card in
             ChangePINScreen(card: card) { pinCard = nil }

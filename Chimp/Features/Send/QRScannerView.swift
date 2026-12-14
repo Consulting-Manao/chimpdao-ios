@@ -8,6 +8,8 @@ import SwiftUI
 /// Refusé : explication et lien vers les Réglages. Sans caméra (simulateur) : coller l'adresse ; en Debug et Testing,
 /// des codes d'exemple permettent d'essayer chaque cas.
 struct QRScannerScreen: View {
+    var title: LocalizedStringKey = "Scan their code"
+    var subtitle: LocalizedStringKey = "Point at the QR code of a Stellar address."
     let onCode: (String) -> Void
     let onCancel: () -> Void
 
@@ -35,11 +37,11 @@ struct QRScannerScreen: View {
             }
             VStack(spacing: 0) {
                 VStack(spacing: ChimpSpacing.xs) {
-                    Text("Scan their code")
+                    Text(title)
                         .chimpFont(.displayM)
                         .foregroundStyle(.white)
                         .accessibilityAddTraits(.isHeader)
-                    Text("Point at the QR code of a Stellar address.")
+                    Text(subtitle)
                         .chimpFont(.bodyS)
                         .foregroundStyle(.white.opacity(0.85))
                 }

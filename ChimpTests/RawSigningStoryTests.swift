@@ -5,8 +5,8 @@ import Testing
 @testable import ChimpDAO
 
 /// Histoire, sur testnet : une app comme Stellar Lab prépare un transfert depuis un Main account, la carte le signe dans
-/// Réglages › Sign a transaction, et l'app d'origine re-simule, fait signer les frais et l'envoie. Puis les refus : une
-/// entrée V1, un appel du compte lui-même, un autre réseau.
+/// Réglages › Sign a transaction (l'écran, `RawSigningModel`), et l'app d'origine re-simule, fait signer les frais et
+/// l'envoie. Puis les refus : une entrée V1, un appel du compte lui-même, un autre réseau.
 ///
 /// La carte est la carte logicielle n° 1 du terminal (`tests/harness/fakeChipClient.ts` : clé secrète de 32 octets `01`),
 /// enrôlée sur testnet et listée par le Main `mainAccount`. Seul le lecteur est simulé : la signature est vraie, et le
@@ -35,19 +35,37 @@ struct RawSigningStoryTests {
         return "web+stellar:tx?xdr=\(xdr)&network_passphrase=\(passphrase.addingPercentEncoding(withAllowedCharacters: allowed)!)"
     }
 
+    /// L'écran, de bout en bout : la transaction collée, la revue qui montre l'appel tel qu'il sera signé, une carte d'un
+    /// autre compte refusée sans PIN, la bonne carte lue puis son PIN, le second tap, et la transaction rendue que l'app
+    /// d'origine envoie.
     @Test func aCardSignsALabTransferThatTheLabThenSends() async throws {
         let client = ChimpDAO.SorobanClient(config: config)
-        let service = RawSigningService(client: client, config: config)
-        let request = try RawSigning.request(from: try sep7(try await labTransfer(client), passphrase: config.passphrase))
+        let reader = SoftwareReader(card: try P256K.Signing.PrivateKey(dataRepresentation: Data(repeating: 0x42, count: 32), format: .uncompressed))
+        let model = RawSigningModel(service: RawSigningService(client: client, config: config), signer: reader, knownAccounts: [])
 
-        let plan = try await service.prepare(request)
-        let card = ChipKeyInfo(kind: .infineon2Go, publicKey: try ChipPublicKey(softwareCard.publicKey.dataRepresentation), pinActive: false)
+        model.text = try sep7(try await labTransfer(client), passphrase: config.passphrase)
+        await model.read()
+        #expect(model.stage == .review)
+        let plan = try #require(model.plan)
         #expect(plan.account == mainAccount)
-        #expect(plan.acceptedKeys.contains(card.publicKey))
         #expect(plan.stillNeeded.isEmpty)
+        #expect(RawSigningView.calls(plan.entry.rootInvocation).first?.hasPrefix("transfer(\(mainAccount), \(config.feePayer), 1)\n") == true)
 
-        let signature = try softwareCard.signature(for: try HashDigest([UInt8](plan.digest))).compactRepresentation
-        let handedBack = try plan.signedEnvelope(card: card, signature: .secp256k1(signature: signature))
+        model.approve()
+        await model.scanCard()
+        #expect(model.tapIssue == .notOnThisAccount)
+        #expect(reader.pinsReceived == 0)
+
+        reader.card = softwareCard
+        await model.scanCard()
+        #expect(model.stage == .signing(.pin))
+        model.pinEntered("1234")
+        await model.scanCard()
+        guard case .signed(let handedBack) = model.stage else {
+            Issue.record("not signed: \(String(describing: model.tapIssue)) \(model.technicalDetails ?? "")")
+            return
+        }
+        #expect(reader.pinsReceived == 1)
 
         // L'app d'origine : re-simulation (`enforce`), frais, envoi.
         let hash = try await client.refitAndSubmit(try Transaction(envelopeXdr: handedBack), feeSigner: WorkerFeeSigner(url: config.feeSignerURL))
@@ -86,4 +104,43 @@ struct RawSigningStoryTests {
         let mainnet = try RawSigning.request(from: try sep7(transfer, passphrase: Network.public.passphrase))
         await #expect(throws: RawSigning.Refusal.otherNetwork("Mainnet")) { try await service.prepare(mainnet) }
     }
+}
+
+/// Le lecteur, avec la carte qui y est posée (une carte avec PIN) : lue au premier tap, elle signe au second avec son PIN.
+/// Comme la vraie, une carte que le compte n'accepte pas ne reçoit ni PIN ni signature.
+private final class SoftwareReader: ChipSigner {
+    var card: P256K.Signing.PrivateKey
+    private(set) var pinsReceived = 0
+
+    init(card: P256K.Signing.PrivateKey) { self.card = card }
+
+    private func tapped(_ acceptedKeys: [ChipPublicKey]) throws -> ChipKeyInfo {
+        let info = ChipKeyInfo(kind: .infineon2Go, publicKey: try ChipPublicKey(card.publicKey.dataRepresentation), pinActive: true)
+        guard acceptedKeys.contains(info.publicKey) else { throw ChipError.cardNotAccepted(tapped: info.publicKey) }
+        return info
+    }
+
+    func readOrSign(digests: [Data], acceptedKeys: [ChipPublicKey]) async throws -> ReadOrSign {
+        .needsPIN(try tapped(acceptedKeys))
+    }
+
+    func sign(digests: [Data], acceptedKeys: [ChipPublicKey], pin: String?) async throws -> CardSignatures {
+        let info = try tapped(acceptedKeys)
+        guard pin != nil else { throw ChipError.pinRequired }
+        pinsReceived += 1
+        let signatures = try digests.map { digest in
+            ChipSignedDigest.secp256k1(signature: try card.signature(for: try HashDigest([UInt8](digest))).compactRepresentation)
+        }
+        return CardSignatures(card: info, signatures: signatures)
+    }
+
+    func sign(digests: [Data], expectedKey: ChipPublicKey, pin: String?) async throws -> [ChipSignedDigest] {
+        try await sign(digests: digests, acceptedKeys: [expectedKey], pin: pin).signatures
+    }
+
+    func setPINAndSign(digests: [Data], expectedKey: ChipPublicKey, newPIN: String) async throws -> PINSetupSignatures {
+        throw ChipError.pinUnsupported
+    }
+
+    func verifyPIN(expectedKey: ChipPublicKey, pin: String) async throws {}
 }
