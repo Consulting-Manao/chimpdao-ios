@@ -23,6 +23,14 @@ commit messages are in French.
 - Both IDs are in `chimpdao.xyz/.well-known/apple-app-site-association` (passkeys); `chimp.admin` is
   deliberately not.
 
+## Tests
+
+`scripts/test.sh` is the one test command: scheme Chimp (Debug), one simulator, and a build folder kept
+between runs, so only the first run is a full build. It must stay under 5 minutes. Use
+`scripts/test.sh -only-testing:ChimpTests/<Suite>` for a targeted check. The optimized build
+(`CHIMP_CONFIGURATION=ReleaseTests scripts/test.sh`) runs only before an archive. Never point a build at
+a fresh `-derivedDataPath`, and do not run the same suite twice to "be sure".
+
 ## Uploading a build
 
 ```bash
@@ -37,5 +45,5 @@ PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH xcodebuild -exportArchive -archivePath 
   `teamID` = `PNT7K5H3H3`.
 - The build number is stamped at archive time (UTC `yyMMdd.HHmm`); never edit `CFBundleVersion`.
 - `/usr/bin` must come first in `PATH`: Homebrew's rsync makes the export fail with "Copy failed".
-- Archive from a clean tree on `main`, after the tests pass; push `main` to Radicle (`rad`, then
+- Archive from a clean tree on `main`, after `scripts/test.sh` and its ReleaseTests run pass; push `main` to Radicle (`rad`, then
   `rad sync --announce`). GitHub (`origin`) is only a mirror.
