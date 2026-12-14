@@ -163,18 +163,6 @@ struct ChangePINTests {
         #expect(other.screen == .current)
         #expect(other.recoveryResult == .oldPINStillActive(triesLeft: 2))
     }
-
-    @Test("Réglages : « Change PIN » seulement pour les Infineon")
-    @MainActor func settingsCards() {
-        let session = AppSession(store: InMemoryLocalWalletStore(LocalWallet(
-            account: SavedAccount(address: "CAAAA", cards: [
-                SavedCard(publicKey: key.hex, chip: "infineon2Go", tokenID: 7, pocket: nil, name: "Banana", color: "banana"),
-                SavedCard(publicKey: MockChipReader.p256Key.hex, chip: "duox", tokenID: 9, pocket: nil, name: "Leaf", color: "leaf"),
-            ])
-        )), config: .testnet)
-        let model = SettingsModel(session: session, walletCards: [])
-        #expect(model.pinCards.map(\.name) == ["Banana"])
-    }
 }
 
 /// Infineon simulée pour CHANGE PIN : SELECT (octet « PIN actif »), GET KEY INFO, CHANGE PIN (63 C2 si le PIN actuel est

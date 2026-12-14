@@ -3,8 +3,8 @@ import SwiftUI
 
 /// Les passkeys du Main, sur sa page : la liste lue sur la chaîne (`passkeys()`, la seule source de vérité), et de quoi
 /// en ajouter ou en retirer une. Caché là où le réseau ne publie pas de code de compte à passkeys (le mainnet
-/// aujourd'hui). Un Main sur un code plus ancien est invité à se mettre à jour d'abord : c'est le parcours existant de
-/// Réglages › Updates qui le fait, pas un second.
+/// aujourd'hui). Un Main sur un code plus ancien est invité à se mettre à jour d'abord : c'est le parcours de mise à jour
+/// de Main qui le fait, pas un second.
 @MainActor
 @Observable
 final class MainPasskeysModel {
@@ -71,7 +71,8 @@ struct MainPasskeysSection: View {
     let model: MainPasskeysModel
     var onAdd: () -> Void
     var onRemove: (Data) -> Void
-    var onUpdate: () -> Void
+    /// La mise à jour de Main, quand elle est prête. Sans elle, un Main qui doit se mettre à jour ne montre rien ici.
+    var onUpdate: (() -> Void)?
 
     var body: some View {
         if isShown {
@@ -87,8 +88,8 @@ struct MainPasskeysSection: View {
     private var isShown: Bool {
         switch model.state {
         case .hidden: false
-        case .needsUpdate, .ready: true
-        case .loading, .failed: true
+        case .needsUpdate: onUpdate != nil
+        case .ready, .loading, .failed: true
         }
     }
 
@@ -104,7 +105,9 @@ struct MainPasskeysSection: View {
             ProgressView()
                 .frame(maxWidth: .infinity)
         case .needsUpdate:
-            ChimpGroupedList(rows: [ChimpGroupedRow(id: "update", title: "Update Main to add a passkey", action: onUpdate)])
+            if let onUpdate {
+                ChimpGroupedList(rows: [ChimpGroupedRow(id: "update", title: "Update Main to add a passkey", action: onUpdate)])
+            }
         case .failed(let details):
             VStack(alignment: .leading, spacing: ChimpSpacing.xs) {
                 ChimpySays(text: "I couldn't read Main's passkeys. Check your connection.", pose: .crawl)

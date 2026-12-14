@@ -8,7 +8,8 @@ import SwiftUI
 /// 2026-11-12) ; toute la page défile (le bandeau part avec), pour « tirer pour rafraîchir » et les grandes tailles de
 /// texte ; le bouton retour est celui de l'app ; « Change PIN » est gardé dans « This card » ; « Give this card away »
 /// (G4) reste masqué ; l'avertissement du vault est le bloc complet de l'app (principe 6) ; les stablebonds (CETES)
-/// sont dans « Growing ».
+/// sont dans « Growing ». La mise à jour du code de ce tiroir, quand elle est prête, est une ligne de cette page : dans
+/// « This card » pour une carte, dans « This account » pour Main.
 struct DrawerDetailView: View {
     /// Swap éteint sur ce réseau : pas de tuile.
     @Environment(\.chimpFeatures) private var features
@@ -16,6 +17,8 @@ struct DrawerDetailView: View {
     var actions: DrawerDetailActions
     /// Les positions du vault, lues par l'onglet Grow (une par tiroir). `nil` : Grow éteint sur ce réseau.
     var grow: GrowModel?
+    /// Où en est le code de chaque contrat du compte. `nil` : pas de ligne de mise à jour (aperçus).
+    var updates: UpdatesModel?
 
     @Environment(\.locale) private var locale
     @Environment(\.chimpCardArt) private var cardArt
@@ -103,8 +106,14 @@ struct DrawerDetailView: View {
                 growing(content, split: split)
                 if let passkeys {
                     MainPasskeysSection(
-                        model: passkeys, onAdd: actions.onAddPasskey, onRemove: actions.onRemovePasskey, onUpdate: actions.onUpdates
+                        model: passkeys, onAdd: actions.onAddPasskey, onRemove: actions.onRemovePasskey, onUpdate: onUpdate
                     )
+                }
+                // Une seule ligne de mise à jour : celle des passkeys la porte déjà quand elles l'attendent.
+                if model.isMain, let onUpdate, passkeys?.state != .needsUpdate {
+                    ChimpDrawerListTitle(title: "This account")
+                        .padding(.top, ChimpSpacing.m)
+                    ChimpGroupedList(rows: [ChimpGroupedRow(id: "update", title: "Update to the latest code", action: onUpdate)])
                 }
                 if !model.isMain {
                     ChimpDrawerListTitle(title: "This card")
@@ -302,11 +311,20 @@ struct DrawerDetailView: View {
 
     // MARK: Cette carte
 
+    /// La mise à jour du contrat de ce tiroir (Main ou le wallet de la carte), seulement quand elle est prête.
+    private var onUpdate: (() -> Void)? {
+        guard let address = model.content?.address, updates?.isReady(address) == true else { return nil }
+        return { actions.onUpdate(address) }
+    }
+
     private var cardRows: [ChimpGroupedRow] {
         var rows = [ChimpGroupedRow(id: "rename", title: "Rename & colour") { renameModel = model.makeRenameModel() }]
         // Pas dans la maquette : changer le PIN (Infineon seulement ; une DUOX n'a pas de PIN).
         if model.pinCard != nil, case .card(let key) = model.selection {
             rows.append(ChimpGroupedRow(id: "pin", title: "Change PIN") { actions.onChangePIN(key) })
+        }
+        if let onUpdate {
+            rows.append(ChimpGroupedRow(id: "update", title: "Update to the latest code", action: onUpdate))
         }
         rows.append(ChimpGroupedRow(id: "remove", title: "Remove from account") { openRemoval(.remove) })
         rows.append(ChimpGroupedRow(id: "lost", title: "I lost this card", tone: .destructive) { openRemoval(.lost) })
@@ -361,6 +379,6 @@ struct DrawerDetailActions {
     var onAddPasskey: () -> Void = {}
     /// Retirer de Main la passkey de ce point SEC1.
     var onRemovePasskey: (Data) -> Void = { _ in }
-    /// Réglages › Updates (Main doit se mettre à jour avant d'ajouter une passkey).
-    var onUpdates: () -> Void = {}
+    /// La mise à jour du code de ce tiroir (adresse du contrat).
+    var onUpdate: (String) -> Void = { _ in }
 }

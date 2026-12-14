@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// Réglages › Updates : chaque contrat du compte et où il en est (`UpdatesList.tsx` du terminal), lus sur la chaîne.
-/// Le Main account d'abord, puis le wallet de chaque carte. Ne fait aucune crypto : `UpdatesService`.
+/// Les mises à jour du code : chaque contrat du compte et où il en est (`UpdatesList.tsx` du terminal), lus sur la
+/// chaîne. Le Main account d'abord, puis le wallet de chaque carte. Chaque page de tiroir montre la sienne. Ne fait aucune crypto : `UpdatesService`.
 @Observable
 final class UpdatesModel {
     struct Row: Identifiable, Equatable {
@@ -19,6 +19,14 @@ final class UpdatesModel {
         var id: String { address }
 
         var isAccount: Bool { subject == .account }
+
+        /// La page qui montre cette mise à jour.
+        var drawer: DrawerSelection {
+            switch subject {
+            case .account: .main
+            case .card(let key, _, _, _, _): .card(key)
+            }
+        }
 
         /// La mise à jour à faire, seulement pour une ligne « Update ready » : la cible est toujours la tête de la flotte.
         var target: UpdateTarget? {
@@ -52,10 +60,9 @@ final class UpdatesModel {
     /// Lignes qui proposent une mise à jour.
     var readyCount: Int { rows.filter { $0.target != nil }.count }
 
-    /// La valeur de la ligne « Updates » des Réglages : « 1 ready », « Up to date », ou rien tant que ce n'est pas lu.
-    var summary: String? {
-        guard phase == .loaded else { return nil }
-        return readyCount == 0 ? String(localized: "Up to date") : String(localized: "\(readyCount) ready")
+    /// Le contrat de cette adresse (Main ou le wallet d'une carte) a une mise à jour prête.
+    func isReady(_ address: String?) -> Bool {
+        rows.contains { $0.address == address && $0.target != nil }
     }
 
     /// Faut-il montrer la pop-up « An update is ready » ? Une fois par version de ChimpDAO, et une fois par lancement
@@ -71,7 +78,7 @@ final class UpdatesModel {
         session.preferences.lastUpdateNotice = ContractUpdates.normHash(pendingHead)
     }
 
-    /// « Later » : rien jusqu'au prochain lancement, et la version reste à proposer (la ligne des Réglages ne bouge pas).
+    /// « Later » : rien jusqu'au prochain lancement, et la version reste à proposer (la ligne de la page du tiroir reste).
     func postpone() {
         dismissedThisLaunch = true
     }

@@ -1,7 +1,7 @@
 import CoreNFC
 import Foundation
 
-/// Ce dont les mises à jour du code (Réglages › Updates) ont besoin sur la chaîne. `ChainUpdatesService` (testnet,
+/// Ce dont les mises à jour du code ont besoin sur la chaîne. `ChainUpdatesService` (testnet,
 /// `FleetClient` et `ContractUpdateClient` de `Core/`) dans l'app ; `MockUpdatesService` pour le simulateur et les tests.
 protocol UpdatesService {
     /// La flotte du factory et le code que font tourner ces contrats (un seul `getLedgerEntries`).

@@ -60,15 +60,15 @@ struct UpdatesFlowTests {
         #expect(model.rows[0].target == UpdateTarget(kind: .account, address: Self.account, wasmHash: MockUpdatesService.headHash))
         #expect(model.rows[1].target == nil)
         #expect(model.readyCount == 1)
-        #expect(model.summary == String(localized: "1 ready"))
+        #expect(model.isReady(Self.account) && !model.isReady(Self.bananaPocket), "Seule la page de Main propose la mise à jour")
     }
 
-    @Test("Tout à jour : « Up to date », aucune ligne ne s'ouvre ; une carte Manual en retard s'ouvre (cible pocket)")
+    @Test("Tout à jour : aucune page ne propose de mise à jour ; une carte Manual en retard s'ouvre (cible pocket)")
     func upToDateAndManual() async {
         let upToDate = UpdatesModel(session: session(), service: MockUpdatesService(scenario: .upToDate, delay: .zero))
         await upToDate.refresh(cards: cards)
         #expect(upToDate.readyCount == 0)
-        #expect(upToDate.summary == String(localized: "Up to date"))
+        #expect(!upToDate.isReady(Self.account))
 
         let manual = UpdatesModel(session: session(), service: MockUpdatesService(scenario: .accountAndCard, manualPockets: [Self.bananaPocket], delay: .zero))
         await manual.refresh(cards: cards)
@@ -76,12 +76,12 @@ struct UpdatesFlowTests {
         #expect(manual.rows[1].target?.kind == .pocket)
     }
 
-    @Test("Stellar injoignable : la liste le dit, jamais « Up to date »")
+    @Test("Stellar injoignable : la lecture le dit, aucune mise à jour proposée")
     func readFailure() async {
         let model = UpdatesModel(session: session(), service: MockUpdatesService(scenario: .networkWhileReading, delay: .zero))
         await model.refresh(cards: cards)
         guard case .failed = model.phase else { Issue.record("expected failed, got \(model.phase)"); return }
-        #expect(model.summary == nil)
+        #expect(!model.isReady(Self.account), "Rien de proposé sur une lecture ratée")
     }
 
     // MARK: Pop-up du Wallet

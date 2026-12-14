@@ -1,7 +1,7 @@
 #if DESIGN_CATALOG
 import SwiftUI
 
-/// Catalogue (Debug et Testing) : Réglages › Updates sur une fausse chaîne, avec chaque état choisi d'avance.
+/// Catalogue (Debug et Testing) : les mises à jour du code sur une fausse chaîne, avec chaque état choisi d'avance.
 /// Rien ne part : le compte et les wallets « changent de code » en mémoire seulement.
 struct UpdatesCatalogPage: View {
     let settings: CatalogSettings
@@ -23,7 +23,7 @@ struct UpdatesCatalogPage: View {
                 } header: {
                     Text("Mock chain")
                 } footer: {
-                    Text("Nothing is sent. The real screen is in Settings › Safety › Updates.")
+                    Text("Nothing is sent. In the app, each update is a row on the page of Main or of its card.")
                 }
                 .listRowBackground(Color(.chimpSurface))
 
@@ -31,7 +31,7 @@ struct UpdatesCatalogPage: View {
                     Button {
                         isShowingDemo = true
                     } label: {
-                        Text(verbatim: "Open Updates").chimpFont(.rowTitle)
+                        Text(verbatim: "Open the updates").chimpFont(.rowTitle)
                     }
                     Button {
                         isShowingNotice = true
@@ -53,11 +53,13 @@ struct UpdatesCatalogPage: View {
     }
 }
 
-/// Les Updates factices dans leur propre pile de navigation, avec un compte et deux cartes en mémoire.
+/// Les mises à jour prêtes, une ligne chacune comme sur les pages des tiroirs, dans leur propre pile de navigation, avec
+/// un compte et deux cartes en mémoire.
 private struct UpdatesDemoRoot: View {
     let scenario: MockUpdatesService.Scenario
     let onClose: () -> Void
     @State private var model: UpdatesModel
+    @State private var openAddress: String?
 
     static let account = "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"
     static let bananaPocket = "CDGFNWFN7ZKU4XDPNXOGDQ4JZ7SZCMXLL3PYFESOCCA2L5DM3ZBCPEKC"
@@ -91,11 +93,24 @@ private struct UpdatesDemoRoot: View {
 
     var body: some View {
         NavigationStack {
-            UpdatesView(model: model, cards: cards, onBack: onClose)
-                .toolbar(.hidden, for: .navigationBar)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    ChimpButton("Close the demo", kind: .link, action: onClose).padding(ChimpSpacing.bottomBar)
+            ScrollView {
+                ChimpGroupedList(rows: model.rows.filter { $0.target != nil }.map { row in
+                    ChimpGroupedRow(id: row.address, title: "\(UpdateFlowView.subject(row))") { openAddress = row.address }
+                })
+                .padding(ChimpSpacing.xxl)
+            }
+            .background(Color(.chimpBackground))
+            .task { await model.refresh(cards: cards) }
+            .navigationDestination(item: $openAddress) { address in
+                UpdateDestination(address: address, updates: model) { updated in
+                    openAddress = nil
+                    if updated { Task { await model.refresh(cards: cards) } }
                 }
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                ChimpButton("Close the demo", kind: .link, action: onClose).padding(ChimpSpacing.bottomBar)
+            }
         }
     }
 }

@@ -20,7 +20,8 @@ struct SettingsCard: Hashable, Identifiable {
     var displayName: String { name ?? String(localized: "Card") }
 }
 
-/// ViewModel des réglages de base (I2) : prénom, nom et couleur des cartes, « Disconnect this phone ».
+/// ViewModel des réglages de base (I2) : prénom, nom et couleur des cartes (ouverts depuis la page d'une carte),
+/// « Disconnect this phone ».
 /// Rien n'y touche la chaîne ni une carte : ce sont des données du téléphone (« No card needed here »).
 @Observable
 final class SettingsModel {
@@ -92,14 +93,6 @@ final class SettingsModel {
             ))
         }
         return result
-    }
-
-    /// Cartes dont on peut changer le PIN : les Infineon (une DUOX n'a pas de PIN).
-    var pinCards: [PINCard] {
-        cards.compactMap { card in
-            guard card.chip == .infineon2Go, let key = try? ChipPublicKey(Data(hex: card.id) ?? Data()) else { return nil }
-            return PINCard(key: key, name: card.displayName, color: card.color, number: card.number, design: card.usesDesign ? card.id : nil)
-        }
     }
 
     // MARK: Rename & colour

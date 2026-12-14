@@ -1,7 +1,8 @@
 #if DESIGN_CATALOG
 import SwiftUI
 
-/// Catalogue (Debug et Testing) : la vraie page d'un tiroir (B1) sur les données factices du Wallet et de Grow.
+/// Catalogue (Debug et Testing) : la vraie page d'un tiroir (B1) sur les données factices du Wallet et de Grow. Une
+/// mise à jour du code est prête pour Main et pour chaque carte : sa ligne est visible (le parcours est dans « Updates »).
 struct DrawerCatalogPage: View {
     let settings: CatalogSettings
 
@@ -46,6 +47,7 @@ private struct DrawerDemo: View {
     let settings: CatalogSettings
     @State private var model: DrawerDetailModel
     @State private var grow: GrowModel
+    @State private var updates: UpdatesModel
     @Environment(\.dismiss) private var dismiss
 
     init(selection: DrawerSelection, scenario: MockWalletDataSource.Scenario, settings: CatalogSettings) {
@@ -57,6 +59,7 @@ private struct DrawerDemo: View {
             config: .testnet
         )
         let wallet = WalletViewModel(dataSource: MockWalletDataSource(scenario: scenario))
+        _updates = State(initialValue: UpdatesModel(session: session, service: MockUpdatesService(delay: .zero)))
         _model = State(initialValue: DrawerDetailModel(selection: selection, wallet: wallet, session: session))
         _grow = State(initialValue: GrowModel(
             service: MockVaultService(scenario: scenario == .zeroBalance ? .noPosition : .normal),
@@ -68,8 +71,11 @@ private struct DrawerDemo: View {
     }
 
     var body: some View {
-        DrawerDetailView(model: model, actions: DrawerDetailActions(onBack: { dismiss() }), grow: grow)
-            .task { await model.refresh() }
+        DrawerDetailView(model: model, actions: DrawerDetailActions(onBack: { dismiss() }), grow: grow, updates: updates)
+            .task {
+                await model.refresh()
+                await updates.refresh(cards: model.wallet.cards)
+            }
             .toolbar(.hidden, for: .navigationBar)
             .catalogOverrides(settings)
     }

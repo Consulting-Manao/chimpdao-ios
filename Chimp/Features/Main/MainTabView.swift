@@ -23,7 +23,7 @@ struct MainTabView: View {
     @State private var prefilledSwap: SwapPrefill?
     /// Les positions du vault, partagées par l'onglet Grow et les pages des tiroirs (tuile « GROWING »).
     @State private var growModel: GrowModel
-    /// Réglages › Updates : le code du Main account et des wallets des cartes face à la flotte.
+    /// Le code du Main account et des wallets des cartes face à la flotte ; chaque page de tiroir montre le sien.
     @State private var updatesModel: UpdatesModel
     /// La pop-up « An update is ready » du Wallet.
     @State private var isShowingUpdateNotice = false
@@ -78,7 +78,7 @@ struct MainTabView: View {
             .chimpSheet(isPresented: $isShowingUpdateNotice, height: 560, fitsContent: true) {
                 UpdateNoticeSheet(count: updatesModel.readyCount) {
                     isShowingUpdateNotice = false
-                    walletPath.append(.updates)
+                    if let row = updatesModel.rows.first(where: { $0.target != nil }) { walletPath.append(.drawer(row.drawer)) }
                 } onLater: {
                     isShowingUpdateNotice = false
                     updatesModel.postpone()
@@ -155,11 +155,12 @@ struct MainTabView: View {
                             pendingFirst(onExit: closeFlow) {
                                 SwapFlowRoot(service: ChainSwapService(session: session), fromDrawerID: drawerID, onExit: closeFlow)
                             }
-                        case .updates:
-                            UpdatesView(model: updatesModel, cards: walletModel.cards) {
+                        case .update(let address):
+                            // Depuis la page du tiroir ; au retour d'une mise à jour faite, chaque contrat est relu.
+                            UpdateDestination(address: address, updates: updatesModel) { updated in
                                 if !walletPath.isEmpty { walletPath.removeLast() }
+                                if updated { Task { await updatesModel.refresh(cards: walletModel.cards) } }
                             }
-                            .toolbar(.hidden, for: .navigationBar)
                         case .prefilledSwap(let prefill):
                             // Un swap pré-rempli depuis la page d'un pot (G2).
                             pendingFirst(onExit: closeFlow) {
@@ -207,8 +208,8 @@ struct MainTabView: View {
                         case .drawer(let selection):
                             // B2 / B3 : le détail d'un tiroir, sur les soldes déjà lus par le Wallet.
                             DrawerDestination(
-                                selection: selection, wallet: walletModel, grow: config.features.grow ? growModel : nil, session: session,
-                                actions: drawerActions
+                                selection: selection, wallet: walletModel, grow: config.features.grow ? growModel : nil,
+                                updates: updatesModel, session: session, actions: drawerActions
                             )
                         case .addCard:
                             // G1 → G3 : ajouter une carte au compte (testnet) ; au retour, le Wallet relit ses cartes.
@@ -220,8 +221,7 @@ struct MainTabView: View {
                             // I2 : au retour, le Wallet relit les noms et couleurs des cartes.
                             SettingsDestination(
                                 session: session, walletCards: walletModel.cards, walletTotal: walletModel.content?.total,
-                                config: config, onDeveloper: developerAction,
-                                updatesSummary: updatesModel.summary, onUpdates: { walletPath.append(.updates) }
+                                config: config, onDeveloper: developerAction
                             ) {
                                 walletPath.removeAll()
                                 Task { await walletModel.refresh() }
@@ -509,7 +509,7 @@ struct MainTabView: View {
             onSavings: { address, code in walletPath.append(.savings(address, ChimpPotProtocol.savings(code: code) ?? .etherfuse)) },
             onAddPasskey: { walletPath.append(.passkey(.add)) },
             onRemovePasskey: { walletPath.append(.passkey(.remove(publicKey: $0))) },
-            onUpdates: { walletPath.append(.updates) }
+            onUpdate: { walletPath.append(.update($0)) }
         )
     }
 
@@ -541,8 +541,8 @@ enum WalletRoute: Hashable {
     /// Un swap pré-rempli (page d'un pot, G2).
     case prefilledSwap(SwapPrefill)
     case settings
-    /// Réglages › Updates.
-    case updates
+    /// La mise à jour du contrat de cette adresse (Main ou le wallet d'une carte), depuis la page de son tiroir.
+    case update(String)
     case addCard
     case drawer(DrawerSelection)
     /// G6 (retirer) ou G7 (carte perdue), pour la carte de cette clé.
@@ -653,19 +653,21 @@ private struct DrawerDestination: View {
     @State private var model: DrawerDetailModel
     /// `nil` quand Grow est éteint sur ce réseau : ni tuile « GROWING » ni bouton « Grow ».
     let grow: GrowModel?
+    let updates: UpdatesModel
     let actions: DrawerDetailActions
 
     init(
-        selection: DrawerSelection, wallet: WalletViewModel, grow: GrowModel?, session: AppSession,
+        selection: DrawerSelection, wallet: WalletViewModel, grow: GrowModel?, updates: UpdatesModel, session: AppSession,
         actions: DrawerDetailActions
     ) {
         _model = State(initialValue: DrawerDetailModel(selection: selection, wallet: wallet, session: session))
         self.grow = grow
+        self.updates = updates
         self.actions = actions
     }
 
     var body: some View {
-        DrawerDetailView(model: model, actions: actions, grow: grow)
+        DrawerDetailView(model: model, actions: actions, grow: grow, updates: updates)
             .toolbar(.hidden, for: .navigationBar)
     }
 }
@@ -774,13 +776,11 @@ private struct AddCardDestination: View {
 private struct SettingsDestination: View {
     @State private var model: SettingsModel
     let onDeveloper: (() -> Void)?
-    let updatesSummary: String?
-    let onUpdates: () -> Void
     let onExit: () -> Void
 
     init(
         session: AppSession, walletCards: [CardBalance], walletTotal: String?, config: ChimpNetworkConfig,
-        onDeveloper: (() -> Void)?, updatesSummary: String?, onUpdates: @escaping () -> Void, onExit: @escaping () -> Void
+        onDeveloper: (() -> Void)?, onExit: @escaping () -> Void
     ) {
         let summaries = ChainAccountSummaryReader(wallet: ChainWalletDataSource(
             session: session, chain: ChainWalletReader(config: config), oracle: ReflectorPriceOracle.shared,
@@ -790,13 +790,11 @@ private struct SettingsDestination: View {
             session: session, walletCards: walletCards, walletTotal: walletTotal, summaries: summaries
         ))
         self.onDeveloper = onDeveloper
-        self.updatesSummary = updatesSummary
-        self.onUpdates = onUpdates
         self.onExit = onExit
     }
 
     var body: some View {
-        SettingsView(model: model, onBack: onExit, onDeveloper: onDeveloper, updatesSummary: updatesSummary, onUpdates: onUpdates)
+        SettingsView(model: model, onBack: onExit, onDeveloper: onDeveloper)
             .toolbar(.hidden, for: .navigationBar)
     }
 }

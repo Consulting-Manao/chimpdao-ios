@@ -1,26 +1,20 @@
 import SwiftUI
 
-/// I2 · Settings (maquette) : prénom, changement de compte (I6), nom et couleur des cartes, devise (I3), apparence,
-/// réseau (affichage seulement), Face ID pour ouvrir l'app, visite, « Disconnect », « Erase everything on this phone », liens (licences, aide),
-/// version, « Sign a transaction » (`RawSigningScreen`). Les lignes de la maquette pas encore faisables (paranoid mode, shop
-/// mode) ne sont pas affichées :
-/// aucune ligne sans destination. « Support » et « Privacy » ouvrent les pages web (`PublicPages`) ; « to add » tant que
-/// leurs adresses manquent (décisions de Barth du 2026-09-30 et du 2026-10-20 : pas de page « Terms »). « Network » montre le réseau de la configuration de build, jamais un interrupteur
-/// (2026-09-30). En Debug et dans Chimp Admin, une section « Developer » ouvre le catalogue et le mode admin.
+/// I2 · Settings (maquette) : prénom, changement de compte (I6), Face ID pour ouvrir l'app, devise (I3), apparence, sons,
+/// réseau, visite, « Sign a transaction » (`RawSigningScreen`), « Disconnect », « Erase everything on this phone », liens
+/// (licences, aide), version. Ce qui touche une carte ou Main (nom et couleur, PIN, mise à jour du code) est sur la page de
+/// la carte ou de Main, pas ici (demande de Barth du 2026-12-14 : la section « Your cards » doublait ces pages). Les lignes
+/// de la maquette pas encore faisables (paranoid mode, shop mode) ne sont pas affichées : aucune ligne sans destination.
+/// « Support » et « Privacy » ouvrent les pages web (`PublicPages`). En Debug et dans Chimp Admin, une section
+/// « Developer » ouvre le catalogue et le mode admin.
 struct SettingsView: View {
     @Bindable var model: SettingsModel
     let onBack: () -> Void
     var onDeveloper: (() -> Void)?
-    /// « Updates » : « 1 ready », « Up to date », ou rien tant que ce n'est pas lu.
-    var updatesSummary: String?
-    /// Réglages › Updates ; pas de ligne sans action (aperçus).
-    var onUpdates: (() -> Void)?
     @State private var isShowingLicenses = false
     /// J1 : les derniers taps sur la banane du pied de page.
     @State private var bananaTaps: [Date] = []
     @State private var isShowingBananaMode = false
-    /// Carte dont on change le PIN.
-    @State private var pinCard: PINCard?
     @State private var isSigningRaw = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppLock.self) private var lock
@@ -42,26 +36,11 @@ struct SettingsView: View {
                     }
                     .padding(.top, ChimpSpacing.s)
 
-                    sectionLabel("Your cards")
-                        .padding(.top, ChimpSpacing.sectionGap)
-                    cards
-                        .padding(.top, ChimpSpacing.s)
-                    Text("Names and colours stay on this phone. Nothing is written on the card.")
-                        .chimpFont(.caption)
-                        .foregroundStyle(.chimpTextSecondary)
-                        .padding(.top, ChimpSpacing.s)
-
-                    // Maquette : « SAFETY » (paranoid mode masqué, session dédiée) ; on y range aussi le changement de PIN.
+                    // Maquette : « SAFETY » (paranoid mode masqué, session dédiée).
                     sectionLabel("Safety")
                         .padding(.top, ChimpSpacing.sectionGap)
                     ChimpGroupedBox {
                         faceIDRow
-                        ForEach(model.pinCards) { card in
-                            ChimpSettingsRow(title: "Change PIN", value: card.name) { pinCard = card }
-                        }
-                        if let onUpdates {
-                            ChimpSettingsRow(title: "Updates", value: updatesSummary, action: onUpdates)
-                        }
                     }
                     .padding(.top, ChimpSpacing.s)
                     if let problem = lockProblem {
@@ -182,9 +161,6 @@ struct SettingsView: View {
         .navigationDestination(isPresented: $isSigningRaw) {
             RawSigningScreen(model: model.makeRawSigningModel()) { isSigningRaw = false }
         }
-        .navigationDestination(item: $pinCard) { card in
-            ChangePINScreen(card: card) { pinCard = nil }
-        }
         .navigationDestination(isPresented: $isShowingLicenses) {
             LicensesView { isShowingLicenses = false }
                 .toolbar(.hidden, for: .navigationBar)
@@ -194,13 +170,6 @@ struct SettingsView: View {
         }
         .chimpSheet(isPresented: $model.isChoosingCurrency, height: 500, fitsContent: true) {
             CurrencySheet(selection: model.currency, onChoose: model.choose)
-        }
-        .navigationDestination(item: Binding(
-            get: { model.editingCard },
-            set: { if $0 == nil { model.cancelEditing() } }
-        )) { _ in
-            CardRenameView(model: model)
-                .toolbar(.hidden, for: .navigationBar)
         }
     }
 
@@ -243,37 +212,6 @@ struct SettingsView: View {
         .padding(.vertical, ChimpSpacing.m)
         .padding(.horizontal, 15)
         .accessibilityElement(children: .combine)
-    }
-
-    private var cards: some View {
-        VStack(spacing: ChimpSpacing.listGap) {
-            ForEach(model.cards) { card in
-                Button { model.edit(card) } label: {
-                    HStack(spacing: ChimpSpacing.m) {
-                        ChimpDrawerIconView(icon: .card(card.color, design: card.usesDesign ? card.id : nil), size: CGSize(width: 34, height: 24), cornerRadius: 5)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(verbatim: card.displayName)
-                                .chimpFont(.rowTitle)
-                                .foregroundStyle(.chimpTextPrimary)
-                            Text("N°\(card.number) · Rename & colour")
-                                .chimpFont(.captionS)
-                                .foregroundStyle(.chimpTextSecondary)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 17, weight: .heavy))
-                            .foregroundStyle(.chimpTextSecondary)
-                            .accessibilityHidden(true)
-                    }
-                    .padding(.vertical, ChimpSpacing.m + ChimpBorder.regular)
-                    .padding(.horizontal, 15 + ChimpBorder.regular)
-                    .cartoonSurface(RoundedRectangle(cornerRadius: ChimpRadius.control), fill: Color(.chimpSurface))
-                    .contentShape(RoundedRectangle(cornerRadius: ChimpRadius.control))
-                }
-                .buttonStyle(ChimpPressableStyle())
-                .accessibilityElement(children: .combine)
-            }
-        }
     }
 
     private var footer: some View {

@@ -1,114 +1,29 @@
 import SwiftUI
 
-/// Réglages › Updates (sans maquette, composé avec les pièces des Réglages) : le Main account et le wallet de chaque
-/// carte, et où ils en sont (`UpdatesList.tsx` du terminal). Une ligne « Update ready » ouvre la mise à jour.
-struct UpdatesView: View {
-    @Bindable var model: UpdatesModel
-    /// Les cartes lues par le Wallet (leur wallet, leur numéro).
-    let cards: [CardBalance]
-    let onBack: () -> Void
-
-    /// La ligne ouverte (adresse du contrat).
-    @State private var openID: String?
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ChimpHeader(title: "Updates", subtitle: "The code behind your money", onBack: onBack)
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("ChimpDAO improves the code behind your account from time to time. An update takes one tap of a card, and no money moves.")
-                        .chimpFont(.body)
-                        .foregroundStyle(.chimpTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    content
-                        .padding(.top, ChimpSpacing.l)
-                }
-                .padding(.horizontal, ChimpSpacing.xxl)
-                .padding(.vertical, ChimpSpacing.xl)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .refreshable { await model.refresh(cards: cards) }
-        }
-        .background(Color(.chimpBackground))
-        .task { await model.refresh(cards: cards) }
-        .navigationDestination(isPresented: Binding(get: { openID != nil }, set: { if !$0 { openID = nil } })) {
-            if let row = model.rows.first(where: { $0.id == openID }), let target = row.target {
-                UpdateFlowDestination(row: row, target: target, session: model.session, service: model.service) { updated in
-                    openID = nil
-                    if updated { Task { await model.refresh(cards: cards) } }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        if case .failed(let details) = model.phase, model.rows.allSatisfy({ $0.status == nil }) {
-            VStack(alignment: .leading, spacing: ChimpSpacing.m) {
-                ChimpySays(text: "I can't reach the jungle right now. Check your connection.", pose: .crawl)
-                ChimpTechnicalDetails(details: details)
-                ChimpButton("Try again") { Task { await model.refresh(cards: cards) } }
-            }
-        } else if model.rows.isEmpty, model.phase != .loaded {
-            ProgressView().frame(maxWidth: .infinity)
-        } else {
-            ChimpGroupedBox {
-                ForEach(model.rows) { row in
-                    if row.target != nil {
-                        ChimpSettingsRow(title: Self.title(row), value: Self.label(row.status)) { openID = row.id }
-                            .accessibilityHint(Text("Opens the update"))
-                    } else {
-                        ChimpSettingsControlRow(title: Self.title(row)) {
-                            if model.phase == .loading && row.status == nil {
-                                ProgressView()
-                            } else {
-                                Text(Self.label(row.status))
-                                    .chimpFont(.captionS)
-                                    .foregroundStyle(.chimpTextSecondary)
-                            }
-                        }
-                    }
-                }
-            }
-            if model.readyCount > 0 {
-                ChimpySays(text: "An update is ready. Your money stays put, it's just fresher code.", pose: .teacher)
-                    .padding(.top, ChimpSpacing.l)
-            }
-        }
-    }
-
-    static func title(_ row: UpdatesModel.Row) -> LocalizedStringKey {
-        switch row.subject {
-        case .account: "Main account"
-        case .card(_, let name, _, _, _): "\(name)'s wallet"
-        }
-    }
-
-    /// Libellés du terminal (`statusLabel`).
-    static func label(_ status: UpdateStatus?) -> String {
-        switch status {
-        case .available: String(localized: "Update ready")
-        case .upToDate: String(localized: "Up to date")
-        case .managed: String(localized: "Updates automatically")
-        case .custom: String(localized: "Running its own code")
-        case .unknown, nil: "—"
-        }
-    }
-}
-
-/// Une mise à jour : un ViewModel neuf à chaque ouverture.
-private struct UpdateFlowDestination: View {
-    @State private var model: UpdateFlowModel
+/// Une mise à jour, ouverte depuis la page de son tiroir (Main ou une carte) : un ViewModel neuf à chaque ouverture, sur
+/// la ligne lue à ce moment-là. Une relecture pendant le parcours (retour de la feuille NFC) ne le défait pas. Plus
+/// rien à mettre à jour : retour.
+struct UpdateDestination: View {
+    @State private var model: UpdateFlowModel?
     let onExit: (_ updated: Bool) -> Void
 
-    init(row: UpdatesModel.Row, target: UpdateTarget, session: AppSession, service: UpdatesService, onExit: @escaping (Bool) -> Void) {
-        _model = State(initialValue: UpdateFlowModel.live(row: row, target: target, session: session, service: service))
+    init(address: String, updates: UpdatesModel, onExit: @escaping (Bool) -> Void) {
+        let row = updates.rows.first { $0.address == address }
+        _model = State(initialValue: row.flatMap { row in
+            row.target.map { UpdateFlowModel.live(row: row, target: $0, session: updates.session, service: updates.service) }
+        })
         self.onExit = onExit
     }
 
     var body: some View {
-        UpdateFlowView(model: model, onExit: onExit)
-            .toolbar(.hidden, for: .navigationBar)
+        Group {
+            if let model {
+                UpdateFlowView(model: model, onExit: onExit)
+            } else {
+                Color(.chimpBackground).onAppear { onExit(false) }
+            }
+        }
+        .toolbar(.hidden, for: .navigationBar)
     }
 }
 
@@ -321,7 +236,7 @@ struct UpdatingView: View {
             if model.isFailed {
                 VStack(spacing: ChimpSpacing.m) {
                     ChimpButton("Check again") { Task { await model.checkAgain() } }
-                    ChimpButton("Back to Updates", kind: .link, action: onLeave)
+                    ChimpButton("Back", kind: .link, action: onLeave)
                 }
                 .padding(.horizontal, ChimpSpacing.xxl)
                 .padding(.bottom, ChimpSpacing.l)
@@ -373,7 +288,7 @@ private extension String {
 
 /// La pop-up du Wallet (demande de Barth du 2026-11-13) : une mise à jour est prête. Elle ne bloque jamais l'accès à
 /// l'argent, ne revient qu'une fois par version de ChimpDAO (et une fois par lancement après « Later »), et se contente
-/// d'ouvrir Réglages › Updates : rien n'est signé ici.
+/// d'ouvrir la page du premier tiroir à mettre à jour (Main d'abord) : rien n'est signé ici.
 struct UpdateNoticeSheet: View {
     /// Combien de contrats ont une mise à jour prête.
     let count: Int
