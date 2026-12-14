@@ -113,9 +113,10 @@ struct RawSigningView: View {
                 .accessibilityAddTraits(.isHeader)
             ChimpDetailList(items: [
                 ChimpDetailItem(id: "account", label: "Account", value: plan.account, isMonospaced: true),
-            ] + Self.calls(plan.entry.rootInvocation).enumerated().map { index, call in
-                ChimpDetailItem(id: "call\(index)", label: index == 0 ? "Calls" : "Inside it, calls", value: call, isMonospaced: true)
-            })
+            ] + Self.calls(plan.entry.rootInvocation).enumerated().flatMap { index, node in [
+                ChimpDetailItem(id: "call\(index)", label: index == 0 ? "Calls" : "Inside it, calls", value: node.call, isMonospaced: true),
+                ChimpDetailItem(id: "contract\(index)", label: "On contract", value: node.contract, isMonospaced: true),
+            ] })
             Text(model.isAccountKnown
                  ? LocalizedStringKey("One of your accounts on this phone. Any of its cards can sign.")
                  : "This phone doesn't know this account. Only one of its cards can sign.")
@@ -135,16 +136,20 @@ struct RawSigningView: View {
         }
     }
 
-    /// Chaque appel de l'arbre, en profondeur : « transfer(…) » puis le contrat, en entier.
-    static func calls(_ node: SorobanAuthorizedInvocationXDR) -> [String] {
-        let this: String = switch node.function {
-        case .contractFn(let call):
-            "\(call.functionName)(\(call.args.map { describe($0) }.joined(separator: ", ")))\n\((try? call.contractAddress.toStrKey()) ?? "?")"
-        default:
-            String(localized: "Deploys a contract")
-        }
+    /// Chaque appel de l'arbre, en profondeur, et son contrat en entier, sur deux lignes de la revue. Le texte venu de la
+    /// transaction est échappé : un saut de ligne dans un argument ne peut pas imiter une ligne de la revue. (Un
+    /// déploiement n'arrive jamais ici : le cœur le refuse.)
+    static func calls(_ node: SorobanAuthorizedInvocationXDR) -> [(call: String, contract: String)] {
+        guard case .contractFn(let call) = node.function else { return [] }
+        let this = (
+            call: "\(escaped(call.functionName))(\(call.args.map { describe($0) }.joined(separator: ", ")))",
+            contract: (try? call.contractAddress.toStrKey()) ?? "?"
+        )
         return [this] + node.subInvocations.flatMap { calls($0) }
     }
+
+    /// Sauts de ligne, guillemets et caractères de contrôle échappés, sans les guillemets autour.
+    static func escaped(_ text: String) -> String { String(String(reflecting: text).dropFirst().dropLast()) }
 
     /// Une valeur lisible ; ce qui n'a pas de forme simple est montré en XDR, jamais caché.
     static func describe(_ value: SCValXDR) -> String {
@@ -157,8 +162,8 @@ struct RawSigningView: View {
         case .u128: ContractArgument.uint128(value).map { "\($0)" } ?? "?"
         case .i128: ContractArgument.int128(value).map { "\($0)" } ?? "?"
         case .bytes(let bytes): "0x\(bytes.hexString)"
-        case .string(let string): "\"\(string)\""
-        case .symbol(let symbol): symbol
+        case .string(let string): String(reflecting: string)
+        case .symbol(let symbol): escaped(symbol)
         case .address(let address): (try? address.toStrKey()) ?? "?"
         case .vec(let items): "[\((items ?? []).map { describe($0) }.joined(separator: ", "))]"
         case .map(let entries): "{\((entries ?? []).map { "\(describe($0.key)): \(describe($0.val))" }.joined(separator: ", "))}"

@@ -49,7 +49,9 @@ struct RawSigningStoryTests {
         let plan = try #require(model.plan)
         #expect(plan.account == mainAccount)
         #expect(plan.stillNeeded.isEmpty)
-        #expect(RawSigningView.calls(plan.entry.rootInvocation).first?.hasPrefix("transfer(\(mainAccount), \(config.feePayer), 1)\n") == true)
+        let shown = try #require(RawSigningView.calls(plan.entry.rootInvocation).first)
+        #expect(shown.call == "transfer(\(mainAccount), \(config.feePayer), 1)")
+        #expect(shown.contract == (try SACClient.contractID(for: Asset(type: AssetType.ASSET_TYPE_NATIVE)!, network: client.network)))
 
         model.approve()
         await model.scanCard()
@@ -70,6 +72,16 @@ struct RawSigningStoryTests {
         // L'app d'origine : re-simulation (`enforce`), frais, envoi.
         let hash = try await client.refitAndSubmit(try Transaction(envelopeXdr: handedBack), feeSigner: WorkerFeeSigner(url: config.feeSignerURL))
         #expect(hash.count == 64)
+    }
+
+    /// Garde de la revue : un argument texte ou un nom de fonction qui contient un saut de ligne et une adresse reste sur
+    /// sa propre ligne, échappé ; il ne peut pas imiter la ligne du contrat.
+    @Test func aCallCannotFakeALineOfTheReview() throws {
+        let fake = "x\n\(mainAccount)"
+        let node = try SorobanAuth.contractInvocation(contract: mainAccount, function: fake, arguments: [.string(fake)])
+        let shown = try #require(RawSigningView.calls(node).first)
+        #expect(!shown.call.contains("\n"))
+        #expect(shown.contract == mainAccount)
     }
 
     @Test func whatACardRefusesBeforeAnyTap() async throws {
@@ -129,7 +141,7 @@ private final class SoftwareReader: ChipSigner {
         guard pin != nil else { throw ChipError.pinRequired }
         pinsReceived += 1
         let signatures = try digests.map { digest in
-            ChipSignedDigest.secp256k1(signature: try card.signature(for: try HashDigest([UInt8](digest))).compactRepresentation)
+            ChipSignedDigest.secp256k1(signature: try card.signature(for: HashDigest([UInt8](digest))).compactRepresentation)
         }
         return CardSignatures(card: info, signatures: signatures)
     }

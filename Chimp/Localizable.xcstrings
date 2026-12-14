@@ -474,9 +474,6 @@
     "Debug and Chimp Admin builds only" : {
 
     },
-    "Deploys a contract" : {
-
-    },
     "Design system and admin mode" : {
 
     },
@@ -496,6 +493,9 @@
 
     },
     "Nothing in this transaction asks a Chimp account for a signature." : {
+
+    },
+    "On contract" : {
 
     },
     "One of your accounts on this phone. Any of its cards can sign." : {

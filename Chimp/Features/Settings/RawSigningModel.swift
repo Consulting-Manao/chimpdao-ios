@@ -57,11 +57,12 @@ final class RawSigningModel {
 
     static func live(session: AppSession) -> RawSigningModel {
         let service = RawSigningService(client: SorobanClient(config: session.config), config: session.config)
-        var signer: ChipSigner = NFCChipSigner()
         #if DESIGN_CATALOG
-        if !NFCTagReaderSession.readingAvailable { signer = MockChipSigner() }
+        if !NFCTagReaderSession.readingAvailable {
+            return RawSigningModel(service: service, signer: MockChipSigner(), knownAccounts: session.wallet.openAccounts)
+        }
         #endif
-        return RawSigningModel(service: service, signer: signer, knownAccounts: session.wallet.openAccounts)
+        return RawSigningModel(service: service, signer: NFCChipSigner(), knownAccounts: session.wallet.openAccounts)
     }
 
     var isAccountKnown: Bool { plan.map { knownAccounts.contains($0.account) } ?? false }
