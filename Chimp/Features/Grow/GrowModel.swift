@@ -24,8 +24,9 @@ final class GrowModel {
 
     let service: VaultService
     let savingsService: SavingsService?
-    /// Prêt XOXNO (phase 7) : le même modèle, sur le service de prêt ; lu à part, une panne de l'un ne cache pas l'autre.
-    let lending: GrowModel?
+    /// Prêt XOXNO (phase 7) : le même modèle, un par marché (`.xoxno`, `.xoxnoXLM`), sur son service de prêt ; lu à part,
+    /// une panne de l'un ne cache pas l'autre.
+    let lending: [ChimpPotProtocol: GrowModel]
     /// Vault Sentora (2026-11-05) : le même modèle, sur son service ; lu à part lui aussi.
     let sentora: GrowModel?
     /// Vault xSolvBTC de Solv (2026-11-05) : le même modèle, sur son service.
@@ -47,13 +48,13 @@ final class GrowModel {
     var selectedDrawerID: String?
 
     init(
-        service: VaultService, savingsService: SavingsService? = nil, lendingService: VaultService? = nil,
+        service: VaultService, savingsService: SavingsService? = nil, lendingServices: [ChimpPotProtocol: VaultService] = [:],
         sentoraService: VaultService? = nil, solvService: VaultService? = nil, solvPricing: StablebondWalletPrices? = nil,
         priceOracle: PriceOracle? = nil, history: PotHistoryStore? = nil, rateReader: GrowRateReading? = nil
     ) {
         self.service = service
         self.savingsService = savingsService
-        lending = lendingService.map { GrowModel(service: $0) }
+        lending = lendingServices.mapValues { GrowModel(service: $0) }
         sentora = sentoraService.map { GrowModel(service: $0) }
         solv = solvService.map { GrowModel(service: $0) }
         self.solvPricing = solvPricing
@@ -75,7 +76,7 @@ final class GrowModel {
 
     /// Un pot par protocole et par tiroir.
     var pots: [GrowPot] {
-        GrowPots.build(vault: context, lending: lending?.context, savings: savings, sentora: sentora?.context, solv: solv?.context)
+        GrowPots.build(vault: context, lending: lendingContexts, savings: savings, sentora: sentora?.context, solv: solv?.context)
     }
 
     /// Le contexte d'un pot d'actif d'émetteur (`.etherfuse`, `.ondo`).
@@ -85,7 +86,12 @@ final class GrowModel {
 
     /// Les tiroirs, Main d'abord.
     var potDrawers: [SendDrawer] {
-        GrowPots.drawers(vault: context, lending: lending?.context, savings: savings, sentora: sentora?.context, solv: solv?.context)
+        GrowPots.drawers(vault: context, lending: lendingContexts, savings: savings, sentora: sentora?.context, solv: solv?.context)
+    }
+
+    /// Les marchés XOXNO lus, dans l'ordre des pots.
+    private var lendingContexts: [VaultContext] {
+        ChimpPotProtocol.allCases.compactMap { lending[$0]?.context }
     }
 
     func pot(_ mark: ChimpPotProtocol, drawerAddress: String) -> GrowPot? {
@@ -104,7 +110,7 @@ final class GrowModel {
     var plantable: [ChimpPotProtocol] {
         var marks: [ChimpPotProtocol] = []
         if context != nil { marks.append(.defindex) }
-        if lending?.context != nil, lending?.vault?.depositsBlocked != true { marks.append(.xoxno) }
+        marks += ChimpPotProtocol.allCases.filter { lending[$0]?.context != nil && lending[$0]?.vault?.depositsBlocked != true }
         if sentora?.context != nil, sentora?.vault?.depositsBlocked != true { marks.append(.sentora) }
         if solv?.context != nil { marks.append(.solv) }
         marks += savings.map(\.mark)
@@ -173,7 +179,9 @@ final class GrowModel {
             guard let self else { return }
             async let vault: Void = loadVault()
             async let bonds: Void = loadSavings()
-            async let lent: Void = lending?.refresh() ?? ()
+            async let lent: Void = withTaskGroup(of: Void.self) { group in
+                for model in self.lending.values { group.addTask { await model.refresh() } }
+            }
             async let escrowed: Void = sentora?.refresh() ?? ()
             async let bitcoin: Void = solv?.refresh() ?? ()
             async let price: Void = loadPrice()

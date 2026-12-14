@@ -56,9 +56,11 @@ final class MockLendingService: VaultService {
         self.mark = mark
     }
 
+    private var asset: SendAsset { mark == .xoxnoXLM ? .xlm : .usdc }
+
     var market: VaultInfo {
         VaultInfo(
-            id: Self.pool, name: "\(mark.name) USDC", protocols: [mark.name], asset: .usdc,
+            id: Self.pool, name: "\(mark.name) \(asset.code)", protocols: [mark.name], asset: asset,
             invested: Decimal(string: "846.2")!, totalManaged: Decimal(string: "2477.89")!, kind: .lending, mark: mark,
             withdrawableNow: scenario == .lentOut ? Self.availableWhenLentOut : Decimal(string: "1578.69")!,
             depositsBlocked: scenario == .paused || scenario == .frozen, withdrawalsBlocked: scenario == .paused,

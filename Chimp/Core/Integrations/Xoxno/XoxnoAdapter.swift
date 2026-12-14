@@ -77,11 +77,11 @@ struct XoxnoPosition: Equatable, Sendable {
     }
 }
 
-/// Les entrées d'une position et leur durée de vie (`getLedgerEntries`), derrière un protocole pour les tests.
+/// Les entrées d'une position, leur durée de vie et leur contenu (`getLedgerEntries`), derrière un protocole pour les tests.
 protocol XoxnoLedgerReading {
     func latestLedger() async throws -> UInt32
-    /// Clé (base64) → ledger jusqu'auquel l'entrée vit ; une entrée absente n'apparaît pas.
-    func liveUntil(_ base64Keys: [String]) async throws -> [String: UInt32]
+    /// Clé (base64) → ledger jusqu'auquel l'entrée vit, et sa valeur ; une entrée absente n'apparaît pas.
+    func entries(_ base64Keys: [String]) async throws -> [String: (liveUntil: UInt32, value: SCValXDR?)]
 }
 
 struct SorobanXoxnoLedger: XoxnoLedgerReading {
@@ -89,17 +89,18 @@ struct SorobanXoxnoLedger: XoxnoLedgerReading {
 
     func latestLedger() async throws -> UInt32 { try await client.latestLedger() }
 
-    func liveUntil(_ base64Keys: [String]) async throws -> [String: UInt32] {
-        var out: [String: UInt32] = [:]
+    func entries(_ base64Keys: [String]) async throws -> [String: (liveUntil: UInt32, value: SCValXDR?)] {
+        var out: [String: (liveUntil: UInt32, value: SCValXDR?)] = [:]
         for entry in try await client.ledgerEntries(base64Keys) {
-            out[entry.key] = UInt32(clamping: entry.liveUntilLedgerSeq ?? 0)
+            let value: SCValXDR? = if case .contractData(let data)? = entry.valueXdr { data.val } else { nil }
+            out[entry.key] = (UInt32(clamping: entry.liveUntilLedgerSeq ?? 0), value)
         }
         return out
     }
 }
 
-/// XOXNO comme lieu de dépôt (phase 7) : USDC seulement, **jamais d'emprunt**, uniquement par appels de contrats, sans clé
-/// d'API. Positions retrouvées **sur la chaîne** à partir du tiroir (jeton de position OpenZeppelin « Enumerable » :
+/// XOXNO comme lieu de dépôt (phase 7) : un marché (actif) par adaptateur, **jamais d'emprunt**, uniquement par appels de
+/// contrats, sans clé d'API. Positions retrouvées **sur la chaîne** à partir du tiroir (jeton de position OpenZeppelin « Enumerable » :
 /// `balance`, `get_owner_token_id`), jamais seulement sur le téléphone. **Absent de `reference/`.**
 final class XoxnoAdapter {
     let market: IntegrationConfig.Xoxno
@@ -129,8 +130,10 @@ final class XoxnoAdapter {
 
     // MARK: Positions
 
-    /// Les positions de `holder` : chaque jeton qu'il détient, lu ou marqué « à renouveler ». Une panne réseau remonte
-    /// (jamais « pas de position »).
+    /// Les positions de `holder` dans ce marché : chaque jeton qu'il détient dont l'entrée `SupplyPositions` porte cet actif,
+    /// lu ou marqué « à renouveler ». Chaque dépôt ouvre sa position, d'un seul actif : celles d'un autre marché sont
+    /// laissées à son pot. Une position à renouveler dont l'entrée ne se lit plus va au premier marché, une seule fois.
+    /// Une panne réseau remonte (jamais « pas de position »).
     func positions(holder: String) async throws -> [XoxnoPosition] {
         let count = try Self.u32(try await read(market.positionNFT, "balance", [try ContractArgument.address(holder)]), "balance")
         guard count > 0 else { return [] }
@@ -141,15 +144,20 @@ final class XoxnoAdapter {
         }
         let latest = try await ledger.latestLedger()
         let keys = try ids.flatMap { id in [try Self.entryKey("AccountMeta", id: id, controller: market.controller), try Self.entryKey("SupplyPositions", id: id, controller: market.controller)] }
-        let lives = try await ledger.liveUntil(keys)
+        let entries = try await ledger.entries(keys)
+        let firstMarket = market.assetCodes.first == asset.code
         var out: [XoxnoPosition] = []
         for id in ids {
-            let meta = lives[try Self.entryKey("AccountMeta", id: id, controller: market.controller)]
-            let supply = lives[try Self.entryKey("SupplyPositions", id: id, controller: market.controller)]
-            guard Self.isLive(meta: meta, supply: supply, latest: latest) else {
-                out.append(XoxnoPosition(accountID: id, holder: holder, status: .needsRenewal))
+            let meta = entries[try Self.entryKey("AccountMeta", id: id, controller: market.controller)]?.liveUntil
+            let supply = entries[try Self.entryKey("SupplyPositions", id: id, controller: market.controller)]
+            let assets = supply?.value.map(Self.suppliedAssets)
+            guard Self.isLive(meta: meta, supply: supply?.liveUntil, latest: latest) else {
+                if assets?.contains(asset.contract) ?? firstMarket {
+                    out.append(XoxnoPosition(accountID: id, holder: holder, status: .needsRenewal))
+                }
                 continue
             }
+            guard assets?.contains(asset.contract) == true else { continue }
             let attributes = try await read(market.controller, "get_account_attributes", [.u64(id)])
             guard let spoke = Self.field("spoke_id", in: attributes).flatMap(Self.u32Value) else {
                 throw ContractArgument.ArgumentError.malformed("account attributes are malformed")
@@ -168,6 +176,11 @@ final class XoxnoAdapter {
         guard let meta, meta >= latest else { return false }
         if let supply, supply < latest { return false }
         return true
+    }
+
+    /// Les actifs d'une entrée `SupplyPositions` : `Map<HubAssetKey, AccountPositionRaw>`, clés `{ asset, hub_id }`.
+    static func suppliedAssets(_ value: SCValXDR) -> Set<String> {
+        Set((value.map ?? []).compactMap { field("asset", in: $0.key)?.address.flatMap { try? $0.toStrKey() } })
     }
 
     /// Clé (base64) d'une entrée persistante du contrôleur : `ControllerKey::AccountMeta(id)` ou `SupplyPositions(id)`.

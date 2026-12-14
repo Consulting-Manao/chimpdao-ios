@@ -1,8 +1,8 @@
 import Foundation
 import stellarsdk
 
-/// Le vrai service du prêt XOXNO (phase 7, décisions de Barth du 2026-10-16 : USDC seulement, dépôt et retrait, testnet),
-/// sur le modèle de `ChainVaultService` pour réutiliser les écrans du vault : tiroirs et cartes lus comme Envoyer, marché et
+/// Le vrai service du prêt XOXNO pour un marché (phase 7, décisions de Barth du 2026-10-16 : dépôt et retrait ; l'XLM à côté
+/// de l'USDC depuis le 2026-12-14), sur le modèle de `ChainVaultService` pour réutiliser les écrans du vault : tiroirs et cartes lus comme Envoyer, marché et
 /// positions lus par `XoxnoAdapter`, signature par la carte, frais par le serveur de frais. Ne fait aucune crypto lui-même.
 ///
 /// Différences avec le vault : pas de parts (un dépôt garde le montant exact), un retrait est un montant exact (ou « tout »),
@@ -20,11 +20,14 @@ final class ChainLendingService: VaultService {
     private let integrations: IntegrationCallClient
     private let adapter: XoxnoAdapter?
     private let sendAsset: SendAsset?
+    /// Le pot de ce marché (`.xoxno` pour l'USDC, `.xoxnoXLM`).
+    let mark: ChimpPotProtocol
     private let signer: ChipSigner
     private let feeSigner: FeeSigner
 
     init(
         session: AppSession,
+        mark: ChimpPotProtocol = .xoxno,
         drawers: ChainSendService? = nil,
         signer: ChipSigner = NFCChipSigner(),
         feeSigner: FeeSigner? = nil
@@ -36,7 +39,10 @@ final class ChainLendingService: VaultService {
         integrations = IntegrationCallClient(client: client, config: config)
         let reader = SimulationReader(client: client, source: config.feePayer)
         let assets = (try? SACClient.stellarAssets(config: config)) ?? []
-        if let market = config.integrations?.xoxno, let asset = assets.first(where: { $0.code == market.assetCode }) {
+        self.mark = mark
+        // Le marché de ce pot ; aucun (pot d'un autre protocole, ou marché absent de ce réseau) : `noVault`.
+        if let market = config.integrations?.xoxno, let code = market.assetCodes.first(where: { ChimpPotProtocol.xoxno($0) == mark }),
+           let asset = assets.first(where: { $0.code == code }) {
             adapter = XoxnoAdapter(
                 market: market, asset: IntegrationAsset(code: asset.code, contract: asset.contract), reader: reader,
                 ledger: SorobanXoxnoLedger(client: client)
@@ -48,6 +54,12 @@ final class ChainLendingService: VaultService {
         }
         self.signer = signer
         self.feeSigner = feeSigner ?? WorkerFeeSigner(url: config.feeSignerURL)
+    }
+
+    /// Un service par marché XOXNO du réseau que Grow sait montrer, par pot.
+    static func markets(session: AppSession) -> [ChimpPotProtocol: VaultService] {
+        let marks = (session.config.integrations?.xoxno?.assetCodes ?? []).compactMap(ChimpPotProtocol.xoxno)
+        return Dictionary(uniqueKeysWithValues: marks.map { ($0, ChainLendingService(session: session, mark: $0)) })
     }
 
     private func lending() throws -> (XoxnoAdapter, SendAsset) {
@@ -69,7 +81,8 @@ final class ChainLendingService: VaultService {
         } catch {
             throw Self.unavailable(error)
         }
-        let records = session.wallet.account.map { session.activity.activity(of: $0.address).records } ?? []
+        // Tous les marchés XOXNO paient depuis la même réserve : la base de ce pot ne compte que son actif.
+        let records = (session.wallet.account.map { session.activity.activity(of: $0.address).records } ?? []).filter { $0.assetCode == asset.code }
         // Les positions de tous les tiroirs, lues ensemble ; l'ordre des tiroirs est gardé.
         let found: [[XoxnoPosition]]
         do {
@@ -77,7 +90,7 @@ final class ChainLendingService: VaultService {
                 for (index, drawer) in context.drawers.enumerated() {
                     // Comme les positions du vault (`ReadCache`, vidée après chaque envoi).
                     group.addTask { [config] in
-                        (index, try await ReadCache.shared.read("defi:xoxno:\(config.passphrase):\(drawer.address)") {
+                        (index, try await ReadCache.shared.read("defi:xoxno:\(config.passphrase):\(asset.code):\(drawer.address)") {
                             try await adapter.positions(holder: drawer.address)
                         })
                     }
@@ -93,14 +106,14 @@ final class ChainLendingService: VaultService {
         for (drawer, positions) in zip(context.drawers, found) {
             holdings += Self.holdings(positions, drawer: drawer, records: records, pool: adapter.market.pool)
         }
-        return VaultContext(network: context.network, drawers: context.drawers, vault: Self.info(adapter: adapter, asset: asset, state: state), holdings: holdings)
+        return VaultContext(network: context.network, drawers: context.drawers, vault: Self.info(adapter: adapter, asset: asset, mark: mark, state: state), holdings: holdings)
     }
 
-    static func info(adapter: XoxnoAdapter, asset: SendAsset, state: XoxnoMarketState) -> VaultInfo {
+    static func info(adapter: XoxnoAdapter, asset: SendAsset, mark: ChimpPotProtocol, state: XoxnoMarketState) -> VaultInfo {
         VaultInfo(
-            id: adapter.market.pool, name: adapter.market.name, protocols: ["XOXNO"], asset: asset,
+            id: adapter.market.pool, name: adapter.label.name, protocols: ["XOXNO"], asset: asset,
             invested: SwapUnits.amount(fromUnits: state.borrowed), totalManaged: SwapUnits.amount(fromUnits: state.supplied),
-            kind: .lending, mark: .xoxno, withdrawableNow: SwapUnits.amount(fromUnits: state.marketWithdrawable),
+            kind: .lending, mark: mark, withdrawableNow: SwapUnits.amount(fromUnits: state.marketWithdrawable),
             depositsBlocked: state.paused || state.frozen || state.remainingCap <= 0, withdrawalsBlocked: state.paused
         )
     }
@@ -294,7 +307,7 @@ final class ChainLendingService: VaultService {
             shares: nil, received: prepared.draft.action == .withdraw ? value.flatMap(Self.withdrawn).map(SwapUnits.amount(fromUnits:)) : nil
         )
         if let account = session.wallet.account?.address {
-            session.recordActivity(receipt.activityRecord(vault: adapter.market.pool, label: adapter.market.label), account: account)
+            session.recordActivity(receipt.activityRecord(vault: adapter.market.pool, label: adapter.label), account: account)
         }
         return receipt
     }
@@ -329,7 +342,7 @@ final class ChainLendingService: VaultService {
                 summary: summary, transactionHash: hash, sentAt: pending.signedAt, explorerURL: explorerURL(transactionHash: hash),
                 shares: nil, received: summary.action == .withdraw ? value.flatMap(Self.withdrawn).map(SwapUnits.amount(fromUnits:)) : nil
             )
-            session.recordActivity(receipt.activityRecord(vault: adapter.market.pool, label: adapter.market.label), account: account)
+            session.recordActivity(receipt.activityRecord(vault: adapter.market.pool, label: adapter.label), account: account)
         }
         return result
     }

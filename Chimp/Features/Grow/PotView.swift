@@ -28,7 +28,7 @@ struct PotView: View {
     private var phase: GrowModel.Phase {
         switch mark {
         case .defindex: model.phase
-        case .xoxno: model.lending?.phase ?? .unavailable
+        case .xoxno, .xoxnoXLM: model.lending[mark]?.phase ?? .unavailable
         case .sentora: model.sentora?.phase ?? .unavailable
         case .solv: model.solv?.phase ?? .unavailable
         case .etherfuse, .ondo: model.savingsPhase
@@ -38,7 +38,7 @@ struct PotView: View {
     private var place: VaultInfo? {
         switch mark {
         case .defindex: model.vault
-        case .xoxno: model.lending?.vault
+        case .xoxno, .xoxnoXLM: model.lending[mark]?.vault
         case .sentora: model.sentora?.vault
         case .solv: model.solv?.vault
         case .etherfuse, .ondo: nil
@@ -367,7 +367,7 @@ enum PotText {
             return String(localized: "Nothing has grown yet. I'll only show what really happens.")
         }
         switch pot.mark {
-        case .xoxno: return String(localized: "Borrowers paid that \(change) back. No promises about next week.")
+        case .xoxno, .xoxnoXLM: return String(localized: "Borrowers paid that \(change) back. No promises about next week.")
         default: return String(localized: "That \(change) really happened. Next week it could be more, or less.")
         }
     }
@@ -377,6 +377,7 @@ enum PotText {
         switch mark {
         case .defindex: String(localized: "DeFindex puts your XLM to work and gives you back what it earns. You can add more or take it out whenever you want.")
         case .xoxno: String(localized: "XOXNO lends your USDC to borrowers, who pay it back with a little extra. You can add more or take it out whenever you want.")
+        case .xoxnoXLM: String(localized: "XOXNO lends your XLM to borrowers, who pay it back with a little extra. You can add more or take it out whenever you want.")
         case .etherfuse: String(localized: "CETES are tokens for short-term Mexican government bonds, issued by Etherfuse. You get them with a swap, and swap them back the same way.")
         case .solv: String(localized: "Solv puts your SolvBTC (bitcoin on Stellar) to work and gives you xSolvBTC. Their value in SolvBTC follows Solv's NAV. You add with your card; to take out, you swap xSolvBTC back to SolvBTC.")
         case .sentora: String(localized: "Sentora keeps your USDC in its vault and gives it back exactly. At the end of each term, it pays a reward rate it publishes. Taking money out before the end gives up that term's rewards.")

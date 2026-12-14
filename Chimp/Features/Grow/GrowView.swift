@@ -10,9 +10,9 @@ enum GrowRoute: Hashable {
     case swap(SwapPrefill)
     /// G2 · la page d'un pot (protocole, adresse du tiroir).
     case pot(ChimpPotProtocol, drawerAddress: String)
-    /// Prêt XOXNO (phase 7) : mettre, retirer.
-    case lendingDeposit(drawerID: String?)
-    case lendingWithdraw(drawerID: String)
+    /// Prêt XOXNO (phase 7) : mettre, retirer, dans le marché de ce pot (`.xoxno`, `.xoxnoXLM`).
+    case lendingDeposit(ChimpPotProtocol, drawerID: String?)
+    case lendingWithdraw(ChimpPotProtocol, drawerID: String)
     /// Vault Sentora (2026-11-05) : mettre, retirer.
     case sentoraDeposit(drawerID: String?)
     case sentoraWithdraw(drawerID: String)
@@ -127,7 +127,7 @@ struct GrowView: View {
     }
 
     private var isLoadingFirst: Bool {
-        pots.isEmpty && (model.phase == .loading || model.savingsPhase == .loading || model.lending?.phase == .loading || model.sentora?.phase == .loading
+        pots.isEmpty && (model.phase == .loading || model.savingsPhase == .loading || model.lending.values.contains { $0.phase == .loading } || model.sentora?.phase == .loading
             || model.solv?.phase == .loading)
             && drawers.isEmpty
     }
@@ -137,7 +137,7 @@ struct GrowView: View {
     private var problems: some View {
         let silent: [String] = [
             model.phase == .unavailable ? "DeFindex" : nil,
-            model.lending?.phase == .unavailable ? "XOXNO" : nil,
+            model.lending.values.contains { $0.phase == .unavailable } ? "XOXNO" : nil,
             model.sentora?.phase == .unavailable ? "Sentora" : nil,
             model.solv?.phase == .unavailable ? "Solv" : nil,
             model.savingsService != nil && model.savingsPhase == .unavailable
@@ -228,7 +228,7 @@ struct GrowView: View {
     static func plantRoute(_ mark: ChimpPotProtocol, drawer: SendDrawer?, fallbackAddress: String?) -> GrowRoute {
         switch mark {
         case .defindex: .deposit(drawerID: drawer?.id)
-        case .xoxno: .lendingDeposit(drawerID: drawer?.id)
+        case .xoxno, .xoxnoXLM: .lendingDeposit(mark, drawerID: drawer?.id)
         case .sentora: .sentoraDeposit(drawerID: drawer?.id)
         case .solv: .solvDeposit(drawerID: drawer?.id)
         case .etherfuse: .swap(SwapPrefill(drawerAddress: drawer?.address ?? fallbackAddress ?? "", given: .usdc, received: .cetes, amount: nil))
@@ -243,6 +243,7 @@ struct GrowView: View {
         switch mark {
         case .defindex: String(localized: "Grows XLM")
         case .xoxno: String(localized: "Grows USDC")
+        case .xoxnoXLM: String(localized: "Grows XLM")
         case .sentora: String(localized: "USDC · rewards each term")
         case .solv: String(localized: "SolvBTC · Bitcoin yield")
         case .etherfuse: String(localized: "CETES · Mexican bonds")
@@ -265,10 +266,10 @@ struct GrowView: View {
         }
     }
 
-    /// DeFindex : « 50.12 XLM » ; XOXNO et Etherfuse : le nombre seul, « 1,820.40 » (maquette).
+    /// XLM (DeFindex, XOXNO) : « 50.12 XLM » ; dollars et Etherfuse : le nombre seul, « 1,820.40 » (maquette).
     static func amount(_ value: Decimal, pot: GrowPot, locale: Locale) -> String {
         let number = potNumber(value, asset: pot.asset, locale: locale)
-        return pot.mark == .defindex ? "\(number) \(pot.asset.code)" : number
+        return pot.asset == .xlm ? "\(number) \(pot.asset.code)" : number
     }
 
     /// Le montant d'un pot dans son actif : deux décimales, six pour le bitcoin (SolvBTC, xSolvBTC), sinon un pot de

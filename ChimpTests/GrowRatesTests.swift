@@ -33,15 +33,17 @@ struct GrowRatesTests {
         #expect(XoxnoRateClient.rate(from: Data("oops".utf8), hubID: 1, asset: usdc) == nil)
     }
 
-    @Test("Le client lit l'API configurée ; une panne ne donne simplement aucun taux")
+    @Test("Le client lit l'API configurée, un taux par marché d'une seule réponse ; une panne ne donne simplement aucun taux")
     func client() async throws {
-        var ok = XoxnoRateClient(api: URL(string: "https://example.test")!, hubID: 1, asset: usdc)
+        let xlm = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+        var ok = XoxnoRateClient(api: URL(string: "https://example.test")!, hubID: 1, assets: [.xoxno: usdc, .xoxnoXLM: xlm])
         let data = json()
         ok.transport = { request in
             #expect(request.url?.absoluteString == "https://example.test/stellar-lending/v1/assets")
             return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
-        #expect(await ok.rates()[.xoxno] != nil)
+        let rates = await ok.rates()
+        #expect(rates[.xoxno] != nil && rates[.xoxnoXLM] == Decimal(string: "0.64"))
         var down = ok
         down.transport = { _ in throw URLError(.timedOut) }
         #expect(await down.rates().isEmpty)

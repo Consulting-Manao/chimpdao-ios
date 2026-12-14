@@ -14,7 +14,7 @@ struct GrowPotsTests {
     @Test("Un pot par protocole et par tiroir, dans l'ordre DeFindex, XOXNO, Etherfuse")
     func build() async throws {
         let (vault, lending, savings) = try await contexts()
-        let pots = GrowPots.build(vault: vault, lending: lending, savings: savings)
+        let pots = GrowPots.build(vault: vault, lending: [lending], savings: savings)
         #expect(pots.map(\.mark) == [.defindex, .xoxno, .etherfuse])
         #expect(Set(pots.map(\.drawerID)) == ["main"])
         let defindex = try #require(pots.first)
@@ -30,7 +30,7 @@ struct GrowPotsTests {
     @Test("Total en dollars : XLM au prix de l'oracle, USDC à 1 $, CETES au prix d'Etherfuse ; un prix manquant → pas de total")
     func total() async throws {
         let (vault, lending, savings) = try await contexts()
-        let pots = GrowPots.build(vault: vault, lending: lending, savings: savings)
+        let pots = GrowPots.build(vault: vault, lending: [lending], savings: savings)
         let total = try #require(GrowPots.totalUSD(pots, xlmUSD: Decimal(string: "0.25")!))
         let cetes = pots[2]
         let expected = Decimal(string: "0.12")! * Decimal(string: "0.25")! + (MockLendingService.positionValue - 20) + cetes.value! * (cetes.priceUSD! - cetes.basisPriceUSD!)
@@ -49,7 +49,7 @@ struct GrowPotsTests {
                                       basis: SavingsBasis(unitPriceUSD: Decimal(string: "1.15")!, since: .now))],
             price: .price(price), issuerPowers: IssuerPowers(canFreeze: true, canClawBack: true)
         )
-        let pots = GrowPots.build(vault: nil, lending: nil, savings: [cetes, usdy])
+        let pots = GrowPots.build(vault: nil, lending: [], savings: [cetes, usdy])
         #expect(pots.map(\.mark) == [.etherfuse, .ondo])
         let ondo = pots[1]
         #expect(ondo.asset == .usdy && ondo.growth == nil)
@@ -65,11 +65,11 @@ struct GrowPotsTests {
     @Test("XOXNO à renouveler : valeur inconnue (jamais zéro), hors du total ; avec dette : montré sans action")
     func lendingStates() async throws {
         let renew = try await MockLendingService(scenario: .needsRenewal, delay: .zero).fetchContext()
-        let pot = try #require(GrowPots.build(vault: nil, lending: renew, savings: []).first)
+        let pot = try #require(GrowPots.build(vault: nil, lending: [renew], savings: []).first)
         #expect(pot.state == .needsRenewal && pot.value == nil && !pot.canMove)
         #expect(GrowPots.totalUSD([pot], xlmUSD: 1) == 0)
         let debt = try await MockLendingService(scenario: .hasDebt, delay: .zero).fetchContext()
-        #expect(GrowPots.build(vault: nil, lending: debt, savings: []).first?.state == .hasDebt)
+        #expect(GrowPots.build(vault: nil, lending: [debt], savings: []).first?.state == .hasDebt)
     }
 
     @Test("Courbe : départ à zéro au jour du dépôt, puis les relevés ; « THIS WEEK » seulement avec un relevé d'il y a 7 jours")

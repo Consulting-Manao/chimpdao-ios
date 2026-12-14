@@ -134,7 +134,7 @@ struct IntegrationConfigTests {
             ),
             xoxno: .init(
                 controller: base.cctp!.tokenMessengerMinter, pool: "not-an-address", positionNFT: base.xoxno!.positionNFT,
-                assetCode: "EURC", hubID: 1, spokeID: 1, name: "XOXNO EURC"
+                assetCodes: ["EURC"], hubID: 1, spokeID: 1
             ),
             ondo: .init(issuer: base.ondo!.issuer, usdy: .init(code: "USDY", contract: base.etherfuse!.stablebonds[0].contract)),
             redstone: .init(

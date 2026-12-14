@@ -8,15 +8,15 @@ protocol GrowRateReading: Sendable {
     func rates() async -> [ChimpPotProtocol: Decimal]
 }
 
-/// Le taux de dépôt du marché XOXNO proposé par l'app, lu dans l'API publique de XOXNO (sans clé) :
+/// Le taux de dépôt de chaque marché XOXNO proposé par l'app, lu en une fois dans l'API publique de XOXNO (sans clé) :
 /// `GET /stellar-lending/v1/assets`, champ `supplyApy` (fraction ; `docs/stellar-lending/dev/integrator-api`).
 struct XoxnoRateClient: GrowRateReading {
     typealias HTTPTransport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
     let api: URL
     let hubID: UInt32
-    /// Le SAC de l'actif du marché.
-    let asset: String
+    /// Le SAC de l'actif de chaque marché, par pot.
+    let assets: [ChimpPotProtocol: String]
     var transport: HTTPTransport = { request in try await XoxnoRateClient.session.data(for: request) }
 
     private static let session: URLSession = {
@@ -36,24 +36,27 @@ struct XoxnoRateClient: GrowRateReading {
         let dataStatus: String?
     }
 
-    init(api: URL, hubID: UInt32, asset: String) {
+    init(api: URL, hubID: UInt32, assets: [ChimpPotProtocol: String]) {
         self.api = api
         self.hubID = hubID
-        self.asset = asset
+        self.assets = assets
     }
 
     init?(config: ChimpNetworkConfig) {
         guard config.features.grow, let xoxno = config.integrations?.xoxno, let api = xoxno.ratesAPI,
-              let usdc = try? SACClient.stellarAssets(config: config).first(where: { $0.code == xoxno.assetCode })?.contract else { return nil }
-        self.init(api: api, hubID: xoxno.hubID, asset: usdc)
+              let known = try? SACClient.stellarAssets(config: config) else { return nil }
+        let assets = xoxno.assetCodes.compactMap { code in
+            ChimpPotProtocol.xoxno(code).flatMap { mark in known.first { $0.code == code }.map { (mark, $0.contract) } }
+        }
+        guard !assets.isEmpty else { return nil }
+        self.init(api: api, hubID: xoxno.hubID, assets: Dictionary(uniqueKeysWithValues: assets))
     }
 
     func rates() async -> [ChimpPotProtocol: Decimal] {
         var request = URLRequest(url: api.appending(path: "stellar-lending/v1/assets"))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        guard let (data, response) = try? await transport(request), (response as? HTTPURLResponse)?.statusCode == 200,
-              let rate = Self.rate(from: data, hubID: hubID, asset: asset) else { return [:] }
-        return [.xoxno: rate]
+        guard let (data, response) = try? await transport(request), (response as? HTTPURLResponse)?.statusCode == 200 else { return [:] }
+        return assets.compactMapValues { Self.rate(from: data, hubID: hubID, asset: $0) }
     }
 
     /// Le taux du bon marché (même hub, même actif, données à jour), `nil` s'il manque ou n'est pas plausible.

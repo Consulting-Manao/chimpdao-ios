@@ -113,7 +113,7 @@ struct SolvTests {
                                     basis: VaultBasis(putIn: Decimal(string: "0.001")!, since: .now), readAt: .now)]
         )
         #expect(context.vault.mark == .solv && context.vault.asset == .solvbtc && context.vault.withdrawalsBlocked)
-        let pot = try #require(GrowPots.build(vault: nil, lending: nil, savings: [], solv: context).first)
+        let pot = try #require(GrowPots.build(vault: nil, lending: [], savings: [], solv: context).first)
         #expect(pot.mark == .solv && pot.growth == Decimal(string: "0.00005"))
         #expect(GrowPots.totalUSD([pot], xlmUSD: nil, btcUSD: 80_000) == 4)
         #expect(GrowPots.totalUSD([pot], xlmUSD: nil, btcUSD: nil) == nil, "Jamais de total partiel")

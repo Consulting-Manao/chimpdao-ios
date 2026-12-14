@@ -49,7 +49,7 @@ struct MainTabView: View {
         _growModel = State(initialValue: GrowModel(
             service: ChainVaultService(session: session),
             savingsService: config.features.grow && !config.issuedAssets.isEmpty ? ChainSavingsService(session: session) : nil,
-            lendingService: config.features.grow && config.integrations?.xoxno != nil ? ChainLendingService(session: session) : nil,
+            lendingServices: config.features.grow ? ChainLendingService.markets(session: session) : [:],
             sentoraService: config.features.grow && config.integrations?.sentora != nil ? ChainSentoraService(session: session) : nil,
             solvService: config.solv != nil ? ChainSolvService(session: session) : nil,
             solvPricing: config.solv != nil ? StablebondWalletPrices(config: config) : nil,
@@ -317,18 +317,18 @@ struct MainTabView: View {
             pendingFirst(onExit: closeGrowFlow) {
                 SwapFlowRoot(service: ChainSwapService(session: session), prefill: prefill, onExit: closeGrowFlow)
             }
-        case .lendingDeposit(let drawerID):
+        case .lendingDeposit(let mark, let drawerID):
             pendingFirst(onExit: closeGrowFlow) {
                 VaultFlowRoot(
-                    service: ChainLendingService(session: session), action: .deposit, drawerID: drawerID,
-                    onSeePosition: showLendingInGrow, onExit: closeGrowFlow
+                    service: ChainLendingService(session: session, mark: mark), action: .deposit,
+                    drawerID: drawerID, onSeePosition: { showPotInGrow(mark, address: $0) }, onExit: closeGrowFlow
                 )
             }
-        case .lendingWithdraw(let drawerID):
+        case .lendingWithdraw(let mark, let drawerID):
             pendingFirst(onExit: closeGrowFlow) {
                 VaultFlowRoot(
-                    service: ChainLendingService(session: session), action: .withdraw, drawerID: drawerID,
-                    onSeePosition: showLendingInGrow, onExit: closeGrowFlow
+                    service: ChainLendingService(session: session, mark: mark), action: .withdraw,
+                    drawerID: drawerID, onSeePosition: { showPotInGrow(mark, address: $0) }, onExit: closeGrowFlow
                 )
             }
         case .sentoraDeposit(let drawerID):
@@ -358,7 +358,7 @@ struct MainTabView: View {
     /// « Add » sur la page d'un pot : le dépôt de son protocole.
     static func addRoute(_ mark: ChimpPotProtocol, drawerID: String) -> GrowRoute {
         switch mark {
-        case .xoxno: .lendingDeposit(drawerID: drawerID)
+        case .xoxno, .xoxnoXLM: .lendingDeposit(mark, drawerID: drawerID)
         case .sentora: .sentoraDeposit(drawerID: drawerID)
         case .solv: .solvDeposit(drawerID: drawerID)
         default: .deposit(drawerID: drawerID)
@@ -368,7 +368,7 @@ struct MainTabView: View {
     /// « Take out » sur la page d'un pot : le retrait de son protocole.
     static func takeOutRoute(_ mark: ChimpPotProtocol, drawerID: String) -> GrowRoute {
         switch mark {
-        case .xoxno: .lendingWithdraw(drawerID: drawerID)
+        case .xoxno, .xoxnoXLM: .lendingWithdraw(mark, drawerID: drawerID)
         case .sentora: .sentoraWithdraw(drawerID: drawerID)
         default: .withdraw(drawerID: drawerID)
         }
@@ -408,14 +408,6 @@ struct MainTabView: View {
     private func closeGrowFlow() {
         popGrow()
         refreshAll()
-    }
-
-    /// « See my position » après un dépôt XOXNO : la position du tiroir dans l'onglet Grow, positions relues.
-    private func showLendingInGrow(_ address: String) {
-        refreshAll()
-        guard config.features.grow else { return }
-        growPath = [.pot(.xoxno, drawerAddress: address)]
-        selection = .grow
     }
 
     /// « See my position » (F5, reçu) : F6 du tiroir dans l'onglet Grow, positions relues.

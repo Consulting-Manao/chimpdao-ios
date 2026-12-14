@@ -3,7 +3,7 @@ import stellarsdk
 import Testing
 @testable import ChimpDAO
 
-/// Phase 7 : XOXNO, dépôt et retrait d'USDC (décisions de Barth du 2026-10-16). Vecteurs relevés sur testnet le 2026-10-16
+/// Phase 7 : XOXNO, dépôt et retrait d'USDC (décisions de Barth du 2026-10-16), puis d'XLM (2026-12-14). Vecteurs relevés sur testnet le 2026-10-16
 /// par simulation (rien de signé) : l'arbre d'un dépôt de 1 USDC depuis le Main `CASBWZTE…D3RP`, celui d'un retrait de
 /// 0,1 USDC de la position n°26 (compte `CC2F5OMM…VUIN`), et l'état du marché USDC (réserve et profil de risque 1).
 struct XoxnoTests {
@@ -26,8 +26,10 @@ struct XoxnoTests {
         try XDRDecoder.decode(SorobanAuthorizationEntryXDR.self, data: try #require(Data(base64Encoded: base64))).rootInvocation
     }
 
-    private func adapter(reader: ContractReading = FakeReader(), ledger: XoxnoLedgerReading = FakeLedger()) -> XoxnoAdapter {
-        XoxnoAdapter(market: market, asset: IntegrationAsset(code: "USDC", contract: usdc), reader: reader, ledger: ledger)
+    private let xlm = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+
+    private func adapter(reader: ContractReading = FakeReader(), ledger: XoxnoLedgerReading = FakeLedger(), code: String = "USDC") -> XoxnoAdapter {
+        XoxnoAdapter(market: market, asset: IntegrationAsset(code: code, contract: code == "USDC" ? usdc : xlm), reader: reader, ledger: ledger)
     }
 
     // MARK: Autorisations
@@ -89,7 +91,7 @@ struct XoxnoTests {
         #expect(XoxnoCalls.decode(good, market: market, asset: usdc) != nil)
         let otherAsset = try XoxnoCalls.withdraw(market: market, asset: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC", from: main, accountID: 54, units: 5)
         #expect(XoxnoCalls.decode(otherAsset, market: market, asset: usdc) == nil)
-        let otherHub = IntegrationConfig.Xoxno(controller: market.controller, pool: market.pool, positionNFT: market.positionNFT, assetCode: "USDC", hubID: 2, spokeID: 1, name: "x")
+        let otherHub = IntegrationConfig.Xoxno(controller: market.controller, pool: market.pool, positionNFT: market.positionNFT, assetCodes: ["USDC"], hubID: 2, spokeID: 1)
         #expect(XoxnoCalls.decode(try XoxnoCalls.withdraw(market: otherHub, asset: usdc, from: main, accountID: 54, units: 5), market: market, asset: usdc) == nil)
         var arguments = good.arguments
         arguments[3] = try ContractArgument.address(owner26)
@@ -158,31 +160,45 @@ struct XoxnoTests {
         #expect(!XoxnoAdapter.isLive(meta: nil, supply: nil, latest: 100))
     }
 
-    @Test("Positions retrouvées par le jeton : une lue, une à renouveler (jamais à zéro, jamais disparue)")
-    func positions() async throws {
+    @Test("Un tiroir prête de l'USDC et de l'XLM : chaque pot n'a que les positions de son actif, une position à renouveler n'est jamais à zéro ni comptée deux fois")
+    func positionsPerMarket() async throws {
+        // 26 : USDC, lue ; 31 : XLM, lue ; 5 : USDC, expirée ; 9 : expirée, entrée illisible (au premier marché, l'USDC).
         let reader = FakeReader()
         reader.answers = [
-            "balance": .u32(2),
+            "balance": .u32(4),
             "get_owner_token_id:0": .u32(26),
-            "get_owner_token_id:1": .u32(5),
+            "get_owner_token_id:1": .u32(31),
+            "get_owner_token_id:2": .u32(5),
+            "get_owner_token_id:3": .u32(9),
             "get_account_attributes": .map([SCMapEntryXDR(key: .symbol("mode"), val: .u32(0)), SCMapEntryXDR(key: .symbol("spoke_id"), val: .u32(1))]),
-            "get_collateral_amount": ContractArgument.i128(200_169_269),
+            "get_collateral_amount:26": ContractArgument.i128(200_169_269),
+            "get_collateral_amount:31": ContractArgument.i128(1_500_000_000),
             "get_total_borrow_usd": ContractArgument.i128(0),
         ]
+        func supplied(_ asset: String) throws -> SCValXDR {
+            .map([SCMapEntryXDR(key: try XoxnoCalls.hubAssetKey(asset: asset, hubID: 1), val: .void)])
+        }
         let ledger = FakeLedger()
         ledger.latest = 5_223_000
-        ledger.lives = [
-            try XoxnoAdapter.entryKey("AccountMeta", id: 26, controller: market.controller): 6_846_705,
-            try XoxnoAdapter.entryKey("SupplyPositions", id: 26, controller: market.controller): 6_846_705,
-            try XoxnoAdapter.entryKey("AccountMeta", id: 5, controller: market.controller): 5_000_000,
-            try XoxnoAdapter.entryKey("SupplyPositions", id: 5, controller: market.controller): 5_000_000,
+        ledger.stored = [
+            try XoxnoAdapter.entryKey("AccountMeta", id: 26, controller: market.controller): (6_846_705, nil),
+            try XoxnoAdapter.entryKey("SupplyPositions", id: 26, controller: market.controller): (6_846_705, try supplied(usdc)),
+            try XoxnoAdapter.entryKey("AccountMeta", id: 31, controller: market.controller): (6_846_705, nil),
+            try XoxnoAdapter.entryKey("SupplyPositions", id: 31, controller: market.controller): (6_846_705, try supplied(xlm)),
+            try XoxnoAdapter.entryKey("AccountMeta", id: 5, controller: market.controller): (5_000_000, nil),
+            try XoxnoAdapter.entryKey("SupplyPositions", id: 5, controller: market.controller): (5_000_000, try supplied(usdc)),
         ]
-        let positions = try await adapter(reader: reader, ledger: ledger).positions(holder: main)
-        #expect(positions == [
+        let dollars = try await adapter(reader: reader, ledger: ledger).positions(holder: main)
+        #expect(dollars == [
             XoxnoPosition(accountID: 26, holder: main, status: .live(value: 200_169_269, spokeID: 1, hasDebt: false)),
             XoxnoPosition(accountID: 5, holder: main, status: .needsRenewal),
+            XoxnoPosition(accountID: 9, holder: main, status: .needsRenewal),
         ])
-        #expect(!reader.calls.contains("get_collateral_amount:5"))
+        let lumens = try await adapter(reader: reader, ledger: ledger, code: "XLM").positions(holder: main)
+        #expect(lumens == [XoxnoPosition(accountID: 31, holder: main, status: .live(value: 1_500_000_000, spokeID: 1, hasDebt: false))])
+        // Une position expirée n'est pas lue ; celle d'un autre actif non plus : chacune une fois, par son marché.
+        #expect(!reader.calls.contains("get_collateral_amount:5") && !reader.calls.contains("get_collateral_amount:9"))
+        #expect(reader.calls.filter { $0 == "get_collateral_amount:26" }.count == 1 && reader.calls.filter { $0 == "get_collateral_amount:31" }.count == 1)
     }
 
     @Test("Aucun jeton : aucune position, sans autre lecture")
@@ -224,11 +240,11 @@ private final class FakeReader: ContractReading {
 
 private final class FakeLedger: XoxnoLedgerReading {
     var latest: UInt32 = 0
-    var lives: [String: UInt32] = [:]
+    var stored: [String: (liveUntil: UInt32, value: SCValXDR?)] = [:]
 
     func latestLedger() async throws -> UInt32 { latest }
 
-    func liveUntil(_ base64Keys: [String]) async throws -> [String: UInt32] {
-        lives.filter { base64Keys.contains($0.key) }
+    func entries(_ base64Keys: [String]) async throws -> [String: (liveUntil: UInt32, value: SCValXDR?)] {
+        stored.filter { base64Keys.contains($0.key) }
     }
 }

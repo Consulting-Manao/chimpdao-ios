@@ -10,10 +10,10 @@ extension IntegrationConfig.DeFindexVault {
     }
 }
 
-extension IntegrationConfig.Xoxno {
-    /// « XOXNO USDC », via « XOXNO ».
+extension XoxnoAdapter {
+    /// « XOXNO USDC », « XOXNO XLM », via « XOXNO ».
     var label: ActivityRecord.VaultLabel {
-        ActivityRecord.VaultLabel(name: name, protocols: "XOXNO")
+        ActivityRecord.VaultLabel(name: "XOXNO \(asset.code)", protocols: "XOXNO")
     }
 }
 
@@ -35,8 +35,9 @@ extension ChimpNetworkConfig {
     /// Les vaults de ce réseau, par adresse : pour reconnaître un dépôt ou un retrait relu sur la chaîne.
     var vaultLabels: [String: ActivityRecord.VaultLabel] {
         var labels = Dictionary(uniqueKeysWithValues: (integrations?.defindexVaults ?? []).map { ($0.vault, $0.label) })
-        // XOXNO : un dépôt envoie l'actif à la réserve commune, un retrait le fait revenir de la réserve.
-        if let xoxno = integrations?.xoxno { labels[xoxno.pool] = xoxno.label }
+        // XOXNO : un dépôt envoie l'actif à la réserve commune (une pour tous ses marchés), un retrait le fait revenir de
+        // la réserve. L'actif est celui du transfert.
+        if let xoxno = integrations?.xoxno { labels[xoxno.pool] = ActivityRecord.VaultLabel(name: "XOXNO", protocols: "XOXNO") }
         // Sentora : le vault garde l'actif lui-même.
         if let sentora = integrations?.sentora { labels[sentora.vault] = sentora.label }
         return labels

@@ -23,18 +23,18 @@ struct LendingServiceTests {
 
     @Test("Le marché devient un « vault » de prêt : retirable maintenant, réserve comme adresse, dépôts bloqués par le gel, la pause ou le plafond")
     func info() {
-        let info = ChainLendingService.info(adapter: adapter(), asset: .usdc, state: state())
+        let info = ChainLendingService.info(adapter: adapter(), asset: .usdc, mark: .xoxno, state: state())
         #expect(info.kind == .lending)
         #expect(info.id == market.pool)
         #expect(info.name == "XOXNO USDC")
         #expect(info.protocols == ["XOXNO"])
         #expect(info.availableNow == SwapUnits.amount(fromUnits: state().marketWithdrawable))
         #expect(!info.depositsBlocked && !info.withdrawalsBlocked)
-        #expect(ChainLendingService.info(adapter: adapter(), asset: .usdc, state: state(frozen: true)).depositsBlocked)
-        #expect(!ChainLendingService.info(adapter: adapter(), asset: .usdc, state: state(frozen: true)).withdrawalsBlocked)
-        let paused = ChainLendingService.info(adapter: adapter(), asset: .usdc, state: state(paused: true))
+        #expect(ChainLendingService.info(adapter: adapter(), asset: .usdc, mark: .xoxno, state: state(frozen: true)).depositsBlocked)
+        #expect(!ChainLendingService.info(adapter: adapter(), asset: .usdc, mark: .xoxno, state: state(frozen: true)).withdrawalsBlocked)
+        let paused = ChainLendingService.info(adapter: adapter(), asset: .usdc, mark: .xoxno, state: state(paused: true))
         #expect(paused.depositsBlocked && paused.withdrawalsBlocked)
-        #expect(ChainLendingService.info(adapter: adapter(), asset: .usdc, state: state(capLeft: 0)).depositsBlocked)
+        #expect(ChainLendingService.info(adapter: adapter(), asset: .usdc, mark: .xoxno, state: state(capLeft: 0)).depositsBlocked)
     }
 
     @Test("Positions d'un tiroir : la déplaçable d'abord ; à renouveler et avec dette gardées, jamais disparues")
@@ -61,16 +61,17 @@ struct LendingServiceTests {
         #expect(ChainLendingService.withdrawn(.vec([])) == nil)
     }
 
-    @Test("Activity : un transfert vers la réserve XOXNO est un dépôt « XOXNO USDC », via XOXNO")
+    @Test("Activity : un transfert d'USDC ou d'XLM vers la réserve commune de XOXNO est un dépôt XOXNO, jamais nommé d'après l'autre actif")
     func activityLabel() {
         let labels = ChimpNetworkConfig.testnet.vaultLabels
-        #expect(labels[market.pool] == ActivityRecord.VaultLabel(name: "XOXNO USDC", protocols: "XOXNO"))
         let rows = ActivityRecord.classifyingVaults(
-            [ActivityRecord(id: "stellar:h:1", event: .transfer, hash: "h", from: main, to: market.pool, assetCode: "USDC", amount: 1, at: .now, isLocal: false)],
+            ["USDC", "XLM"].map { code in
+                ActivityRecord(id: "stellar:\(code):1", event: .transfer, hash: code, from: main, to: market.pool, assetCode: code, amount: 1, at: .now, isLocal: false)
+            },
             vaults: labels, drawers: [main]
         )
-        #expect(rows.first?.event == .vaultDeposit)
-        #expect(rows.first?.vaultName == "XOXNO USDC")
+        #expect(rows.map(\.event) == [.vaultDeposit, .vaultDeposit])
+        #expect(rows.allSatisfy { $0.vaultName == "XOXNO" && $0.protocolName == "XOXNO" })
     }
 
     @Test("F4 : plusieurs positions d'un tiroir, regroupées ; un retrait vise la plus grosse")

@@ -61,7 +61,7 @@ private struct DrawerDemo: View {
         _grow = State(initialValue: GrowModel(
             service: MockVaultService(scenario: scenario == .zeroBalance ? .noPosition : .normal),
             savingsService: MockSavingsService(scenario: .normal),
-            lendingService: MockLendingService(scenario: .noPosition, cardSetup: SendMockSettings.cardSetup),
+            lendingServices: [.xoxno: MockLendingService(scenario: .noPosition, cardSetup: SendMockSettings.cardSetup)],
             sentoraService: MockLendingService(scenario: .noPosition, cardSetup: SendMockSettings.cardSetup, mark: .sentora),
             priceOracle: MockPriceOracle(), history: MemoryPotHistoryStore(), rateReader: MockGrowRates()
         ))

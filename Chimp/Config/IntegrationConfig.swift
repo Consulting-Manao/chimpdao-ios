@@ -162,8 +162,9 @@ struct IntegrationConfig: Equatable, Sendable {
         let payoutAccounts: [String]
     }
 
-    /// XOXNO (prêt sur Stellar, phase 7, décision de Barth du 2026-10-16) : **dépôt et retrait seulement, jamais d'emprunt**,
-    /// USDC seulement. Sur le mainnet depuis le 2026-12-11 : audit de Runtime Verification publié le 2026-12-07
+    /// XOXNO (prêt sur Stellar, phase 7, décision de Barth du 2026-10-16) : **dépôt et retrait seulement, jamais d'emprunt**.
+    /// USDC, puis XLM (décision de Pamphile du 2026-12-14 : le seul autre marché du profil 1 ouvert, qu'on emprunte, et dont
+    /// l'app connaît l'actif ; relu sur la chaîne ce jour-là, ni en pause ni gelé). Sur le mainnet depuis le 2026-12-11 : audit de Runtime Verification publié le 2026-12-07
     /// (`audits/2026-11-runtime-verification.pdf` de `XOXNO/rs-lending-xlm`) et accord de Pamphile. Reste à faire : la
     /// prolongation des positions (`renew_account`) ; d'ici là, une position que rien n'a touchée depuis 120 jours s'affiche
     /// « à renouveler » et ne se retire pas depuis l'app. Adresses du dépôt `XOXNO/rs-lending-xlm`
@@ -175,12 +176,12 @@ struct IntegrationConfig: Equatable, Sendable {
         let pool: String
         /// Le jeton de position (NFT OpenZeppelin « Enumerable ») : qui le détient contrôle la position.
         let positionNFT: String
-        /// Le marché proposé : son actif (code de l'app) et son hub.
-        let assetCode: String
+        /// Les marchés proposés, dans l'ordre de Grow : leurs actifs (codes de l'app), tous dans le même hub et le même
+        /// profil. Une position dont l'actif ne se lit plus (données expirées) est montrée dans le premier.
+        let assetCodes: [String]
         let hubID: UInt32
         /// Le profil de risque des positions créées par l'app (1, « Blue Chip »).
         let spokeID: UInt32
-        let name: String
         /// API publique de XOXNO, sans clé : le taux de dépôt du marché (affichage seulement).
         var ratesAPI: URL? = nil
     }
@@ -260,7 +261,7 @@ struct IntegrationConfig: Equatable, Sendable {
             controller: "CCXRWJ6SIU2WPFEGLFGJVITPL57QAYIMIO6OAM2NBGNDQSSCK2FFV3F3",
             pool: "CBSGF6QOQAMPFBEVSYPEQHSZRIHJ6RCGUPCRDMUX36DEKRWFAO2PZB5A",
             positionNFT: "CDVN5JU675MEDPVRPCYC45AHFC275UH57WEU5OTFE4WFGZBNN7HTLPSY",
-            assetCode: "USDC", hubID: 1, spokeID: 1, name: "XOXNO USDC",
+            assetCodes: ["USDC", "XLM"], hubID: 1, spokeID: 1,
             ratesAPI: URL(string: "https://testnet-api.xoxno.com")!
         ),
         // Copie de test du 2026-11-05 (`tools/grow-testnet`) : émetteur révocable + clawback, comme celui d'Ondo.
@@ -332,13 +333,14 @@ struct IntegrationConfig: Equatable, Sendable {
             priceAPI: URL(string: "https://api.etherfuse.com")!
         ),
         // Relu le 2026-12-11 : les étiquettes de stellar.expert ; le marché USDC (hub 1, profil 1 « Blue Chip ») ni en
-        // pause ni gelé, ~20 000 USDC prêtés ; un `supply` simulé demande exactement `XoxnoAuthShape`, un `renew_account`
+        // pause ni gelé, ~20 000 USDC prêtés ; le 2026-12-14, le marché XLM du même profil aussi (~510 000 XLM déposés,
+        // 31 % prêtés, plafond loin) ; un `supply` simulé demande exactement `XoxnoAuthShape`, un `renew_account`
         // seulement la signature du détenteur. L'API des taux répond sur le même chemin que celle du testnet.
         xoxno: Xoxno(
             controller: "CAUCMIN5KSXEVZ7NMXR3LZATGD5EFIEUI5XWTFLYRO2R5OTXI22WE5JX",
             pool: "CBXRNDQMAJFG4VUKMKFEMFS75UUXE2SPSNV4LEEFCSNBCN66PYRWBKXO",
             positionNFT: "CAWCSG77AY2W24QZ6ZXLHZU4UXEFHZBM6EI4A4IF7JB5CTY4XND3TI6C",
-            assetCode: "USDC", hubID: 1, spokeID: 1, name: "XOXNO USDC",
+            assetCodes: ["USDC", "XLM"], hubID: 1, spokeID: 1,
             ratesAPI: URL(string: "https://api.xoxno.com")!
         ),
         // L'USDY d'Ondo, échangé sur Aquarius contre de l'USDC. Émetteur relu sur Horizon le 2026-12-11 (home domain
@@ -437,7 +439,8 @@ struct IntegrationConfig: Equatable, Sendable {
             address("xoxno.controller", xoxno.controller)
             address("xoxno.pool", xoxno.pool)
             address("xoxno.positionNFT", xoxno.positionNFT)
-            if !knownAssetCodes.contains(xoxno.assetCode) { problems.append("xoxno names unknown asset \"\(xoxno.assetCode)\"") }
+            if xoxno.assetCodes.isEmpty { problems.append("xoxno names no market") }
+            for code in xoxno.assetCodes where !knownAssetCodes.contains(code) { problems.append("xoxno names unknown asset \"\(code)\"") }
         }
         if let rozo {
             if rozo.api.scheme != "https" { problems.append("rozo.api is not https") }

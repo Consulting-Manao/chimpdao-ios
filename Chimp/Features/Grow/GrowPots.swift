@@ -78,16 +78,16 @@ struct GrowPot: Identifiable, Equatable {
 enum GrowPots {
     /// Les tiroirs dans l'ordre de l'app (Main, puis les cartes), tels qu'au moins un service les a lus.
     static func drawers(
-        vault: VaultContext?, lending: VaultContext?, savings: [SavingsContext], sentora: VaultContext? = nil, solv: VaultContext? = nil
+        vault: VaultContext?, lending: [VaultContext], savings: [SavingsContext], sentora: VaultContext? = nil, solv: VaultContext? = nil
     ) -> [SendDrawer] {
-        for context in [vault?.drawers, lending?.drawers, sentora?.drawers, solv?.drawers] + savings.map(\.drawers) {
+        for context in [vault?.drawers] + lending.map(\.drawers) + [sentora?.drawers, solv?.drawers] + savings.map(\.drawers) {
             if let drawers = context, !drawers.isEmpty { return drawers }
         }
         return []
     }
 
     static func build(
-        vault: VaultContext?, lending: VaultContext?, savings: [SavingsContext], sentora: VaultContext? = nil, solv: VaultContext? = nil
+        vault: VaultContext?, lending: [VaultContext], savings: [SavingsContext], sentora: VaultContext? = nil, solv: VaultContext? = nil
     ) -> [GrowPot] {
         var pots: [GrowPot] = []
         for drawer in drawers(vault: vault, lending: lending, savings: savings, sentora: sentora, solv: solv) {
@@ -98,7 +98,7 @@ enum GrowPots {
                     withdrawableNow: min(holding.value, vault.vault.availableNow)
                 ))
             }
-            if let lending {
+            for lending in lending {
                 let mine = lending.holdings.filter { $0.drawerID == drawer.id }
                 if !mine.isEmpty {
                     let movable = mine.filter { $0.condition == .movable }
@@ -106,7 +106,7 @@ enum GrowPots {
                     let value = movable.isEmpty ? nil : movable.map(\.value).reduce(0, +)
                     let largest = movable.map(\.value).max()
                     pots.append(GrowPot(
-                        mark: .xoxno, drawerID: drawer.id, drawerAddress: drawer.address, asset: lending.vault.asset, state: state,
+                        mark: lending.vault.mark, drawerID: drawer.id, drawerAddress: drawer.address, asset: lending.vault.asset, state: state,
                         value: value, putIn: movable.first?.basis?.putIn, since: movable.first?.basis?.since, basisPriceUSD: nil, priceUSD: nil,
                         withdrawableNow: largest.map { min($0, lending.vault.availableNow) }, positions: mine.count
                     ))
