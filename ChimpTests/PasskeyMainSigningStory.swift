@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Testing
 @testable import ChimpDAO
@@ -51,52 +50,19 @@ struct PasskeyMainSigningStory {
         #expect(try await service.passkeys(of: born.account).map(\.publicKey) == [second])
         #expect(authenticator.signedWith == [first, second])
 
-        // Un paiement du Main, approuvé par sa passkey. 0 XLM : le compte vient de naître et n'a rien, mais le contrat
-        // vérifie la signature comme pour n'importe quel montant (`__check_auth` du transfert).
+        // Un paiement du Main, approuvé par sa passkey par le service d'envoi, comme Swap et Grow (`approveWithPasskey`). 0 XLM : le compte vient de naître
+        // et n'a rien (le service refuse un montant nul, d'où `PaymentClient`), mais le contrat vérifie la signature
+        // comme pour n'importe quel montant (`__check_auth` du transfert).
+        let send = ChainSendService(session: session, signer: MockChipSigner(), authenticator: authenticator)
         let payments = PaymentClient(client: client, config: config)
         let xlm = try #require(try SACClient.stellarAssets(config: config).first { $0.code == "XLM" }?.contract)
         let payment = try await payments.prepareFromAccount(account: born.account, token: xlm, destination: config.feePayer, units: 0)
-        #expect(payment.approvers.route == .passkey && payment.approvers.passkeys.map(\.publicKey) == [second])
-        let approval = try await PasskeyMainSigning.sign(digest: payment.digest, approvers: payment.approvers, authenticator: authenticator)
+        #expect(payment.approvers.route == .passkey)
+        let approval = try await send.approveWithPasskey(digest: payment.digest, approvers: payment.approvers)
+        #expect(send.approverName(approval) == String(localized: "your passkey"))
         // `submit` attend la confirmation : un hash rendu est une transaction incluse et réussie.
         let hash = try await payments.submit(payment, signed: approval, feeSigner: WorkerFeeSigner(url: config.feeSignerURL))
         #expect(hash.count == 64)
         #expect(authenticator.signedWith == [first, second, second])
-    }
-}
-
-/// Un authentificateur en logiciel : de vraies clés P-256, des réponses WebAuthn que le contrat accepte (§5.5).
-@MainActor
-private final class SoftwarePasskeys: PasskeyAuthenticator {
-    private var keys: [Data: P256.Signing.PrivateKey] = [:]
-    /// La passkey qui répond quand plusieurs sont permises ; sinon la première.
-    var answerWith: Data?
-    private(set) var signedWith: [Data] = []
-
-    func createPasskey(userHandle: Data, displayName: String) async throws(PasskeyError) -> PasskeyAttestation.Registration {
-        let key = P256.Signing.PrivateKey()
-        let credentialID = Data((0..<16).map { _ in UInt8.random(in: 0...255) })
-        keys[credentialID] = key
-        return PasskeyAttestation.Registration(
-            publicKey: key.publicKey.x963Representation, credentialID: credentialID,
-            relyingPartyIDHash: PasskeyWebAuthn.relyingPartyIDHash()
-        )
-    }
-
-    func assertion(challenge: Data, allowedCredentialIDs: [Data]) async throws(PasskeyError) -> PasskeyAssertion {
-        let allowed = allowedCredentialIDs.compactMap { id in keys[id].map { (id, $0) } }
-        guard let (credentialID, key) = allowed.first(where: { $0.1.publicKey.x963Representation == answerWith }) ?? allowed.first else {
-            throw .invalid("no allowed passkey on this authenticator")
-        }
-        let authenticatorData = PasskeyWebAuthn.relyingPartyIDHash()
-            + Data([PasskeyWebAuthn.flagUserPresent | PasskeyWebAuthn.flagUserVerified]) + Data(count: 4)
-        let clientDataJSON = PasskeyWebAuthn.clientDataPrefix(challenge: challenge) + Data(#","origin":"https://chimpdao.xyz"}"#.utf8)
-        let signed = authenticatorData + Data(SHA256.hash(data: clientDataJSON))
-        let der = try! key.signature(for: signed).derRepresentation
-        signedWith.append(key.publicKey.x963Representation)
-        return PasskeyAssertion(
-            credentialID: credentialID, authenticatorData: authenticatorData, clientDataJSON: clientDataJSON,
-            signature: try PasskeyWebAuthn.lowSSignature(fromDER: der), userHandle: nil
-        )
     }
 }

@@ -399,6 +399,39 @@ struct AddCardTests {
         return (AppSession(store: store, config: .testnet), store)
     }
 
+    @MainActor
+    @Test("Main sans carte : sa première carte, la passkey du compte dit oui (G2 sans tap) ; ajoutée et relue")
+    func firstCardApprovedByPasskey() async {
+        let passkeys = SoftwarePasskeys()
+        let passkey = passkeys.signer()
+        let service = MockAddCardService(delay: .zero)
+        service.members = []
+        service.passkeys = [passkey]
+        let session = AppSession(store: InMemoryLocalWalletStore(LocalWallet(
+            firstName: "Barth", tourSeen: true, account: SavedAccount(address: account, cards: [])
+        )), config: .testnet)
+        let signer = RecordingSigner()
+        let model = AddCardModel(entry: .wallet(account: account), session: session,
+                                 reader: MockChipReader(scenario: .infineonWithPIN, delay: .zero), signer: signer,
+                                 authenticator: passkeys, service: service)
+        await model.scanNewCard()
+        model.cardName = "Leaf"
+        model.continueFromCard()
+        model.openTapSheet()
+        model.pinCompleted("1234")
+        await model.scanNewCardToSign()
+        #expect(model.screen == .member)
+        #expect(model.memberRoute == .passkey, "Aucune carte connue : la passkey, avant même la lecture")
+        await model.prepareMemberStep()
+        #expect(model.memberRoute == .passkey, "Relu sur la chaîne")
+        await model.approveMemberWithPasskey()
+        #expect(passkeys.signedWith == [passkey.publicKey])
+        #expect(model.screen == .done)
+        #expect(service.addCount == 1)
+        #expect(model.memberName == String(localized: "your passkey"))
+        #expect(model.cardCount == 1)
+    }
+
     /// Parcours Wallet arrêté sur G2, nouvelle carte Infineon avec PIN déjà défini.
     private func atMemberStep(service: MockAddCardService, signer: ChipSigner) async -> AddCardModel {
         let model = AddCardModel(entry: .wallet(account: account), session: walletSession().0,

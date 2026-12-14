@@ -639,10 +639,15 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
         return (index + 1, screens.count)
     }
 
-    /// « Scan my card » de G2 : le PIN d'abord s'il en faut un (« PIN puis tap »), puis la feuille du tap.
+    /// « Scan my card » de G2 : le PIN d'abord s'il en faut un (« PIN puis tap »), puis la feuille du tap. Un Main sans
+    /// carte : sa passkey.
     func startMemberStep() {
         guard !isBusy, !needsMemberChoice else { return }
         problem = nil
+        if memberRoute == .passkey {
+            Task { await approveMemberWithPasskey() }
+            return
+        }
         if memberUsesPIN, memberPIN.count != Self.pinLength {
             memberPIN = ""
             isShowingMemberPINSheet = true
@@ -724,14 +729,19 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
         }
     }
 
-    /// G2 : `add_card` préparé dès l'écran, ce qui dit aussi si une passkey du compte peut dire oui.
+    /// G2 : `add_card` préparé dès l'écran, ce qui dit aussi qui peut dire oui. Une préparation lancée entre-temps par
+    /// un tap ou une passkey garde la main : sa signature porte sur son entrée.
     func prepareMemberStep() async {
         guard let account, let newCard, prepared == nil else { return }
-        prepared = try? await service.prepareAddCard(account: account, newCard: newCard.publicKey, curve: newCard.curve)
+        let ready = try? await service.prepareAddCard(account: account, newCard: newCard.publicKey, curve: newCard.curve)
+        if prepared == nil { prepared = ready }
     }
 
-    /// Le compte a des passkeys : l'une d'elles peut dire oui, comme une carte.
-    var memberCanUsePasskey: Bool { prepared?.approvers.passkeys.isEmpty == false }
+    /// Qui peut dire oui : relu sur la chaîne dès l'écran. Avant (ou si la lecture a échoué), le téléphone le devine :
+    /// un Main sans carte n'a que ses passkeys. La chaîne tranche de toute façon à la signature.
+    var memberRoute: ApprovalRoute {
+        prepared?.approvers.route ?? (!isJoining && memberCandidates.isEmpty ? .passkey : .card)
+    }
 
     /// « Use a passkey » : la feuille du système, limitée aux passkeys du compte, puis les envois.
     func approveMemberWithPasskey() async {

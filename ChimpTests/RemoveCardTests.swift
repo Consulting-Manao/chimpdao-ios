@@ -5,6 +5,7 @@ import stellarsdk
 
 /// Retirer une carte (G6), carte perdue (G7), dernière carte (G5) : `account.remove_card(clé)` en ordre 2, comparé au
 /// terminal, puis les parcours sur une fausse chaîne (rien ne part).
+@MainActor
 struct RemoveCardTests {
     private let account = "CDU45A6K2WTMLRDUEQ7SXGOUICJVRWSLZCYPLWB7W6FVQLD7LPNRVVFR"
     private let passphrase = ChimpNetworkConfig.testnet.passphrase
@@ -110,16 +111,17 @@ struct RemoveCardTests {
 
     private func model(
         _ mode: RemoveCardModel.Mode, removing key: ChipPublicKey? = nil, members: [ChipPublicKey]? = nil,
+        passkeys: [PasskeySigner] = [], authenticator: (any PasskeyAuthenticator)? = nil,
         scenario: MockRemoveCardService.Scenario = .success, signer: ChipSigner = MockChipSigner(delay: .zero),
         pending: Bool = false
     ) -> (RemoveCardModel, MockRemoveCardService, InMemoryLocalWalletStore) {
         let (session, store) = session(pending: pending)
         let removed = key ?? k1
-        let service = MockRemoveCardService(members: members ?? [k1, r1], scenario: scenario, delay: .zero)
+        let service = MockRemoveCardService(members: members ?? [k1, r1], passkeys: passkeys, scenario: scenario, delay: .zero)
         let model = RemoveCardModel(
             mode: mode, account: account,
             target: target(removed, chip: removed == r1 ? .duox : .infineon2Go, name: removed == r1 ? "Leaf" : "Banana"),
-            session: session, signer: signer, service: service
+            session: session, signer: signer, authenticator: authenticator ?? MockPasskeyAuthenticator(), service: service
         )
         return (model, service, store)
     }
@@ -167,6 +169,36 @@ struct RemoveCardTests {
         #expect(!model.isShowingPINSheet && !model.isShowingTapSheet)
         #expect(signer.accepted.isEmpty)
         #expect(service.submitCount == 0)
+    }
+
+    @Test("G7 : la dernière carte perdue, une passkey reste : la passkey approuve seule, sans tap ; le téléphone l'oublie")
+    func lostLastCardWithPasskey() async {
+        let passkeys = SoftwarePasskeys()
+        let passkey = passkeys.signer()
+        let signer = TapSigner(tapped: k1)
+        let (model, service, store) = model(.lost, removing: k1, members: [k1], passkeys: [passkey], authenticator: passkeys, signer: signer)
+        await model.start()
+        #expect(!model.isShowingLastCard, "Une passkey garde le compte : pas de G5")
+        #expect(!model.isChoosingApprover && !model.isShowingPINSheet && !model.isShowingTapSheet, "Rien à choisir ni à taper")
+        #expect(passkeys.signedWith == [passkey.publicKey])
+        #expect(signer.accepted.isEmpty)
+        #expect(model.screen == .done)
+        #expect(model.signerName == String(localized: "your passkey"))
+        #expect(service.submitCount == 1)
+        #expect(store.wallet.account?.cards.contains { $0.publicKey == k1.hex } == false)
+    }
+
+    @Test("G7 avec une autre carte et une passkey : le choix, puis « A card » mène au tap habituel")
+    func lostCardChoice() async {
+        let passkeys = SoftwarePasskeys()
+        let (model, _, _) = model(.lost, removing: k1, passkeys: [passkeys.signer()], authenticator: passkeys, signer: TapSigner(tapped: r1))
+        await model.start()
+        #expect(model.isChoosingApprover)
+        model.chooseCard()
+        #expect(!model.isChoosingApprover && model.isShowingTapSheet)
+        await model.scan()
+        #expect(model.screen == .done)
+        #expect(passkeys.signedWith.isEmpty)
     }
 
     @Test("G5 : le compte a changé (#303 à l'envoi) → retour à la revue avec G5, rien d'enregistré")

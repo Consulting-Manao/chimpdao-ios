@@ -107,6 +107,8 @@ final class MockAddCardService: AddCardService, @unchecked Sendable {
     var memberAccount: String? = MockOnboardingService.memberAccount
     /// Cartes du compte (clés acceptées pour `add_card`).
     var members: [ChipPublicKey] = [MockChipReader.p256Key]
+    /// Passkeys du compte : l'une d'elles peut dire oui, comme une carte.
+    var passkeys: [PasskeySigner] = []
     /// Ledger courant (tests : faire expirer une signature).
     var ledger: UInt32 = 1_000
     private(set) var owner: [String: String] = [:]
@@ -185,7 +187,7 @@ final class MockAddCardService: AddCardService, @unchecked Sendable {
             authorization: AuthorizedCall.AccountEntry(
                 entry: declared.entry, digest: declared.digest, expirationLedger: declared.expirationLedger, simulatedLedger: ledger
             ),
-            approvers: Approvers(cards: members.filter { $0 != newCard })
+            approvers: Approvers(cards: members.filter { $0 != newCard }, passkeys: passkeys)
         )
     }
 

@@ -289,10 +289,12 @@ struct AddCardMemberView: View {
                     .foregroundStyle(.chimpOnHeaderPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                Text("Not \(model.displayCardName), the new one.")
-                    .chimpFont(.bodyS)
-                    .foregroundStyle(.chimpOnHeaderSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                if model.memberRoute != .passkey {
+                    Text("Not \(model.displayCardName), the new one.")
+                        .chimpFont(.bodyS)
+                        .foregroundStyle(.chimpOnHeaderSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .multilineTextAlignment(.center)
             .padding(.top, ChimpSpacing.xxxl)
@@ -311,22 +313,28 @@ struct AddCardMemberView: View {
                     .padding(.bottom, ChimpSpacing.m)
             }
 
-            ChimpySays(text: "A card can't invite itself. One of the gang has to vouch for it.", pose: .banana)
+            // Hors de la feuille du tap (passkey, réseau), Chimpy dit le problème.
+            ChimpySays(text: screenProblem ?? "A card can't invite itself. One of the gang has to vouch for it.", pose: .banana)
                 .padding(.horizontal, ChimpSpacing.fullScreenMargin)
                 .padding(.bottom, ChimpSpacing.m)
 
             // Cartes et passkeys sont des pairs : deux boutons du même poids quand le compte a les deux.
-            ChimpButton(
-                "Scan my card", kind: model.memberCanUsePasskey ? .onHeader : .primary, size: .large,
-                isLoading: model.isBusy, action: model.startMemberStep
-            )
-            .disabled(model.needsMemberChoice)
-            .padding(.horizontal, ChimpSpacing.fullScreenMargin)
-            if model.memberCanUsePasskey {
-                ChimpButton("Use a passkey", kind: .onHeader, size: .large) { Task { await model.approveMemberWithPasskey() } }
-                    .disabled(model.isBusy)
-                    .padding(.horizontal, ChimpSpacing.fullScreenMargin)
-                    .padding(.top, ChimpSpacing.xs)
+            if model.memberRoute != .passkey {
+                ChimpButton(
+                    "Scan my card", kind: model.memberRoute == .choice ? .onHeader : .primary, size: .large,
+                    isLoading: model.isBusy, action: model.startMemberStep
+                )
+                .disabled(model.needsMemberChoice)
+                .padding(.horizontal, ChimpSpacing.fullScreenMargin)
+            }
+            if model.memberRoute != .card {
+                ChimpButton(
+                    "Use a passkey", kind: model.memberRoute == .choice ? .onHeader : .primary, size: .large,
+                    isLoading: model.isBusy && model.memberRoute == .passkey
+                ) { Task { await model.approveMemberWithPasskey() } }
+                .disabled(model.isBusy)
+                .padding(.horizontal, ChimpSpacing.fullScreenMargin)
+                .padding(.top, model.memberRoute == .choice ? ChimpSpacing.xs : 0)
             }
             ChimpButton("Not now", kind: .linkOnHeader, action: onCancel)
                 .disabled(model.isBusy)
@@ -407,7 +415,13 @@ struct AddCardMemberView: View {
         }
     }
 
+    private var screenProblem: LocalizedStringKey? {
+        guard let kind = model.problem?.kind, !model.isShowingMemberTapSheet else { return nil }
+        return AddCardFlowView.message(for: kind)
+    }
+
     private var title: LocalizedStringKey {
+        if model.memberRoute == .passkey { return "Now approve with your passkey" }
         if model.member != nil { return "Now tap that account's card again" }
         if let name = model.expectedMemberName { return "Now tap \(name)" }
         return "Now tap one of your cards"

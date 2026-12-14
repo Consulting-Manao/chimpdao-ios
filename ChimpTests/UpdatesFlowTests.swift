@@ -125,13 +125,16 @@ struct UpdatesFlowTests {
 
     // MARK: Parcours
 
-    private func flow(_ service: MockUpdatesService, row index: Int = 0, pending: Bool = false, signer: ChipSigner = MockChipSigner(delay: .zero)) async -> UpdateFlowModel? {
+    private func flow(
+        _ service: MockUpdatesService, row index: Int = 0, pending: Bool = false, signer: ChipSigner = MockChipSigner(delay: .zero),
+        authenticator: (any PasskeyAuthenticator)? = nil
+    ) async -> UpdateFlowModel? {
         let session = session(pending: pending)
         let list = UpdatesModel(session: session, service: service)
         await list.refresh(cards: cards)
         let row = list.rows[index]
         guard let target = row.target else { Issue.record("row \(index) has no update"); return nil }
-        return UpdateFlowModel(row: row, target: target, session: session, signer: signer, service: service)
+        return UpdateFlowModel(row: row, target: target, session: session, signer: signer, authenticator: authenticator ?? MockPasskeyAuthenticator(), service: service)
     }
 
     @Test("Main account : n'importe quelle carte du compte signe ; PIN demandé (une Infineon) ; un tap ; envoyée une fois")
@@ -149,6 +152,24 @@ struct UpdatesFlowTests {
         #expect(model.screen == .done(.updated(transactionHash: String(repeating: "e", count: 64))))
         #expect(service.sendCount == 1)
         #expect(model.signerName == "Banana")
+    }
+
+    @Test("Main account avec cartes et passkeys : le choix ; « A passkey » approuve sans PIN ni tap ; envoyée une fois")
+    func accountUpdateByPasskey() async throws {
+        let passkeys = SoftwarePasskeys()
+        let passkey = passkeys.signer()
+        let service = MockUpdatesService(
+            scenario: .accountUpdate, mainApprovers: Approvers(cards: [MockChipReader.secp256k1Key], passkeys: [passkey]), delay: .zero
+        )
+        let model = try #require(await flow(service, authenticator: passkeys))
+        await model.start()
+        #expect(model.isChoosingApprover)
+        #expect(!model.isShowingPINSheet && !model.isShowingTapSheet)
+        await model.choosePasskey()
+        #expect(model.screen == .done(.updated(transactionHash: String(repeating: "e", count: 64))))
+        #expect(passkeys.signedWith == [passkey.publicKey])
+        #expect(service.sendCount == 1)
+        #expect(model.signerName == String(localized: "your passkey"))
     }
 
     @Test("Déjà fait depuis un autre téléphone : « Already up to date », rien n'est signé")
