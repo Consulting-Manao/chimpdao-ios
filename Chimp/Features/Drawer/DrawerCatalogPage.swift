@@ -49,6 +49,8 @@ private struct DrawerDemo: View {
     @State private var model: DrawerDetailModel
     @State private var grow: GrowModel
     @State private var updates: UpdatesModel
+    /// La page « Code » ouverte, sur la fausse chaîne.
+    @State private var codeAddress: String?
     @Environment(\.dismiss) private var dismiss
 
     init(selection: DrawerSelection, scenario: MockWalletDataSource.Scenario, settings: CatalogSettings) {
@@ -72,7 +74,15 @@ private struct DrawerDemo: View {
     }
 
     var body: some View {
-        DrawerDetailView(model: model, actions: DrawerDetailActions(onBack: { dismiss() }), grow: grow, updates: updates)
+        DrawerDetailView(
+            model: model, actions: DrawerDetailActions(onBack: { dismiss() }, onCode: { codeAddress = $0 }), grow: grow, updates: updates
+        )
+            .navigationDestination(item: $codeAddress) { address in
+                CodeView(
+                    address: address, updates: updates, refresh: { await updates.refresh(cards: model.wallet.cards) },
+                    onUpdate: {}, onBack: { codeAddress = nil }
+                )
+            }
             .task {
                 await model.refresh()
                 await updates.refresh(cards: model.wallet.cards)
