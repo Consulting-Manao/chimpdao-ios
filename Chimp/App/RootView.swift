@@ -33,7 +33,7 @@ struct RootView: View {
         .onChange(of: session.wallet.account?.address) {
             Task { await lock.accountDidChange() }
         }
-        // Testnet (Chimp Test, Chimp Dev) : au premier lancement, une fenêtre à valider. Jamais sur le mainnet.
+        // Testnet (ChimpDAO publique, Chimp Dev) : au premier lancement, une fenêtre à valider. Jamais sur le mainnet.
         .alert(TestnetNotice.title, isPresented: Binding(
             get: { session.network == .testnet && !session.preferences.hasAcceptedTestnetNotice },
             set: { _ in }

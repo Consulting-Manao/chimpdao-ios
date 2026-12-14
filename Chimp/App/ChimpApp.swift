@@ -35,7 +35,7 @@ struct ChimpApp: App {
         }
     }
 
-    /// Reconstruit la session sur un autre réseau (builds de développement seulement). Chaque réseau a ses
+    /// Reconstruit la session sur un autre réseau (builds avec `CHIMP_NETWORK_SWITCH` seulement). Chaque réseau a ses
     /// propres fichiers, donc on retrouve le compte de celui qu'on rejoint, s'il y en a un.
     private func switchNetwork(to network: StellarNetwork) {
         guard ChimpNetworkChoice.isAllowed, ChimpNetworkChoice.current != network else { return }

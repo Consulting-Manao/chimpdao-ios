@@ -45,7 +45,7 @@ final class AppPreferences {
         didSet { store.set(soundsEnabled ? nil : "off", for: .sounds) }
     }
 
-    /// Fenêtre « testnet » du premier lancement validée (Chimp Test). Effacée avec le reste : elle revient après
+    /// Fenêtre « testnet » du premier lancement validée (app testnet). Effacée avec le reste : elle revient après
     /// « Erase everything on this phone ».
     var hasAcceptedTestnetNotice: Bool {
         didSet { store.set(hasAcceptedTestnetNotice ? "accepted" : nil, for: .testnetNotice) }

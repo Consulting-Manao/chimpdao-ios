@@ -140,16 +140,18 @@ extension ChimpNetworkConfig {
     /// compilation `CHIMP_TESTNET` (`project.pbxproj`). Passée partout depuis `AppSession` : aucun service ne choisit
     /// son réseau lui-même.
     ///
-    /// Depuis le 2026-12-11, une configuration et une seule est sur le mainnet : « Mainnet » (schéma « Chimp Mainnet »,
-    /// 2.3.0), pour le TestFlight de la tranche 3. L'app publique (Release) reste sur le testnet.
+    /// Depuis le 2026-12-14, deux configurations sont sur le mainnet : « Beta » (schéma « Chimp Test »,
+    /// `com.consulting-manao.chimp.test`), l'app de tous les TestFlight, qui passe au testnet par les réglages ; et
+    /// « Mainnet » (schéma « Chimp Mainnet », `com.consulting-manao.chimp`), seulement pour la soumission à l'App Store.
+    /// L'app publique (Release) reste sur le testnet.
     ///
     /// Depuis le 2026-10-23, **toutes** les autres sont sur le testnet : ChimpDAO 2.0.0 (Release) est l'app
-    /// publique testnet (`CHIMP_TESTNET CHIMP_TESTNET_STORE`, comme Chimp Test). Le mainnet reste prêt pour une version
+    /// publique testnet (`CHIMP_TESTNET CHIMP_TESTNET_STORE`). Le mainnet reste prêt pour une version
     /// future : retirer ces deux conditions de la Release, et il démarre avec `mainnetDraft`. Mainnet incomplet : une
     /// erreur qui empêche l'app de démarrer, **jamais** un retour au testnet.
     static func forThisBuild() throws -> ChimpNetworkConfig {
-        // Build de développement : le réseau choisi dans les réglages l'emporte (`ChimpNetworkChoice`).
-        // En Release, ce choix n'existe pas et le réseau reste celui de la compilation.
+        // Chimp Dev, Chimp Admin, Chimp Test : le réseau choisi dans les réglages l'emporte (`ChimpNetworkChoice`).
+        // Dans l'app de l'App Store, ce choix n'existe pas et le réseau reste celui de la compilation.
         if let chosen = ChimpNetworkChoice.current {
             switch chosen {
             case .mainnet: return try mainnetDraft.complete()
@@ -159,7 +161,7 @@ extension ChimpNetworkConfig {
         #if CHIMP_TESTNET
         var config = ChimpNetworkConfig.testnet
         #if CHIMP_TESTNET_STORE
-        // Chimp Test sur l'App Store (2026-10-22) : pas d'« Add money from another chain » (vrais prix et dépôts depuis
+        // App publique testnet (2026-10-22) : pas d'« Add money from another chain » (vrais prix et dépôts depuis
         // d'autres blockchains : on pourrait croire y déposer du vrai argent). Gardé dans Chimp Dev.
         config.features.addMoney = false
         #endif

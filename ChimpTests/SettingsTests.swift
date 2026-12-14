@@ -300,12 +300,12 @@ struct SettingsTests {
     }
 }
 
-/// « Network » (I2). Affichage seulement en Release ; depuis le 2026-12-07 la bascule est réelle dans les
-/// builds de développement, le mainnet étant configuré.
+/// « Network » (I2). Affichage seulement dans l'app de l'App Store ; la bascule est réelle dans Chimp Dev, Chimp Admin
+/// et Chimp Test (`CHIMP_NETWORK_SWITCH`).
 struct NetworkRowTests {
-    @Test("Debug et Testing : les deux réseaux proposés, aucun grisé puisque les deux sont configurés")
-    func developerBuild() {
-        let row = SettingsModel.networkRow(current: .testnet, isDeveloperBuild: true)
+    @Test("Avec la bascule : les deux réseaux proposés, aucun grisé puisque les deux sont configurés")
+    func switchingBuild() {
+        let row = SettingsModel.networkRow(current: .testnet, canSwitch: true)
         #expect(row.options == [.testnet, .mainnet])
         #expect(row.current == .testnet)
         #expect(row.comingSoon.isEmpty, "Le mainnet est configuré : plus de « Coming soon »")
@@ -319,21 +319,21 @@ struct NetworkRowTests {
         #expect(SettingsModel.isReady(.mainnet), "Il manque : \(ChimpNetworkConfig.mainnetDraft.missing)")
     }
 
-    /// Le choix de réseau n'existe pas en Release : une app publiée ne bascule pas par un réglage.
-    @Test func theNetworkChoiceIsDeveloperOnly() {
-        #if DESIGN_CATALOG
+    /// Le choix de réseau n'existe pas dans l'app de l'App Store : elle ne bascule pas par un réglage.
+    @Test func theNetworkChoiceFollowsTheBuild() {
+        #if CHIMP_NETWORK_SWITCH
         #expect(ChimpNetworkChoice.isAllowed)
         #else
         #expect(!ChimpNetworkChoice.isAllowed)
-        #expect(ChimpNetworkChoice.current == nil, "En Release, aucun choix enregistré ne peut être lu")
+        #expect(ChimpNetworkChoice.current == nil, "Sans bascule, aucun choix enregistré ne peut être lu")
         #endif
     }
 
-    @Test("Release : seulement le réseau réellement utilisé, sans autre option ni « Coming soon »")
-    func releaseBuild() {
-        let testnet = SettingsModel.networkRow(current: .testnet, isDeveloperBuild: false)
+    @Test("Sans bascule : seulement le réseau réellement utilisé, sans autre option ni « Coming soon »")
+    func storeBuild() {
+        let testnet = SettingsModel.networkRow(current: .testnet, canSwitch: false)
         #expect(testnet.options == [.testnet] && testnet.comingSoon.isEmpty)
-        let mainnet = SettingsModel.networkRow(current: .mainnet, isDeveloperBuild: false)
+        let mainnet = SettingsModel.networkRow(current: .mainnet, canSwitch: false)
         #expect(mainnet.options == [.mainnet] && mainnet.comingSoon.isEmpty)
     }
 
@@ -341,12 +341,7 @@ struct NetworkRowTests {
     func rowFollowsSession() {
         let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet)
         let model = SettingsModel(session: session, walletCards: [])
-        #if DESIGN_CATALOG
-        #expect(SettingsModel.isDeveloperBuild)
-        #else
-        #expect(!SettingsModel.isDeveloperBuild, "Release (schéma « Chimp Release Tests ») : pas de build de développement")
-        #endif
-        #expect(model.networkRow == SettingsModel.networkRow(current: .testnet, isDeveloperBuild: SettingsModel.isDeveloperBuild))
+        #expect(model.networkRow == SettingsModel.networkRow(current: .testnet, canSwitch: ChimpNetworkChoice.isAllowed))
         #expect(StellarNetwork.testnet.shortName == "Testnet" && StellarNetwork.mainnet.shortName == "Mainnet")
     }
 }

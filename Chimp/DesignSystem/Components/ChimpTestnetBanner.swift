@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Avertissement « testnet » de Chimp Test, publiée sur l'App Store en testnet (demande de Barth du 2026-10-21) : le même
+/// Avertissement « testnet » de l'app testnet publiée sur l'App Store (demande de Barth du 2026-10-21) : le même
 /// texte dans la fenêtre du premier lancement et sur l'écran Recevoir.
 enum TestnetNotice {
     static let title: LocalizedStringKey = "Test money only"
