@@ -284,8 +284,8 @@ struct IntegrationConfig: Equatable, Sendable {
     )
 
     /// Mainnet (tranche 3) : **de l'argent réel**. Les protocoles demandés par SCF, puis Aquarius, Ondo et XOXNO (2026-12-11,
-    /// décision de Pamphile) ; ni DeFindex, Sentora, Solv, yXLM, CCTP, NEAR Intents ou ROZO. Seulement ce qui marche et
-    /// qu'on sait sûr (Pamphile, 2026-12-14), relu sur la chaîne :
+    /// décision de Pamphile) ; ni DeFindex (retiré le 2026-12-14), Sentora, Solv, yXLM, CCTP, NEAR Intents ou ROZO. Seulement
+    /// ce qui marche, est sûr et rapporte (Pamphile, 2026-12-14), relu sur la chaîne :
     /// - Sentora : les campagnes que l'app sait utiliser (vault USDC `CAHEWHOP…`, même wasm que le testnet) sont finies, et
     ///   leurs récompenses se réclament avec une preuve du serveur de Sentora, ce que l'app ne fait pas. Aucune liste sur la
     ///   chaîne pour en découvrir de nouvelles (dates et statut viennent de l'API de Sentora). Le vault « Evergreen » USDC
@@ -295,9 +295,11 @@ struct IntegrationConfig: Equatable, Sendable {
     ///   dépôt), et la NAV vaut 1,0 sans avoir bougé depuis le 2026-08-18 : un pot ne montrerait jamais rien.
     /// - yXLM (Ultra Capital) : les intérêts partent chaque jour en paiements classiques, qui ne peuvent pas atteindre un
     ///   compte contrat ; un tiroir de l'app n'en recevrait aucun.
-    /// - DeFindex : aucun vault. Le seul vraiment investi, « Peridot XLM Vault » (`CCB2AR5X…`), peut voir son code remplacé
+    /// - DeFindex : aucun vault. Celui qu'on proposait, « Peridot XLM Vault » (`CCB2AR5X…`), peut voir son code remplacé
     ///   par une seule clé tierce (`Upgradable = true`), et son pool Blend (`CAJJZSGM…`) est « On Ice » (statut 3, plus
-    ///   d'emprunts) et prêté à moins de 0,01 % : il ne rapporte rien (relu le 2026-12-14). Retiré avant tout dépôt.
+    ///   d'emprunts) et prêté à moins de 0,01 % : le prêt ne rapporte presque rien (relu le 2026-12-14 ; les récompenses
+    ///   BLND que la stratégie réinvestit n'ont pas été mesurées). Un Main (`CBY5AIQG…`) y garde ~15 XLM de parts, déposés
+    ///   le 2026-12-11 (frais payés par notre relayer) : à retirer avec un build qui a encore le vault.
     ///
     /// Absentes du
     /// terminal (il attend leur vérification, `contracts.ts`) : chaque adresse vient du protocole lui-même et a

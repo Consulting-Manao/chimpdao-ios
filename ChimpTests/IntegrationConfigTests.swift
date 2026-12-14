@@ -43,7 +43,7 @@ struct IntegrationConfigTests {
         #expect(integrations.soroswap?.factory == "CA4HEQTL2WPEUYKYKCDOHCDNIV4QHNJ7EL4J4NQ6VADP7SYHVRYZ7AW2")
         #expect(integrations.soroswap != IntegrationConfig.testnet.soroswap)
 
-        #expect(integrations.defindexVaults.isEmpty, "Aucun vault DeFindex à la fois verrouillé et rémunéré (2026-12-14)")
+        #expect(integrations.defindexVaults.isEmpty, "Peridot retiré le 2026-12-14 : code remplaçable par une clé, pool Blend « On Ice »")
 
         // CETES : le contrat est bien le SAC de cet émetteur sur ce réseau, et le prix vient de la production.
         #expect(integrations.etherfuse?.issuer == "GCRYUGD5NVARGXT56XEZI5CIFCQETYHAPQQTHO2O3IQZTHDH4LATMYWC")
