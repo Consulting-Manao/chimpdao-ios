@@ -146,8 +146,8 @@ extension ChimpNetworkConfig {
     /// L'app publique (Release) reste sur le testnet.
     ///
     /// Depuis le 2026-10-23, **toutes** les autres sont sur le testnet : ChimpDAO 2.0.0 (Release) est l'app
-    /// publique testnet (`CHIMP_TESTNET CHIMP_TESTNET_STORE`). Le mainnet reste prêt pour une version
-    /// future : retirer ces deux conditions de la Release, et il démarre avec `mainnetDraft`. Mainnet incomplet : une
+    /// publique testnet (`CHIMP_TESTNET`). Le mainnet reste prêt pour une version
+    /// future : retirer cette condition de la Release, et il démarre avec `mainnetDraft`. Mainnet incomplet : une
     /// erreur qui empêche l'app de démarrer, **jamais** un retour au testnet.
     static func forThisBuild() throws -> ChimpNetworkConfig {
         // Le réseau choisi dans les réglages l'emporte (`ChimpNetworkChoice`) ; sans choix, celui de la compilation.
@@ -158,13 +158,7 @@ extension ChimpNetworkConfig {
             }
         }
         #if CHIMP_TESTNET
-        var config = ChimpNetworkConfig.testnet
-        #if CHIMP_TESTNET_STORE
-        // App publique testnet (2026-10-22) : pas d'« Add money from another chain » (vrais prix et dépôts depuis
-        // d'autres blockchains : on pourrait croire y déposer du vrai argent). Gardé dans Chimp Dev.
-        config.features.addMoney = false
-        #endif
-        return config
+        return ChimpNetworkConfig.testnet
         #else
         return try mainnetDraft.complete()
         #endif

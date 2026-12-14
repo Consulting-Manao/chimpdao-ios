@@ -3,19 +3,15 @@ import Testing
 @testable import ChimpDAO
 
 /// Configuration par build (décisions de Barth du 2026-10-19 et du 2026-10-23) : tous les builds sur le testnet, la Release
-/// (ChimpDAO 2.0.0, app publique) comme Chimp Test ; le mainnet prêt pour plus tard ; passée
+/// (ChimpDAO 2.0.0, app publique) comprise ; le mainnet prêt pour plus tard ; passée
 /// partout depuis la session, sans valeur par défaut ; mainnet incomplet → l'app ne démarre pas, jamais de repli.
 struct NetworkConfigTests {
     @Test("La configuration de ce build : testnet en Debug et Testing ; mainnet en Release, refusé tant qu'il est incomplet")
     func thisBuild() throws {
-        #if CHIMP_TESTNET_STORE
-        // Chimp Test (App Store) : le testnet, sans « Add money from another chain ».
-        var store = ChimpNetworkConfig.testnet
-        store.features.addMoney = false
-        #expect(try ChimpNetworkConfig.forThisBuild() == store)
-        #elseif CHIMP_TESTNET
+        #if CHIMP_TESTNET
+        // « Add money » sur le testnet dans toutes les apps (2026-12-14) ; jamais sur le mainnet (`mainnetDraft`).
         #expect(try ChimpNetworkConfig.forThisBuild() == .testnet)
-        #expect(try ChimpNetworkConfig.forThisBuild().features.addMoney, "Chimp Dev garde « Add money »")
+        #expect(try ChimpNetworkConfig.forThisBuild().features.addMoney)
         #else
         // Un build mainnet (sans CHIMP_TESTNET) : jamais de repli sur le testnet, et depuis le
         // 2026-12-07 la configuration est complète, donc il démarre.
