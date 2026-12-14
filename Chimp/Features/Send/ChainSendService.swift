@@ -3,9 +3,9 @@ import stellarsdk
 
 /// Le vrai service d'envoi, sur le réseau de l'app (testnet) : soldes et tiroirs lus comme le Wallet
 /// (`ChainWalletDataSource`, sans copie), paiement par `PaymentClient` (`Core/Contracts/Payment.swift`), signature
-/// par la carte (`ChipSigner`), frais par le serveur de frais. Ne fait aucune crypto lui-même.
+/// par une carte (`ChipSigner`) ou une passkey du Main, frais par le serveur de frais. Ne fait aucune crypto lui-même.
 ///
-/// - Main account : ordre 2 (« simuler puis signer »), n'importe quelle carte du compte.
+/// - Main account : ordre 2 (« simuler puis signer »), n'importe quelle carte ou passkey du compte.
 /// - Wallet d'une carte : ordre 1 (« signer puis simuler »), seulement cette carte.
 final class ChainSendService: SendService {
     let session: AppSession
@@ -13,7 +13,10 @@ final class ChainSendService: SendService {
     private let wallet: WalletDataSource
     private let payments: PaymentClient
     private let signer: ChipSigner
+    private let authenticator: any PasskeyAuthenticator
     private let feeSigner: FeeSigner
+    /// Les passkeys du Main que cette app peut faire signer : la chaîne, ou un faux dans les tests.
+    private let mainPasskeys: (String) async throws -> [PasskeySigner]
 
     /// Clé publique de chaque tiroir « carte », d'après la dernière lecture (`SendDrawer.id` = clé en hexadécimal).
     private var cardKeys: [String: ChipPublicKey] = [:]
@@ -22,13 +25,17 @@ final class ChainSendService: SendService {
         session: AppSession,
         wallet: WalletDataSource? = nil,
         signer: ChipSigner = NFCChipSigner(),
-        feeSigner: FeeSigner? = nil
+        authenticator: (any PasskeyAuthenticator)? = nil,
+        feeSigner: FeeSigner? = nil,
+        mainPasskeys: ((String) async throws -> [PasskeySigner])? = nil
     ) {
         self.session = session
         config = session.config
         self.wallet = wallet ?? ChainWalletDataSource(session: session, chain: ChainWalletReader(config: config), oracle: ReflectorPriceOracle.shared)
         payments = PaymentClient(client: SorobanClient(config: config), config: config)
         self.signer = signer
+        self.authenticator = authenticator ?? SystemPasskeyAuthenticator()
+        self.mainPasskeys = mainPasskeys ?? { [config] account in try await Self.mainPasskeys(account, config: config) }
         self.feeSigner = feeSigner ?? WorkerFeeSigner(url: config.feeSignerURL)
     }
 
@@ -49,13 +56,16 @@ final class ChainSendService: SendService {
 
     func fetchContext() async throws -> SendContext {
         guard let account = session.wallet.account else { throw SendServiceError.noAccount }
+        async let passkeysRead = mainPasskeys(account.address)
         let snapshot = try await wallet.fetchWallet()
+        let hasPasskeys = try await !passkeysRead.isEmpty
         var keys: [String: ChipPublicKey] = [:]
         var drawers = [SendDrawer(
             id: "main", kind: .main, address: account.address,
             balances: Self.balances(snapshot.main.assets),
             // Un PIN peut être demandé si au moins une carte du compte est une Infineon (ou de puce inconnue).
-            usesPin: snapshot.cards.contains { usesPin(cardID: $0.id) }
+            usesPin: snapshot.cards.contains { usesPin(cardID: $0.id) },
+            signers: hasPasskeys ? (snapshot.cards.isEmpty ? .passkeys : .both) : .cards
         )]
         for card in snapshot.cards {
             guard let pocket = card.pocket, let key = try? ChipPublicKey(Data(hex: card.id) ?? Data()) else { continue }
@@ -71,6 +81,15 @@ final class ChainSendService: SendService {
         if let xlm = snapshot.usdPrices["XLM"] { prices[.xlm] = xlm }
         // Carnet de destinataires : plus tard (jalon 4b), sur le téléphone. Récents vides en attendant.
         return SendContext(network: session.network, drawers: drawers, recents: [], usdPrices: prices)
+    }
+
+    /// Un réseau sans passkeys (mainnet) n'en a aucune : pas de lecture.
+    private static func mainPasskeys(_ account: String, config: ChimpNetworkConfig) async throws -> [PasskeySigner] {
+        guard PasskeyAvailability.isConfigured(config) else { return [] }
+        let client = SorobanClient(config: config)
+        let listed = try await ChimpAccountClient(client: client, config: config)
+            .passkeys(account: account, source: try await client.account(config.feePayer))
+        return PasskeyMainSigning.usable(listed)
     }
 
     /// Infineon : PIN obligatoire à l'onboarding (DESIGN_NOTES §12). DUOX : jamais de PIN. Puce inconnue sur ce
@@ -130,7 +149,7 @@ final class ChainSendService: SendService {
             let local = localCard(signed.card.publicKey)
             return CardRead(
                 check: CardCheck(cardName: local.name, cardColor: local.color, usesPin: false, publicKey: signed.card.publicKey),
-                signed: SignedSend(prepared: prepared, cardName: local.name, card: signed)
+                signed: SignedSend(prepared: prepared, cardName: local.name, signature: .card(signed))
             )
         }
     }
@@ -140,7 +159,13 @@ final class ChainSendService: SendService {
         // Second tap de l'ordre « tap puis PIN » : seulement la carte lue au premier tap (si elle peut toujours signer).
         let keys = onlyCard.map { only in payment.acceptedKeys.filter { $0 == only } } ?? payment.acceptedKeys
         let signed = try await signer.sign(digests: [payment.digest], acceptedKeys: keys, pin: pin)
-        return SignedSend(prepared: prepared, cardName: localCard(signed.card.publicKey).name, card: signed)
+        return SignedSend(prepared: prepared, cardName: localCard(signed.card.publicKey).name, signature: .card(signed))
+    }
+
+    func signWithPasskey(_ prepared: PreparedSend) async throws -> SignedSend {
+        guard let payment = prepared.payment else { throw SendServiceError.unknownDrawer(prepared.draft.drawer.id) }
+        let signed = try await PasskeyMainSigning.sign(digest: payment.digest, passkeys: payment.passkeys, authenticator: authenticator)
+        return SignedSend(prepared: prepared, cardName: String(localized: "your passkey"), signature: .passkey(signed))
     }
 
     /// Clé de la carte d'un tiroir « carte », d'après la dernière lecture (`fetchContext`) : Swap s'en sert pour savoir
@@ -170,10 +195,10 @@ final class ChainSendService: SendService {
     }
 
     func submit(_ signed: SignedSend, onProgress: @escaping (PaymentProgress) -> Void) async throws -> SendReceipt {
-        guard let payment = signed.prepared.payment, let card = signed.card else {
+        guard let payment = signed.prepared.payment, let signature = signed.signature else {
             throw SendServiceError.unknownDrawer(signed.prepared.draft.drawer.id)
         }
-        let hash = try await payments.submit(payment, signed: card, feeSigner: feeSigner, onProgress: onProgress)
+        let hash = try await payments.submit(payment, signed: signature, feeSigner: feeSigner, onProgress: onProgress)
         let receipt = SendReceipt(
             summary: SendSummary(signed.prepared.draft), transactionHash: hash, sentAt: .now,
             explorerURL: explorerURL(transactionHash: hash)

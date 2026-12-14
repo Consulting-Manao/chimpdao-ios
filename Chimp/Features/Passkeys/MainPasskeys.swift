@@ -19,7 +19,8 @@ final class MainPasskeysModel {
 
     private(set) var state = State.loading
     let account: String
-    /// Une carte doit signer : un Main sans carte ne peut pas encore gérer ses passkeys depuis l'iPhone.
+    /// La mise à jour (§6.6) se signe encore à la carte ; et sans carte, la dernière passkey ne peut pas partir
+    /// (`LastSigner`).
     let hasCards: Bool
     private let config: ChimpNetworkConfig
     private let updates: UpdatesService
@@ -88,7 +89,7 @@ struct MainPasskeysSection: View {
         switch model.state {
         case .hidden: false
         case .needsUpdate: model.hasCards
-        case .ready(let passkeys): !passkeys.isEmpty || model.hasCards
+        case .ready: true
         case .loading, .failed: true
         }
     }
@@ -114,12 +115,13 @@ struct MainPasskeysSection: View {
                 ChimpTechnicalDetails(details: details)
             }
         case .ready(let passkeys):
+            let removable = model.hasCards || passkeys.count > 1
             let rows = passkeys.enumerated().map { index, passkey in
                 ChimpGroupedRow(id: passkey.publicKey.hexString, title: "Passkey \(index + 1)", value: Self.tail(passkey.publicKey)) {
-                    if model.hasCards { onRemove(passkey.publicKey) }
+                    if removable { onRemove(passkey.publicKey) }
                 }
             }
-            let add = model.hasCards && passkeys.count < PasskeyWebAuthn.maxPasskeys
+            let add = passkeys.count < PasskeyWebAuthn.maxPasskeys
                 ? [ChimpGroupedRow(id: "add", title: "Add a passkey", action: onAdd)] : []
             ChimpGroupedList(rows: rows + add)
         }

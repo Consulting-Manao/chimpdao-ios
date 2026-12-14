@@ -198,8 +198,17 @@ struct ChimpAccountClient {
 
     /// `passkeys()` : les passkeys que le compte liste. C'est **la** source de vérité pour une
     /// connexion (§5.9) ; rien de local ne fait foi.
+    ///
+    /// Un compte encore sur le code d'avant les passkeys n'a pas de `passkeys()` : la simulation
+    /// « trappe », et c'est la chaîne qui répond « aucune » (terminal `accountPasskeys`). Une panne
+    /// du transport n'est pas une réponse et remonte : une lecture ratée ne passe jamais pour une
+    /// liste vide.
     func passkeys(account: String, source: Account) async throws -> [PasskeySigner] {
-        try Self.decodePasskeys(try await client.readValue(source: source, contract: account, function: "passkeys"))
+        do {
+            return try Self.decodePasskeys(try await client.readValue(source: source, contract: account, function: "passkeys"))
+        } catch StellarError.simulationFailed {
+            return []
+        }
     }
 
     /// `Vec<PasskeySigner { credential_id, key, rp_id_hash }>`. Une forme inattendue est une erreur,

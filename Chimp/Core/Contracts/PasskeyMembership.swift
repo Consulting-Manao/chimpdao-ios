@@ -1,12 +1,9 @@
 import Foundation
 import stellarsdk
 
-/// Ajouter ou retirer une passkey du Main, signé par une **carte** du compte (CLIENT-INTEGRATION §5.10). Portage
-/// d'`addPasskey` et `removePasskey` (`chain/provisioning.ts`), même découpage que `add_card` : simuler, puis signer
-/// (ordre 2), n'importe quelle carte du compte peut signer.
-///
-/// Laissé de côté : la signature par une passkey. L'app sait l'encoder (`ChipAuthEncoding.passkeyAccountAuth`) mais ne
-/// l'utilise encore nulle part ; un Main sans carte ne peut donc pas encore gérer ses passkeys depuis l'iPhone.
+/// Ajouter ou retirer une passkey du Main (CLIENT-INTEGRATION §5.10). Portage d'`addPasskey` et `removePasskey`
+/// (`chain/provisioning.ts`), même découpage que `add_card` : simuler, puis signer (ordre 2). N'importe quel signataire
+/// du compte peut signer, une carte ou une passkey, y compris celle qu'on retire.
 extension CardMembershipClient {
     enum PasskeyChange: Equatable, Sendable {
         case add(PasskeySigner)
@@ -34,42 +31,63 @@ extension CardMembershipClient {
         let authorization: AuthorizedCall.AccountEntry
         /// Les cartes du compte (`cards()`) : chacune peut signer.
         let acceptedKeys: [ChipPublicKey]
+        /// Les passkeys du compte que cette app peut faire signer.
+        let passkeys: [PasskeySigner]
 
         var digest: Data { authorization.digest }
     }
 
-    /// Avant le tap : `cards()` du compte, puis simulation de l'appel (ordre 2). Rien n'est signé ni envoyé.
+    /// Avant la signature : `cards()` et `passkeys()` du compte, puis simulation de l'appel (ordre 2). Rien n'est signé
+    /// ni envoyé.
     func preparePasskeyChange(account: String, change: PasskeyChange) async throws -> PreparedPasskeyChange {
         let source = try await client.account(config.feePayer)
-        let members = try await ChimpAccountClient(client: client, config: config)
-            .cards(account: account, source: try PocketClient.copy(source)).map(\.publicKey)
+        let accounts = ChimpAccountClient(client: client, config: config)
+        let members = try await accounts.cards(account: account, source: try PocketClient.copy(source)).map(\.publicKey)
+        let passkeys = try await accounts.passkeys(account: account, source: try PocketClient.copy(source))
         let authorization = try await AuthorizedCall.prepareAccountEntry(
             client: client, source: source, account: account, contract: account, function: change.function,
             arguments: try change.arguments(), passphrase: config.passphrase
         )
-        return PreparedPasskeyChange(account: account, change: change, authorization: authorization, acceptedKeys: members)
+        return PreparedPasskeyChange(
+            account: account, change: change, authorization: authorization, acceptedKeys: members,
+            passkeys: PasskeyMainSigning.usable(passkeys)
+        )
     }
 
     func needsRefresh(_ prepared: PreparedPasskeyChange) async throws -> Bool {
         SorobanAuth.needsRefresh(expirationLedger: prepared.authorization.expirationLedger, currentLedger: try await client.latestLedger())
     }
 
-    /// Après le tap : `AccountAuth { auth, key: carte }` dans l'entrée, simulation (`recovery_id`), frais par le serveur
-    /// de frais, envoi. Renvoie le hash. Une carte hors du compte est refusée sans rien envoyer.
-    func submitPasskeyChange(_ prepared: PreparedPasskeyChange, signed: CardSignatures, feeSigner: FeeSigner) async throws -> String {
-        guard prepared.acceptedKeys.contains(signed.card.publicKey) else {
-            throw ChipError.cardNotAccepted(tapped: signed.card.publicKey)
+    /// Après la signature : `AccountAuth` dans l'entrée (carte : `recovery_id` cherché par simulation ; passkey :
+    /// `Webauthn`), frais par le serveur de frais, envoi. Renvoie le hash. Un signataire que le compte ne liste pas est
+    /// refusé sans rien envoyer.
+    func submitPasskeyChange(_ prepared: PreparedPasskeyChange, signed: MainSignature, feeSigner: FeeSigner) async throws -> String {
+        let source = try await client.account(config.feePayer)
+        let arguments = try prepared.change.arguments()
+        let transaction: Transaction
+        switch signed {
+        case .card(let signed):
+            guard prepared.acceptedKeys.contains(signed.card.publicKey) else {
+                throw ChipError.cardNotAccepted(tapped: signed.card.publicKey)
+            }
+            guard signed.signatures.count == 1, let signature = signed.signatures.first else {
+                throw ChipError.malformedResponse("expected 1 signature, got \(signed.signatures.count)")
+            }
+            transaction = try await AuthorizedCall.assembled(
+                client: client, source: source, contract: prepared.account, function: prepared.change.function,
+                arguments: arguments, entry: prepared.authorization.entry, curve: signed.card.curve, signature: signature,
+                rejectionCodes: RecoveryIDSearch.RejectionCode.account,
+                envelope: { ChipAuthEncoding.accountAuth(publicKey: signed.card.publicKey, chipAuth: $0) }
+            )
+        case .passkey(let signed):
+            guard prepared.passkeys.contains(where: { $0.publicKey == signed.key }) else {
+                throw PasskeyError.invalid("that passkey isn't on this account")
+            }
+            transaction = try await AuthorizedCall.assembled(
+                client: client, source: source, contract: prepared.account, function: prepared.change.function,
+                arguments: arguments, entry: prepared.authorization.entry, passkey: signed
+            )
         }
-        guard signed.signatures.count == 1, let signature = signed.signatures.first else {
-            throw ChipError.malformedResponse("expected 1 signature, got \(signed.signatures.count)")
-        }
-        let transaction = try await AuthorizedCall.assembled(
-            client: client, source: try await client.account(config.feePayer),
-            contract: prepared.account, function: prepared.change.function, arguments: try prepared.change.arguments(),
-            entry: prepared.authorization.entry, curve: signed.card.curve, signature: signature,
-            rejectionCodes: RecoveryIDSearch.RejectionCode.account,
-            envelope: { ChipAuthEncoding.accountAuth(publicKey: signed.card.publicKey, chipAuth: $0) }
-        )
         return try await client.refitAndSubmit(transaction, feeSigner: feeSigner)
     }
 

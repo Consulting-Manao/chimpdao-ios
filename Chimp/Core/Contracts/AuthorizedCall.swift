@@ -105,14 +105,10 @@ enum AuthorizedCall {
         envelope: @escaping (SCValXDR) -> SCValXDR
     ) async throws -> Transaction {
         let build = { (chipAuth: SCValXDR) async throws -> Transaction in
-            let signed = try SorobanAuth.restamped(entry, signature: envelope(chipAuth))
-            let transaction = try client.contractCall(
-                source: try PocketClient.copy(source), contract: contract, function: function,
-                arguments: arguments, auth: [signed]
+            try await assembled(
+                client: client, source: source, contract: contract, function: function, arguments: arguments,
+                entry: entry, signature: envelope(chipAuth)
             )
-            // Une entrée signée est jointe : le RPC simule en mode `enforce` (`prepareTransaction` du terminal).
-            try client.assemble(transaction, with: try await client.simulate(transaction))
-            return transaction
         }
         switch (curve, signature) {
         case (.secp256k1, .secp256k1(let bytes)):
@@ -124,5 +120,42 @@ enum AuthorizedCall {
         default:
             throw ChipError.malformedResponse("the signature doesn't match the card's curve")
         }
+    }
+
+    /// Même chose pour une **passkey** du compte : `AccountAuth { key, Webauthn {…} }` dans l'entrée (CLIENT-INTEGRATION
+    /// §4), sans recherche de `recovery_id` (P-256, signature déjà en low-S).
+    static func assembled(
+        client: SorobanClient,
+        source: Account,
+        contract: String,
+        function: String,
+        arguments: [SCValXDR],
+        entry: SorobanAuthorizationEntryXDR,
+        passkey: PasskeySignature
+    ) async throws -> Transaction {
+        try await assembled(
+            client: client, source: source, contract: contract, function: function, arguments: arguments,
+            entry: entry, signature: try passkey.accountAuth()
+        )
+    }
+
+    /// L'entrée porte sa signature ; une transaction neuve (source = payeur de frais) la porte, simulée en mode `enforce`
+    /// (une entrée signée est jointe, `prepareTransaction` du terminal) et assemblée.
+    private static func assembled(
+        client: SorobanClient,
+        source: Account,
+        contract: String,
+        function: String,
+        arguments: [SCValXDR],
+        entry: SorobanAuthorizationEntryXDR,
+        signature: SCValXDR
+    ) async throws -> Transaction {
+        let signed = try SorobanAuth.restamped(entry, signature: signature)
+        let transaction = try client.contractCall(
+            source: try PocketClient.copy(source), contract: contract, function: function,
+            arguments: arguments, auth: [signed]
+        )
+        try client.assemble(transaction, with: try await client.simulate(transaction))
+        return transaction
     }
 }

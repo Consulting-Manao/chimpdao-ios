@@ -1,5 +1,12 @@
 import Foundation
 
+/// Les signataires du Main, des pairs (CLIENT-INTEGRATION §5.11) : des cartes, des passkeys, ou les deux.
+enum MainSigners: Equatable {
+    case cards
+    case passkeys
+    case both
+}
+
 /// Un tiroir d'où l'argent peut partir : Main (le compte partagé) ou le wallet d'une carte (sa Pocket).
 struct SendDrawer: Equatable, Identifiable {
     enum Kind: Equatable {
@@ -22,6 +29,8 @@ struct SendDrawer: Equatable, Identifiable {
     var usesPin: Bool
     /// Clé de la carte quand son propriétaire a choisi d'afficher le dessin de son NFT (« Rename & colour »).
     var design: String?
+    /// Qui peut approuver depuis ce tiroir (dernière lecture). Le wallet d'une carte : sa carte, toujours.
+    var signers = MainSigners.cards
 
     func balance(of asset: SendAsset) -> Decimal {
         balances[asset] ?? 0
@@ -120,18 +129,19 @@ struct KnownCard: Equatable {
     let color: ChimpCardColor
 }
 
-/// Envoi signé par la carte, prêt à partir (frais par le serveur de frais, envoi : `SendService.submit`).
+/// Envoi signé, par une carte ou une passkey du Main, prêt à partir (frais par le serveur de frais, envoi :
+/// `SendService.submit`).
 struct SignedSend: Equatable {
     let prepared: PreparedSend
-    /// Nom local de la carte qui a signé (« Signed by Banana »).
+    /// Qui a signé : nom local de la carte, ou « your passkey » (« Signed by Banana »).
     let cardName: String
-    /// Carte et signature (vrai service) ; `nil` dans le service factice.
-    let card: CardSignatures?
+    /// La signature (vrai service) ; `nil` dans le service factice.
+    let signature: MainSignature?
 
-    init(prepared: PreparedSend, cardName: String, card: CardSignatures? = nil) {
+    init(prepared: PreparedSend, cardName: String, signature: MainSignature? = nil) {
         self.prepared = prepared
         self.cardName = cardName
-        self.card = card
+        self.signature = signature
     }
 }
 
@@ -222,6 +232,8 @@ protocol SendService {
     /// Session NFC de signature : clé de la carte vérifiée, puis VERIFY PIN si la carte en a un, puis SIGN.
     /// `onlyCard` : seulement cette carte (second tap de l'ordre « tap puis PIN »). Le PIN n'est jamais gardé.
     func sign(_ prepared: PreparedSend, pin: String?, onlyCard: ChipPublicKey?) async throws -> SignedSend
+    /// Main : une de ses passkeys signe (feuille du système).
+    func signWithPasskey(_ prepared: PreparedSend) async throws -> SignedSend
     /// Carte du compte connue sur ce téléphone, `nil` si ce n'est pas une carte du compte.
     func knownCard(_ key: ChipPublicKey) -> KnownCard?
     /// Après le tap : frais par le serveur de frais, envoi, attente de la confirmation. Toute erreur est un
@@ -437,6 +449,11 @@ final class MockSendService: SendService {
             throw error
         }
         return SignedSend(prepared: prepared, cardName: tappedCard(for: prepared.draft.drawer).cardName)
+    }
+
+    func signWithPasskey(_ prepared: PreparedSend) async throws -> SignedSend {
+        try await Task.sleep(for: nfcDelay)
+        return SignedSend(prepared: prepared, cardName: String(localized: "your passkey"))
     }
 
     /// Hash factice, visiblement faux.

@@ -288,12 +288,15 @@ struct SendOutcomeTests {
             ],
             weeklyChange: nil, usdPrices: ["XLM": Decimal(string: "0.23")!], fetchedAt: .now
         )
-        let service = ChainSendService(session: session, wallet: FixedWallet(snapshot: snapshot), signer: MockChipSigner())
+        let service = ChainSendService(
+            session: session, wallet: FixedWallet(snapshot: snapshot), signer: MockChipSigner(), mainPasskeys: { _ in [] }
+        )
         let context = try await service.fetchContext()
         #expect(context.drawers.map(\.address) == ["CMAIN", "CPOCKET1", "CPOCKET2"], "Carte sans wallet : pas de tiroir")
         #expect(context.drawers[0].kind == .main)
         #expect(context.drawers[0].balance(of: .xlm) == 999)
         #expect(context.drawers[0].usesPin)
+        #expect(context.drawers[0].signers == .cards, "Sans passkey : les cartes, comme avant")
         #expect(context.drawers[1].usesPin, "Infineon : PIN")
         #expect(!context.drawers[2].usesPin, "DUOX : jamais de PIN")
         #expect(context.drawers[1].title == "Banana's wallet")

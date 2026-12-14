@@ -73,6 +73,7 @@ struct SendReviewView: View {
                 set: { isPresented in if !isPresented { model.cancelSigning() } }
             ),
             height: model.currentSigningStep == .pin ? ChimpSize.sheetHeight : ChimpSize.cardTapSheetHeight,
+            fitsContent: model.signingStage == .choosingSigner,
             isDismissDisabled: model.isSigningLocked
         ) {
             signingSheet
@@ -183,7 +184,11 @@ struct SendReviewView: View {
         case let .card(name, color):
             ChimpNoticeBanner(text: "Grab your \(name) card. The money is in its own wallet, so no other card can sign.", marker: .card(color))
         case .main:
-            ChimpNoticeBanner(text: "Grab any of your cards. The money is in Main, so any of them can sign.")
+            switch draft.drawer.signers {
+            case .cards: ChimpNoticeBanner(text: "Grab any of your cards. The money is in Main, so any of them can sign.")
+            case .passkeys: ChimpNoticeBanner(text: "Your passkey signs. The money is in Main.")
+            case .both: ChimpNoticeBanner(text: "Any of your cards or passkeys can sign. The money is in Main.")
+            }
         }
     }
 
@@ -191,7 +196,24 @@ struct SendReviewView: View {
 
     @ViewBuilder
     private var signingSheet: some View {
-        if let draft = model.draft, let step = model.currentSigningStep {
+        if model.signingStage == .choosingSigner, let draft = model.draft {
+            // Cartes et passkeys sont des pairs (§5.11) : deux boutons du même poids, aucun mis en avant.
+            VStack(alignment: .leading, spacing: ChimpSpacing.sm) {
+                Text("Approve with")
+                    .chimpFont(.displayS)
+                    .foregroundStyle(.chimpTextPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text(whatIsSigned(draft))
+                    .chimpFont(.bodyS)
+                    .foregroundStyle(.chimpTextSecondary)
+                ChimpButton("A passkey", kind: .secondary, action: model.choosePasskey)
+                    .padding(.top, ChimpSpacing.sm)
+                ChimpButton("A card", kind: .secondary, action: model.chooseCard)
+                ChimpButton("Cancel", kind: .link) { model.cancelSigning() }
+            }
+            .padding(.horizontal, ChimpSpacing.xxl)
+            .padding(.vertical, ChimpSpacing.l)
+        } else if let draft = model.draft, let step = model.currentSigningStep {
             switch step {
             case .pin:
                 PinSheet(

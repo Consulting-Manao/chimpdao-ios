@@ -26,13 +26,16 @@ struct PasskeyChangeFlowView: View {
         .blocksSwipeBack(model.blocksLeaving || model.screen != .review)
         .chimpSheet(
             isPresented: Binding(
-                get: { model.isShowingPINSheet || model.isShowingTapSheet },
+                get: { model.isShowingPINSheet || model.isShowingTapSheet || model.isShowingSignerChoice },
                 set: { if !$0 { model.cancelSigning() } }
             ),
             height: model.isShowingPINSheet ? ChimpSize.sheetHeight : ChimpSize.cardTapSheetHeight,
+            fitsContent: model.isShowingSignerChoice,
             isDismissDisabled: model.isBusy
         ) {
-            if model.isShowingPINSheet {
+            if model.isShowingSignerChoice {
+                signerChoice
+            } else if model.isShowingPINSheet {
                 PinSheet(
                     stepLabel: "PIN",
                     title: "Your card's PIN",
@@ -60,6 +63,25 @@ struct PasskeyChangeFlowView: View {
         }
     }
 
+    /// Cartes et passkeys sont des pairs (§5.11) : deux boutons du même poids, aucun mis en avant.
+    private var signerChoice: some View {
+        VStack(alignment: .leading, spacing: ChimpSpacing.sm) {
+            Text("Approve with")
+                .chimpFont(.displayS)
+                .foregroundStyle(.chimpTextPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text(isAdding ? "Adding a passkey to Main." : "Removing a passkey from Main.")
+                .chimpFont(.bodyS)
+                .foregroundStyle(.chimpTextSecondary)
+            ChimpButton("A passkey", kind: .secondary) { Task { await model.signWithPasskey() } }
+                .padding(.top, ChimpSpacing.sm)
+            ChimpButton("A card", kind: .secondary, action: model.signWithCard)
+            ChimpButton("Cancel", kind: .link) { model.cancelSigning() }
+        }
+        .padding(.horizontal, ChimpSpacing.xxl)
+        .padding(.vertical, ChimpSpacing.l)
+    }
+
     // MARK: Revue
 
     private var review: some View {
@@ -78,13 +100,13 @@ struct PasskeyChangeFlowView: View {
                     ChimpReviewSteps(steps: isAdding
                         ? [
                             Text("Your iPhone makes a passkey for Main"),
-                            Text("One of your cards approves it"),
+                            Text("A card or a passkey of Main approves it"),
                             Text("You can then open Main on another phone with it"),
                         ]
                         : [
-                            Text("One of your cards approves it"),
+                            Text("A card or a passkey of Main approves it"),
                             Text("This passkey can no longer open Main"),
-                            Text("Your cards work as before"),
+                            Text("Main's other cards and passkeys work as before"),
                         ])
                         .padding(.top, ChimpSpacing.sm)
                     if let problem = model.problem, !model.isShowingTapSheet {
@@ -137,7 +159,7 @@ struct PasskeyChangeFlowView: View {
                 if case .failed(_, let problem) = model.phase {
                     VStack(spacing: ChimpSpacing.xs) {
                         if problem.needsNewTap {
-                            ChimpButton("Tap the card again", action: model.newTapAfterFailure)
+                            ChimpButton("Approve again", action: model.newTapAfterFailure)
                         } else {
                             ChimpButton(problem.kind == .notConfirmed ? "Check again" : "Try again", action: model.retry)
                         }
@@ -183,7 +205,7 @@ struct PasskeyChangeFlowView: View {
                 .accessibilityAddTraits(.isHeader)
             Text(isAdding
                  ? "On a new phone, open Main with this passkey or with one of your cards."
-                 : "It can't open Main anymore. Your cards work as before.")
+                 : "It can't open Main anymore. Main's other cards and passkeys work as before.")
                 .chimpFont(.bodyL)
                 .lineSpacing(4)
                 .foregroundStyle(.chimpTextSecondary)
