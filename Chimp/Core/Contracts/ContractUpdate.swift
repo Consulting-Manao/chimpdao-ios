@@ -51,8 +51,12 @@ struct UpdateTarget: Equatable, Sendable {
 
     let kind: Kind
     let address: String
-    /// La version à faire tourner, hexadécimal minuscule.
+    /// La version à faire tourner, hexadécimal minuscule. Pour un changement de politique, la tête de la flotte, que le
+    /// contrat fait déjà tourner : c'est la seule condition pour proposer le choix.
     let wasmHash: String
+    /// Un changement de politique plutôt que de code (CLIENT-INTEGRATION §6.8) : `Managed` (`true`) ou `Manual` (`false`).
+    /// `set_upgrade_policy` signé, puis `apply_upgrade_policy`, que n'importe qui peut appeler.
+    var managed: Bool? = nil
 }
 
 /// L'issue d'une mise à jour (`UpdateOutcome`).
@@ -74,6 +78,8 @@ enum UpdateError: Error, Equatable, LocalizedError {
     case unexpectedFactory(found: String, expected: String)
     /// Envoyée, mais le contrat ne fait pas encore tourner la version (`update-unverified`).
     case unverified(hash: String, transactionHash: String?)
+    /// Le choix est enregistré, mais le code ne le suit pas encore : « Check again » finit sans signature.
+    case policyUnverified(transactionHash: String?)
 
     var errorDescription: String? {
         switch self {
@@ -82,6 +88,7 @@ enum UpdateError: Error, Equatable, LocalizedError {
         case .wasmArchived: "The new version is asleep on the network and must be woken up by ChimpDAO first. Nothing was signed."
         case .unexpectedFactory: "This account takes its updates from an unknown source. For your safety, nothing was signed."
         case .unverified: "The update was sent, but the account doesn't run the new version yet."
+        case .policyUnverified: "Your choice was saved, but it hasn't taken effect yet."
         }
     }
 }
@@ -175,6 +182,8 @@ struct PreparedUpdate {
         case accountUpdate
         /// Wallet d'une carte `Manual` : `upgrade(hash)`, signé par sa puce.
         case pocketUpgrade
+        /// Main ou wallet : `set_upgrade_policy(policy)`, signé comme une mise à jour.
+        case setPolicy(managed: Bool)
     }
 
     let target: UpdateTarget
@@ -231,11 +240,53 @@ struct ContractUpdateClient: UpdateChainReading {
         }
     }
 
+    /// `upgrade_policy()` : `true` pour `Managed`. `nil` : un code trop ancien pour en avoir une.
+    func upgradePolicy(_ address: String) async throws -> Bool? {
+        do {
+            let value = try await reader.readValue(contract: address, function: "upgrade_policy", arguments: [])
+            guard case .vec(let items?) = value, items.count == 1, case .symbol(let name) = items[0], ["Managed", "Manual"].contains(name) else {
+                throw StellarError.invalidResponse("upgrade_policy returned \(value)")
+            }
+            return name == "Managed"
+        } catch {
+            if FleetClient.isContractTrap(error) { return nil }
+            throw error
+        }
+    }
+
+    // MARK: Politique de mise à jour
+
+    /// `apply_upgrade_policy()`, sans signature : le code rejoint la politique enregistrée (CLIENT-INTEGRATION §6.7).
+    /// `#405` (wallet) ou `#512` (compte) : rien n'était dû.
+    func applyUpgradePolicy(_ address: String, feeSigner: FeeSigner) async throws {
+        let transaction = try client.contractCall(
+            source: try await client.account(config.feePayer), contract: address, function: "apply_upgrade_policy", arguments: []
+        )
+        do {
+            try client.assemble(transaction, with: try await client.simulate(transaction))
+        } catch StellarError.simulationFailed(let detail) where detail.contains("#405") || detail.contains("#512") {
+            return
+        }
+        _ = try await client.refitAndSubmit(transaction, feeSigner: feeSigner)
+    }
+
+    /// Le code suit-il la politique enregistrée ? `Managed` : il pointe vers la flotte ; `Manual` : il a son propre wasm.
+    private func follows(_ address: String, managed: Bool) async throws -> Bool {
+        if case .fleet = try await executable(of: address) { return managed }
+        return !managed
+    }
+
     // MARK: Avant le tap
 
     /// Y a-t-il quelque chose à signer (`checkUpdate`) ? Lit la chaîne. Un compte qui fait déjà tourner la version mais n'a
-    /// jamais reçu son factory (saut interrompu) a encore une signature à donner.
-    func check(_ target: UpdateTarget) async throws -> UpdateRun.Preflight {
+    /// jamais reçu son factory (saut interrompu) a encore une signature à donner. Une politique déjà enregistrée n'en
+    /// demande pas : si le code ne la suit pas encore, `apply_upgrade_policy` finit sans signature.
+    func check(_ target: UpdateTarget, feeSigner: FeeSigner) async throws -> UpdateRun.Preflight {
+        if let managed = target.managed {
+            guard try await upgradePolicy(target.address) == managed else { return .needed }
+            if try await !follows(target.address, managed: managed) { try await applyUpgradePolicy(target.address, feeSigner: feeSigner) }
+            return .current
+        }
         let preflight = try await UpdateRun.preflight(target, chain: self)
         if preflight == .current, target.kind == .account, try await accountVersion(target.address) >= 2,
            try await accountFactory(target.address) == nil {
@@ -246,6 +297,7 @@ struct ContractUpdateClient: UpdateChainReading {
 
     /// La route, lue sur la chaîne et jamais retenue (`updateAccountCode`, `upgradePurse`).
     func route(for target: UpdateTarget) async throws -> PreparedUpdate.Route {
+        if let managed = target.managed { return .setPolicy(managed: managed) }
         switch target.kind {
         case .pocket:
             return .pocketUpgrade
@@ -265,6 +317,9 @@ struct ContractUpdateClient: UpdateChainReading {
     static func calls(
         for route: PreparedUpdate.Route, target: UpdateTarget, factory: String, router: String
     ) throws -> (root: ContractCall, legs: [ContractCall]?) {
+        if case .setPolicy(let managed) = route {
+            return (ContractCall(contract: target.address, function: "set_upgrade_policy", arguments: [ChipAuthEncoding.upgradePolicy(managed: managed)]), nil)
+        }
         guard let hash = Data(hex: ContractUpdates.normHash(target.wasmHash)), hash.count == 32 else {
             throw StellarError.invalidResponse("not a 32-byte wasm hash: \(target.wasmHash)")
         }
@@ -272,7 +327,7 @@ struct ContractUpdateClient: UpdateChainReading {
         let setFactory = ContractCall(contract: target.address, function: "set_factory", arguments: [try ContractArgument.address(factory)])
         let update = ContractCall(contract: target.address, function: "update", arguments: [])
         switch route {
-        case .pocketUpgrade, .accountUpdate:
+        case .pocketUpgrade, .accountUpdate, .setPolicy:
             return (route == .pocketUpgrade ? upgrade : update, nil)
         case .accountHop:
             let legs = [upgrade, setFactory]
@@ -284,8 +339,8 @@ struct ContractUpdateClient: UpdateChainReading {
     }
 
     /// Prépare la mise à jour, avant le tap : route lue sur la chaîne, autorisation préparée comme pour les intégrations
-    /// (Main account : simulation et arbre vérifié, ses cartes et passkeys approuvent ; Pocket : arbre déclaré, `pocketCard`
-    /// approuve). À appeler après `check` (`.needed`).
+    /// (arbre déclaré ; Main account : ses cartes et passkeys approuvent ; Pocket : `pocketCard` approuve). À appeler après
+    /// `check` (`.needed`).
     func prepare(_ target: UpdateTarget, pocketCard: ChipPublicKey?) async throws -> PreparedUpdate {
         let route = try await route(for: target)
         let factory = config.contracts.factory
@@ -302,7 +357,9 @@ struct ContractUpdateClient: UpdateChainReading {
 
     // MARK: Après le tap
 
-    /// Envoie l'autorisation signée, puis relit le contrat jusqu'à ce qu'il fasse tourner la version (`runUpdate`).
+    /// Envoie l'autorisation signée, puis relit le contrat jusqu'à ce qu'il fasse tourner la version (`runUpdate`). Une
+    /// politique : `apply_upgrade_policy` aussitôt, puis relecture. Un wallet mis à jour : `apply_upgrade_policy` une fois
+    /// (§6.7), sans qu'un refus ne défasse la mise à jour, déjà vérifiée.
     func send(
         _ prepared: PreparedUpdate,
         signed: Approval,
@@ -310,6 +367,15 @@ struct ContractUpdateClient: UpdateChainReading {
         onProgress: ((PaymentProgress) -> Void)? = nil
     ) async throws -> UpdateOutcome {
         let integration = IntegrationCallClient(client: client, config: config)
+        let address = prepared.target.address
+        if case .setPolicy(let managed) = prepared.route {
+            let hash = try await integration.sendSigned(prepared.call, signed: signed, feeSigner: feeSigner, onProgress: onProgress)
+            try await applyUpgradePolicy(address, feeSigner: feeSigner)
+            guard try await upgradePolicy(address) == managed, try await follows(address, managed: managed) else {
+                throw UpdateError.policyUnverified(transactionHash: hash)
+            }
+            return .updated(transactionHash: hash)
+        }
         let outcome = try await UpdateRun.sendAndConfirm(prepared.target, chain: self) {
             try await integration.sendSigned(prepared.call, signed: signed, feeSigner: feeSigner, onProgress: onProgress)
         }
@@ -320,6 +386,7 @@ struct ContractUpdateClient: UpdateChainReading {
                 if case .updated(let hash) = outcome { return hash } else { return nil }
             }())
         }
+        if prepared.route == .pocketUpgrade { try? await applyUpgradePolicy(address, feeSigner: feeSigner) }
         return outcome
     }
 }

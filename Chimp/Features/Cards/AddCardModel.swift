@@ -156,6 +156,8 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
     private(set) var addingPhase: AddingPhase = .running(.linking)
     private var link: DeclaredAuthorization?
     private var linkSignature: ChipSignedDigest?
+    /// `set_upgrade_policy(Manual)` signé au même tap que le lien, à envoyer une fois, après lui.
+    private var policy: (declared: DeclaredAuthorization, signature: ChipSignedDigest)?
     private var linkTask: Task<Void, Never>?
     private var prepared: CardMembershipClient.PreparedAddCard?
     private var memberSignature: Approval?
@@ -373,7 +375,7 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
             problem = AddCardProblem(kind: .isTheNewCard, technicalDetails: card.publicKey.hex)
             return
         }
-        // La carte qui dit oui signe pour le compte (ordre 2) : une DUOX est refusée là aussi (revue F1).
+        // La carte qui dit oui signe pour le compte : une DUOX est refusée là aussi (revue F1).
         if let refusal = OnboardingProblem.refusingDuox(card, on: session.config) {
             problem = AddCardProblem(kind: .card(refusal.kind), technicalDetails: refusal.technicalDetails)
             return
@@ -457,28 +459,35 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
             isGettingReady = false
         }
         let declared: DeclaredAuthorization
+        let policyDeclared: DeclaredAuthorization?
         do {
             declared = try await service.declareLink(pocket: addable.pocket, account: account)
+            policyDeclared = try await service.declarePolicy(pocket: addable.pocket)
         } catch {
             problem = AddCardProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
             return
         }
         isGettingReady = false
         do {
-            let signature: ChipSignedDigest
+            let digests = [declared.digest] + (policyDeclared.map { [$0.digest] } ?? [])
+            let signatures: [ChipSignedDigest]
             if pinMode == .choose, let chosenPIN {
-                let result = try await signer.setPINAndSign(digests: [declared.digest], expectedKey: newCard.publicKey, newPIN: chosenPIN)
+                let result = try await signer.setPINAndSign(digests: digests, expectedKey: newCard.publicKey, newPIN: chosenPIN)
                 pinWasSet = true
                 unlockCode = result.puk
                 unlockCodeLost = result.puk == nil
-                signature = try Self.single(result.signatures)
+                signatures = result.signatures
             } else {
-                signature = try Self.single(try await signer.sign(
-                    digests: [declared.digest], expectedKey: newCard.publicKey, pin: pinMode == .existing ? chosenPIN : nil
-                ))
+                signatures = try await signer.sign(
+                    digests: digests, expectedKey: newCard.publicKey, pin: pinMode == .existing ? chosenPIN : nil
+                )
+            }
+            guard signatures.count == digests.count else {
+                throw ChipError.malformedResponse("expected \(digests.count) signature(s), got \(signatures.count)")
             }
             link = declared
-            linkSignature = signature
+            linkSignature = signatures[0]
+            policy = policyDeclared.map { ($0, signatures[1]) }
             clearPIN()
             if pinWasSet { pinMode = .existing }
             isShowingTapSheet = false
@@ -504,13 +513,6 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
         } catch {
             problem = AddCardProblem(kind: .card(.readFailed), technicalDetails: OnboardingModel.details(error))
         }
-    }
-
-    private static func single(_ signatures: [ChipSignedDigest]) throws -> ChipSignedDigest {
-        guard signatures.count == 1, let first = signatures.first else {
-            throw ChipError.malformedResponse("expected 1 signature, got \(signatures.count)")
-        }
-        return first
     }
 
     private func backToPIN(_ state: ChimpPinState) {
@@ -792,6 +794,12 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
         guard let link, let linkSignature else { throw AddCardError.newCardSignatureExpired }
         if link.needsRefresh(currentLedger: try await service.latestLedger()) { throw AddCardError.newCardSignatureExpired }
         _ = try await service.submitLink(link, pocket: addable.pocket, account: account, curve: newCard.curve, signed: linkSignature)
+        // La carte est liée : un échec de la politique ne défait rien. Elle reste `Managed`, ce que dit sa page « Code »,
+        // d'où le titulaire la passe `Manual`.
+        if let policy {
+            self.policy = nil
+            try? await service.submitPolicy(policy.declared, pocket: addable.pocket, curve: newCard.curve, signed: policy.signature)
+        }
     }
 
     /// `set_owner` (s'il le faut), puis `add_card` (s'il le faut), puis relecture, puis enregistrement sur le téléphone.

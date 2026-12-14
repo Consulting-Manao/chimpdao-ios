@@ -3,7 +3,7 @@ import Foundation
 /// Un tiroir d'où l'argent peut partir : Main (le compte partagé) ou le wallet d'une carte (sa Pocket).
 struct SendDrawer: Equatable, Identifiable {
     enum Kind: Equatable {
-        /// Chimp account : n'importe quelle carte du compte peut signer (ARCHITECTURE §3.7, ordre 2).
+        /// Chimp account : n'importe quelle carte du compte peut signer (ARCHITECTURE §3.7).
         case main
         /// Pocket d'une carte : seule cette carte peut signer (ordre 1). Nom et couleur sont des données locales.
         case card(name: String, color: ChimpCardColor)

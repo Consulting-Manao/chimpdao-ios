@@ -161,6 +161,13 @@ struct MainTabView: View {
                                 if !walletPath.isEmpty { walletPath.removeLast() }
                                 if updated { Task { await updatesModel.refresh(cards: walletModel.cards) } }
                             }
+                        case .code(let address):
+                            CodeView(
+                                address: address, updates: updatesModel,
+                                refresh: { await updatesModel.refresh(cards: walletModel.cards) },
+                                onUpdate: { walletPath.append(.update(address)) },
+                                onBack: { if !walletPath.isEmpty { walletPath.removeLast() } }
+                            )
                         case .prefilledSwap(let prefill):
                             // Un swap pré-rempli depuis la page d'un pot (G2).
                             pendingFirst(onExit: closeFlow) {
@@ -509,7 +516,8 @@ struct MainTabView: View {
             onSavings: { address, code in walletPath.append(.savings(address, ChimpPotProtocol.savings(code: code) ?? .etherfuse)) },
             onAddPasskey: { walletPath.append(.passkey(.add)) },
             onRemovePasskey: { walletPath.append(.passkey(.remove(publicKey: $0))) },
-            onUpdate: { walletPath.append(.update($0)) }
+            onUpdate: { walletPath.append(.update($0)) },
+            onCode: { walletPath.append(.code($0)) }
         )
     }
 
@@ -543,6 +551,8 @@ enum WalletRoute: Hashable {
     case settings
     /// La mise à jour du contrat de cette adresse (Main ou le wallet d'une carte), depuis la page de son tiroir.
     case update(String)
+    /// La page « Code » du contrat de cette adresse.
+    case code(String)
     case addCard
     case drawer(DrawerSelection)
     /// G6 (retirer) ou G7 (carte perdue), pour la carte de cette clé.

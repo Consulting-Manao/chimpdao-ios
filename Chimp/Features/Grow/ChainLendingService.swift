@@ -9,8 +9,8 @@ import stellarsdk
 /// et ce qu'on peut retirer est calculé **avant** de proposer un retrait (limite d'utilisation comprise), puis relu juste
 /// avant de signer. Gel, pause et plafond sont relus avant de signer.
 ///
-/// - Main account : ordre 2, l'arbre simulé doit être exactement l'arbre déclaré.
-/// - Wallet d'une carte : ordre 1, l'arbre déclaré est signé avant toute simulation.
+/// L'arbre déclaré est signé avant toute simulation, par le Main account (ses cartes et passkeys) ou par la seule carte
+/// d'un wallet.
 final class ChainLendingService: VaultService {
     let session: AppSession
     let config: ChimpNetworkConfig

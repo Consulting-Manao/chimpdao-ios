@@ -3,7 +3,7 @@ import Foundation
 /// Ce dont le retrait d'une carte (G6) et la carte perdue (G7) ont besoin sur la chaîne. `ChainRemoveCardService`
 /// (testnet, `CardMembershipClient` de `Core/`) dans l'app ; `MockRemoveCardService` pour le simulateur et les tests.
 protocol RemoveCardService {
-    /// `remove_card` simulé (ordre 2), avec qui peut l'approuver ; refusé s'il ne resterait aucun signataire.
+    /// `remove_card` déclaré, avec qui peut l'approuver ; refusé s'il ne resterait aucun signataire.
     func prepareRemoveCard(account: String, card: ChipPublicKey, signer: CardMembershipClient.RemovalSigner) async throws -> CardMembershipClient.PreparedRemoveCard
     func needsRefresh(_ prepared: CardMembershipClient.PreparedRemoveCard) async throws -> Bool
     /// Envoie `remove_card` ; renvoie le hash.
@@ -86,9 +86,7 @@ final class MockRemoveCardService: RemoveCardService, @unchecked Sendable {
         )
         return CardMembershipClient.PreparedRemoveCard(
             account: account, removedCard: card, signer: signer,
-            authorization: AuthorizedCall.AccountEntry(
-                entry: declared.entry, digest: declared.digest, expirationLedger: declared.expirationLedger, simulatedLedger: ledger
-            ),
+            authorization: declared,
             approvers: approvers
         )
     }

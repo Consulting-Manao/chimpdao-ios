@@ -5,8 +5,8 @@ import stellarsdk
 /// (`ChainWalletDataSource`, sans copie), paiement par `PaymentClient` (`Core/Contracts/Payment.swift`), signature
 /// par une carte (`ChipSigner`) ou une passkey du Main, frais par le serveur de frais. Ne fait aucune crypto lui-même.
 ///
-/// - Main account : ordre 2 (« simuler puis signer »), n'importe quelle carte ou passkey du compte.
-/// - Wallet d'une carte : ordre 1 (« signer puis simuler »), seulement cette carte.
+/// Signé avant toute simulation : depuis le Main account, n'importe quelle carte ou passkey du compte ; depuis le wallet
+/// d'une carte, seulement cette carte.
 final class ChainSendService: SendService {
     let session: AppSession
     let config: ChimpNetworkConfig
@@ -117,13 +117,13 @@ final class ChainSendService: SendService {
         let payment: PreparedPayment
         switch draft.drawer.kind {
         case .main:
-            payment = try await payments.prepareFromAccount(
-                account: draft.drawer.address, token: token, destination: draft.recipient.address, units: units
+            payment = try await payments.prepare(
+                from: .account(draft.drawer.address), token: token, destination: draft.recipient.address, units: units
             )
         case .card:
             guard let key = cardKeys[draft.drawer.id] else { throw SendServiceError.unknownDrawer(draft.drawer.id) }
-            payment = try await payments.prepareFromPocket(
-                pocket: draft.drawer.address, card: key, token: token, destination: draft.recipient.address, units: units
+            payment = try await payments.prepare(
+                from: .pocket(draft.drawer.address), card: key, token: token, destination: draft.recipient.address, units: units
             )
         }
         return PreparedSend(draft: draft, payment: payment)

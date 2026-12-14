@@ -6,7 +6,8 @@ import Foundation
 protocol UpdatesService {
     /// La flotte du factory et le code que font tourner ces contrats (un seul `getLedgerEntries`).
     func read(addresses: [String]) async throws -> (fleet: Fleet, executables: [String: ContractExecutable])
-    /// Relu sur la chaîne juste avant la vérification : déjà à jour (rien à signer), ou à faire.
+    /// Relu sur la chaîne juste avant la vérification : déjà à jour (rien à signer), ou à faire. Une politique déjà
+    /// enregistrée que le code ne suit pas encore est finie ici, sans signature.
     func check(_ target: UpdateTarget) async throws -> UpdateRun.Preflight
     /// Route lue sur la chaîne et autorisation préparée, avant le tap.
     func prepare(_ target: UpdateTarget, pocketCard: ChipPublicKey?) async throws -> PreparedUpdate
@@ -38,7 +39,7 @@ struct ChainUpdatesService: UpdatesService {
     }
 
     func check(_ target: UpdateTarget) async throws -> UpdateRun.Preflight {
-        try await updates.check(target)
+        try await updates.check(target, feeSigner: feeSigner)
     }
 
     func prepare(_ target: UpdateTarget, pocketCard: ChipPublicKey?) async throws -> PreparedUpdate {
@@ -123,14 +124,21 @@ final class MockUpdatesService: UpdatesService, @unchecked Sendable {
         var out: [String: ContractExecutable] = [:]
         for address in addresses {
             // Les wallets des cartes enregistrées par l'app suivent la flotte, sauf ceux déclarés `Manual`.
-            out[address] = code[address] ?? (manualPockets.contains(address) || addresses.first == address
+            let found = code[address] ?? (manualPockets.contains(address) || addresses.first == address
                 ? current(address) : .fleet(owner: Self.fleetFactory, tag: "pocket"))
+            code[address] = found
+            out[address] = found
         }
         return (fleet, out)
     }
 
     func check(_ target: UpdateTarget) async throws -> UpdateRun.Preflight {
         try await Task.sleep(for: delay)
+        if let managed = target.managed {
+            // Une politique se lit dans le code, comme sur la chaîne une fois appliquée : `Managed` suit la flotte.
+            if case .fleet = code[target.address] { return managed ? .current : .needed }
+            return managed ? .needed : .current
+        }
         switch scenario {
         case .alreadyDone:
             code[target.address] = .wasm(hash: Self.headHash)
@@ -144,7 +152,7 @@ final class MockUpdatesService: UpdatesService, @unchecked Sendable {
 
     func prepare(_ target: UpdateTarget, pocketCard: ChipPublicKey?) async throws -> PreparedUpdate {
         try await Task.sleep(for: delay)
-        let route: PreparedUpdate.Route = target.kind == .pocket ? .pocketUpgrade : .accountHop
+        let route: PreparedUpdate.Route = target.managed.map { .setPolicy(managed: $0) } ?? (target.kind == .pocket ? .pocketUpgrade : .accountHop)
         let (root, legs) = try ContractUpdateClient.calls(
             for: route, target: target, factory: Self.fleetFactory, router: ChimpNetworkConfig.testnet.contracts.router
         )
@@ -158,9 +166,7 @@ final class MockUpdatesService: UpdatesService, @unchecked Sendable {
             expirationLedger: 1_000 + SorobanAuth.expirationLedgers, nonce: 7
         )
         let call = PreparedIntegrationCall(
-            authorizer: authorizer, call: root, entry: declared.entry, digest: declared.digest,
-            expirationLedger: declared.expirationLedger, preparedAtLedger: 1_000,
-            approvers: pocketCard.map { Approvers(cards: [$0]) } ?? mainApprovers
+            authorizer: authorizer, call: root, declared: declared, approvers: pocketCard.map { Approvers(cards: [$0]) } ?? mainApprovers
         )
         return PreparedUpdate(target: target, route: route, factory: Self.fleetFactory, call: call)
     }
@@ -176,7 +182,9 @@ final class MockUpdatesService: UpdatesService, @unchecked Sendable {
         if scenario == .notConfirmedYet {
             throw UpdateError.unverified(hash: prepared.target.wasmHash, transactionHash: String(repeating: "e", count: 64))
         }
-        code[prepared.target.address] = .wasm(hash: Self.headHash)
+        code[prepared.target.address] = prepared.target.managed == true
+            ? .fleet(owner: Self.fleetFactory, tag: prepared.target.kind == .pocket ? "pocket" : "account")
+            : .wasm(hash: Self.headHash)
         return .updated(transactionHash: String(repeating: "e", count: 64))
     }
 }

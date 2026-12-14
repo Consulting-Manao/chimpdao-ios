@@ -38,11 +38,11 @@ struct XoxnoTests {
     func supplyTree() throws {
         let call = try adapter().supplyCall(from: main, units: TokenAmount(10_000_000))
         let expected = try DeclaredInvocations.invocation(of: call, from: main, shape: XoxnoAuthShape(market: market, asset: usdc))
-        #expect(AuthTreeCheck.mismatch(try root(Self.supplyAuth), expected: expected) == nil)
+        #expect(try XDREncoder.encode(root(Self.supplyAuth)) == XDREncoder.encode(expected))
         // Un autre montant ou un autre tiroir : refusé.
         let other = try adapter().supplyCall(from: main, units: TokenAmount(10_000_001))
         let wrong = try DeclaredInvocations.invocation(of: other, from: main, shape: XoxnoAuthShape(market: market, asset: usdc))
-        #expect(AuthTreeCheck.mismatch(try root(Self.supplyAuth), expected: wrong) != nil)
+        #expect(try XDREncoder.encode(root(Self.supplyAuth)) != XDREncoder.encode(wrong))
     }
 
     @Test("Retrait : l'arbre déclaré est exactement celui de la simulation (withdraw seul, rien n'est pris au tiroir)")
@@ -51,7 +51,7 @@ struct XoxnoTests {
         let call = try adapter().withdrawCall(position: position, units: TokenAmount(1_000_000), all: false)
         let expected = try DeclaredInvocations.invocation(of: call, from: owner26, shape: XoxnoAuthShape(market: market, asset: usdc))
         #expect(expected.subInvocations.isEmpty)
-        #expect(AuthTreeCheck.mismatch(try root(Self.withdrawAuth), expected: expected) == nil)
+        #expect(try XDREncoder.encode(root(Self.withdrawAuth)) == XDREncoder.encode(expected))
     }
 
     @Test("F4 : un dépôt ne va jamais dans une position existante, même annoncée « à soi » par le RPC (account_id = 0)")

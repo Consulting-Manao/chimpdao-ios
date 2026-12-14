@@ -56,7 +56,7 @@ struct PasskeyMainSigningStory {
         let send = ChainSendService(session: session, signer: MockChipSigner(), authenticator: authenticator)
         let payments = PaymentClient(client: client, config: config)
         let xlm = try #require(try SACClient.stellarAssets(config: config).first { $0.code == "XLM" }?.contract)
-        let payment = try await payments.prepareFromAccount(account: born.account, token: xlm, destination: config.feePayer, units: 0)
+        let payment = try await payments.prepare(from: .account(born.account), token: xlm, destination: config.feePayer, units: 0)
         #expect(payment.approvers.route == .passkey)
         let approval = try await send.approveWithPasskey(digest: payment.digest, approvers: payment.approvers)
         #expect(send.approverName(approval) == Approval.passkeyName)
@@ -64,5 +64,29 @@ struct PasskeyMainSigningStory {
         let hash = try await payments.submit(payment, signed: approval, feeSigner: WorkerFeeSigner(url: config.feeSignerURL))
         #expect(hash.count == 64)
         #expect(authenticator.signedWith == [first, second, second])
+
+        // Le choix Managed, approuvé par sa passkey, puis un paiement : un Main qui suit la flotte se signe comme les
+        // autres (signer d'abord ; la simulation « recording » échouerait, CLIENT-INTEGRATION §7). Puis retour à Manual.
+        let updates = ChainUpdatesService(config: config)
+        let chain = ContractUpdateClient(client: client, config: config)
+        for managed in [true, false] {
+            let flow = UpdateFlowModel(
+                row: UpdatesModel.Row(subject: .account, address: born.account),
+                target: UpdateTarget(kind: .account, address: born.account, wasmHash: "", managed: managed),
+                session: session, signer: MockChipSigner(), authenticator: authenticator, service: updates
+            )
+            await flow.start()
+            #expect(flow.problem == nil)
+            let done: Bool = if case .done(.updated) = flow.screen { true } else { false }
+            #expect(done, "\(flow.phase)")
+            #expect(try await chain.upgradePolicy(born.account) == managed)
+            let follows: Bool = if case .fleet = try await chain.executable(of: born.account) { true } else { false }
+            #expect(follows == managed)
+            if managed {
+                let payment = try await payments.prepare(from: .account(born.account), token: xlm, destination: config.feePayer, units: 0)
+                let approval = try await send.approveWithPasskey(digest: payment.digest, approvers: payment.approvers)
+                #expect(try await payments.submit(payment, signed: approval, feeSigner: WorkerFeeSigner(url: config.feeSignerURL)).count == 64)
+            }
+        }
     }
 }

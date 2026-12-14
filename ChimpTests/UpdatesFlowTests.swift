@@ -223,4 +223,40 @@ struct UpdatesFlowTests {
         await model.start()
         #expect(model.prepared?.route == .pocketUpgrade)
     }
+
+    // MARK: Politique
+
+    @Test("Politique : proposée seulement sur le dernier code ; un wallet Manual passe Managed par sa carte, puis revient Manual ; relu à chaque fois")
+    func policyBothWays() async throws {
+        let service = MockUpdatesService(scenario: .accountAndCard, manualPockets: [Self.bananaPocket], delay: .zero)
+        let list = UpdatesModel(session: session(), service: service)
+        await list.refresh(cards: cards)
+        // Le Main fait tourner une version plus ancienne : le choix vient avec la mise à jour.
+        #expect(list.rows[0].policyTarget == nil)
+        // Leaf suit la flotte : on lui propose de revenir à Manual.
+        #expect(list.rows[2].policyTarget?.managed == false)
+
+        let banana = try #require(list.rows.first { $0.address == Self.bananaPocket })
+        #expect(banana.policyTarget == nil, "Banana runs an older version: no choice before its update")
+        let update = UpdateFlowModel(row: banana, target: try #require(banana.target), session: list.session, signer: MockChipSigner(delay: .zero), service: service)
+        await update.start()
+        update.pinEntered("1234")
+        await waitUntil { if case .done = update.screen { true } else { false } }
+        await list.refresh(cards: cards)
+
+        for managed in [true, false] {
+            let row = try #require(list.rows.first { $0.address == Self.bananaPocket })
+            let target = try #require(row.policyTarget)
+            #expect(target.managed == managed)
+            let flow = UpdateFlowModel(row: row, target: target, session: list.session, signer: MockChipSigner(delay: .zero), service: service)
+            await flow.start()
+            #expect(flow.prepared?.route == .setPolicy(managed: managed))
+            #expect(flow.prepared?.call.approvers.cards.map(\.hex) == [k1])
+            flow.pinEntered("1234")
+            await waitUntil { if case .done = flow.screen { true } else { false } }
+            await list.refresh(cards: cards)
+            #expect(list.rows.first { $0.address == Self.bananaPocket }?.isManaged == managed)
+        }
+        #expect(service.sendCount == 3)
+    }
 }

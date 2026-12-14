@@ -6,8 +6,8 @@ import stellarsdk
 /// `linkCardToAccount` (`modules/card/ceremonies.ts`), `addCard` (`chain/provisioning.ts`).
 ///
 /// Ordre du terminal, « les pointeurs d'abord à l'entrée » : 1) la **nouvelle carte** signe `pocket.set_owner(compte)`
-/// (ordre 1, sa Pocket l'autorise) ; 2) une **carte déjà membre** signe `account.add_card(CardSigner{nouvelle})` (ordre 2,
-/// le compte l'autorise, n'importe laquelle de ses cartes). Chaque étape relit la chaîne et se saute si elle est déjà
+/// (ordre 1, sa Pocket l'autorise) ; 2) une **carte déjà membre** signe `account.add_card(CardSigner{nouvelle})` (le
+/// compte l'autorise, n'importe laquelle de ses cartes). Chaque étape relit la chaîne et se saute si elle est déjà
 /// faite : une cérémonie interrompue reprend sans rien refaire (« a failed run resumes instead of duplicating »).
 struct CardMembershipClient {
     let client: SorobanClient
@@ -96,39 +96,66 @@ struct CardMembershipClient {
     /// Après le tap : signature posée, simulation (`recovery_id`), frais par le serveur de frais, envoi. Renvoie le hash.
     func submitLink(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve,
                     signed: ChipSignedDigest, feeSigner: FeeSigner) async throws -> String {
-        let prepared = try await PocketClient(client: client).prepareSetOwner(
-            declared: declared, pocket: pocket, newOwner: account, curve: curve, signed: signed, feePayer: config.feePayer
+        let prepared = try await PocketClient(client: client).prepareSigned(
+            declared: declared, pocket: pocket, function: "set_owner", arguments: try PocketClient.setOwnerArguments(newOwner: account),
+            curve: curve, signed: signed, feePayer: config.feePayer
         )
         return try await client.refitAndSubmit(prepared.transaction, feeSigner: feeSigner)
     }
 
-    // MARK: add_card (une carte du compte, ordre 2)
+    // MARK: set_upgrade_policy (prise en main, CLIENT-INTEGRATION §6.9)
+
+    /// Une carte livrée `Managed` passe `Manual` à sa prise en main : l'option automatique est un choix du titulaire, plus
+    /// tard, sur la page « Code » de la carte.
+    static let manualPolicyArguments = [ChipAuthEncoding.upgradePolicy(managed: false)]
+
+    /// Avant le tap : `set_upgrade_policy(Manual)` à signer au même tap que `set_owner`, si la Pocket est encore
+    /// `Managed` ; sinon `nil` (déjà `Manual`, ou code trop ancien pour en avoir une). Une panne réseau remonte : mieux
+    /// vaut un nouvel essai qu'une carte restée `Managed`.
+    func declarePolicy(pocket: String) async throws -> DeclaredAuthorization? {
+        guard try await ContractUpdateClient(client: client, config: config).upgradePolicy(pocket) == true else { return nil }
+        return try await AuthorizedCall.declare(
+            try SorobanAuth.contractInvocation(contract: pocket, function: "set_upgrade_policy", arguments: Self.manualPolicyArguments),
+            authorizer: pocket, client: client, passphrase: config.passphrase
+        )
+    }
+
+    /// Après `set_owner` : la politique `Manual`, puis `apply_upgrade_policy`, sans signature.
+    func submitPolicy(_ declared: DeclaredAuthorization, pocket: String, curve: ChipCurve, signed: ChipSignedDigest, feeSigner: FeeSigner) async throws {
+        let prepared = try await PocketClient(client: client).prepareSigned(
+            declared: declared, pocket: pocket, function: "set_upgrade_policy", arguments: Self.manualPolicyArguments,
+            curve: curve, signed: signed, feePayer: config.feePayer
+        )
+        _ = try await client.refitAndSubmit(prepared.transaction, feeSigner: feeSigner)
+        try await ContractUpdateClient(client: client, config: config).applyUpgradePolicy(pocket, feeSigner: feeSigner)
+    }
+
+    // MARK: add_card (signé pour le compte)
 
     /// Arguments de `add_card(card: CardSigner)` (`scCardSigner(pubBytesFromHex(newPublicKey), newCurve)`).
     static func addCardArguments(publicKey: ChipPublicKey, curve: ChipCurve) -> [SCValXDR] {
         [ChipAuthEncoding.cardSigner(publicKey: publicKey, curve: curve)]
     }
 
-    /// `add_card` prêt pour l'approbation : l'entrée du compte (simulée, vérifiée) et qui peut l'approuver.
+    /// `add_card` prêt pour l'approbation : l'entrée déclarée du compte et qui peut l'approuver.
     struct PreparedAddCard {
         let account: String
         let newCard: ChipPublicKey
         let newCurve: ChipCurve
-        let authorization: AuthorizedCall.AccountEntry
+        let authorization: DeclaredAuthorization
         /// Cartes et passkeys du compte, la nouvelle carte exclue : une carte ne peut pas s'inviter elle-même.
         let approvers: Approvers
 
         var digest: Data { authorization.digest }
     }
 
-    /// Avant l'approbation : cartes et passkeys du compte, puis simulation de `add_card` (ordre 2).
+    /// Avant l'approbation : cartes et passkeys du compte, puis l'entrée `add_card` déclarée.
     func prepareAddCard(account: String, newCard: ChipPublicKey, curve: ChipCurve) async throws -> PreparedAddCard {
-        let source = try await client.account(config.feePayer)
-        var approvers = try await accounts.approvers(account: account, source: source)
+        var approvers = try await accounts.approvers(account: account, source: try await client.account(config.feePayer))
         approvers.cards.removeAll { $0 == newCard }
-        let authorization = try await AuthorizedCall.prepareAccountEntry(
-            client: client, source: source, account: account, contract: account, function: "add_card",
-            arguments: Self.addCardArguments(publicKey: newCard, curve: curve), passphrase: config.passphrase
+        let authorization = try await AuthorizedCall.declare(
+            try SorobanAuth.contractInvocation(contract: account, function: "add_card", arguments: Self.addCardArguments(publicKey: newCard, curve: curve)),
+            authorizer: account, client: client, passphrase: config.passphrase
         )
         return PreparedAddCard(
             account: account, newCard: newCard, newCurve: curve, authorization: authorization, approvers: approvers
@@ -152,7 +179,7 @@ struct CardMembershipClient {
         return try await client.refitAndSubmit(transaction, feeSigner: feeSigner)
     }
 
-    // MARK: remove_card (ordre 2)
+    // MARK: remove_card
 
     /// Qui approuve `remove_card` : la carte retirée elle-même (terminal, `removeCard` : « it signs its own departure »),
     /// ou, pour une carte **perdue**, n'importe quel autre signataire du compte, carte ou passkey (le contrat accepte
@@ -167,12 +194,12 @@ struct CardMembershipClient {
         [.bytes(publicKey.bytes)]
     }
 
-    /// `remove_card` prêt pour l'approbation : l'entrée du compte (simulée, vérifiée) et qui peut l'approuver.
+    /// `remove_card` prêt pour l'approbation : l'entrée déclarée du compte et qui peut l'approuver.
     struct PreparedRemoveCard {
         let account: String
         let removedCard: ChipPublicKey
         let signer: RemovalSigner
-        let authorization: AuthorizedCall.AccountEntry
+        let authorization: DeclaredAuthorization
         /// La carte retirée seule (elle-même), ou tous les autres signataires du compte (carte perdue).
         let approvers: Approvers
 
@@ -180,19 +207,14 @@ struct CardMembershipClient {
     }
 
     /// Avant l'approbation : cartes et passkeys du compte (la carte doit y être, et ne pas être le dernier signataire :
-    /// `LastSigner`), puis simulation de `remove_card` (ordre 2, « simuler, puis signer »). Rien n'est signé ni envoyé.
+    /// `LastSigner`), puis l'entrée `remove_card` déclarée. Rien n'est signé ni envoyé.
     func prepareRemoveCard(account: String, card: ChipPublicKey, signer: RemovalSigner) async throws -> PreparedRemoveCard {
-        let source = try await client.account(config.feePayer)
-        let accepted = try Self.removalApprovers(try await accounts.approvers(account: account, source: source), card: card, signer: signer)
-        let authorization: AuthorizedCall.AccountEntry
-        do {
-            authorization = try await AuthorizedCall.prepareAccountEntry(
-                client: client, source: source, account: account, contract: account, function: "remove_card",
-                arguments: Self.removeCardArguments(publicKey: card), passphrase: config.passphrase
-            )
-        } catch let error as StellarError where Self.isLastCardRefusal(error) {
-            throw MembershipError.lastCard
-        }
+        let members = try await accounts.approvers(account: account, source: try await client.account(config.feePayer))
+        let accepted = try Self.removalApprovers(members, card: card, signer: signer)
+        let authorization = try await AuthorizedCall.declare(
+            try SorobanAuth.contractInvocation(contract: account, function: "remove_card", arguments: Self.removeCardArguments(publicKey: card)),
+            authorizer: account, client: client, passphrase: config.passphrase
+        )
         return PreparedRemoveCard(account: account, removedCard: card, signer: signer, authorization: authorization, approvers: accepted)
     }
 

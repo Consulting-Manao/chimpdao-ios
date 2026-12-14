@@ -69,14 +69,14 @@ struct SACClient {
         strkey.hasPrefix("C") ? try SCAddressXDR(contractId: strkey) : try SCAddressXDR(accountId: strkey)
     }
 
-    // MARK: Paiement depuis une Pocket (ordre 1)
+    // MARK: Paiement
 
-    /// Avant le tap : l'entrée `transfer` que la Pocket autorise (`payFromChipAccount` → `purseSignedCallOn`).
-    /// Le SAC est le contrat appelé, la Pocket l'autorisateur (`from`), sans sous-appel : « a SAC transfer is the one
-    /// node it authorizes ». Expiration = ledger actuel + 120, nonce aléatoire. Le `digest` est ce que la puce signera.
+    /// Avant le tap : l'entrée `transfer` que `from` (Main account ou wallet d'une carte) autorise (`preSignedAuthEntry`).
+    /// Le SAC est le contrat appelé, `from` l'autorisateur, sans sous-appel : « a SAC transfer is the one node it
+    /// authorizes ». Expiration = ledger actuel + 120, nonce aléatoire. Le `digest` est ce que la puce signera.
     static func declareTransfer(
         token: String,
-        pocket: String,
+        from: String,
         to: String,
         units: UInt64,
         passphrase: String,
@@ -84,9 +84,9 @@ struct SACClient {
         nonce: Int64
     ) throws -> DeclaredAuthorization {
         try DeclaredAuthorization(
-            authorizer: pocket,
+            authorizer: from,
             invocation: try SorobanAuth.contractInvocation(
-                contract: token, function: "transfer", arguments: try transferArguments(from: pocket, to: to, units: units)
+                contract: token, function: "transfer", arguments: try transferArguments(from: from, to: to, units: units)
             ),
             passphrase: passphrase,
             expirationLedger: currentLedger + SorobanAuth.expirationLedgers,

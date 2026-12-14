@@ -5,10 +5,8 @@ import stellarsdk
 /// (`reference/terminal/src/chain/earn-call.ts`), découpé pour l'iPhone en **avant le tap** (réseau, règle 9) et **après
 /// le tap** (signature posée, simulation, frais, envoi), comme le paiement (`PaymentClient`).
 ///
-/// Deux ordres, choisis par qui signe (règle 3) :
-/// - **Main account, ordre 2** : la simulation rend l'entrée du compte, qui doit être **exactement** l'arbre déclaré par
-///   l'adaptateur (`AuthorizedCall.prepareAccountEntry`, plus strict que le terminal, DESIGN_NOTES §13).
-/// - **Pocket, ordre 1** : l'arbre déclaré par l'adaptateur devient l'entrée, signée avant toute simulation (CAP-85).
+/// « Signer puis simuler » pour tout autorisateur (`AuthorizedCall`) : l'arbre déclaré par l'adaptateur devient l'entrée,
+/// signée avant toute simulation, par le Main account (ses cartes et passkeys) ou par la seule carte d'une Pocket.
 ///
 /// Écart assumé avec le terminal : un seul autorisateur par appel. Un lot avec cosignataire (déplacer une position entre
 /// une Pocket et le Main account) n'est pas pris en charge ici : il demanderait plusieurs entrées et plusieurs
@@ -52,9 +50,7 @@ struct IntegrationCallClient {
         return only.invocation
     }
 
-    /// Prépare l'autorisation de `call`. Main account : ses cartes et passkeys (`approvers`), simulation, entrée vérifiée
-    /// contre l'arbre déclaré, expiration = ledger de la simulation + 120. Pocket : entrée déclarée, nonce aléatoire,
-    /// expiration = dernier ledger + 120, et `pocketCard` seule approuve.
+    /// Prépare l'autorisation de `call` : l'arbre déclaré (`AuthorizedCall.declare`) et qui peut l'approuver.
     func prepare(
         call: ContractCall,
         legs: [ContractCall]? = nil,
@@ -63,47 +59,20 @@ struct IntegrationCallClient {
         pocketCard: ChipPublicKey? = nil
     ) async throws -> PreparedIntegrationCall {
         let invocation = try Self.declaredInvocation(call: call, legs: legs, authorizer: authorizer, shape: shape)
-        switch authorizer {
-        case .account(let account):
-            let source = try await client.account(config.feePayer)
-            async let approvers = ChimpAccountClient(client: client, config: config).approvers(account: account, source: source)
-            let prepared = try await AuthorizedCall.prepareAccountEntry(
-                client: client, source: source, account: account,
-                contract: call.contract, function: call.function, arguments: call.arguments,
-                passphrase: config.passphrase, expectedInvocation: invocation
-            )
-            return PreparedIntegrationCall(
-                authorizer: authorizer, call: call, entry: prepared.entry, digest: prepared.digest,
-                expirationLedger: prepared.expirationLedger, preparedAtLedger: prepared.simulatedLedger, approvers: try await approvers
-            )
-        case .pocket(let pocket):
-            guard let pocketCard else { throw SigningError.noPocketCard(pocket) }
-            return try Self.declaredPocketCall(
-                call, pocket: pocket, invocation: invocation, passphrase: config.passphrase,
-                currentLedger: try await client.latestLedger(), nonce: try SorobanAuth.randomNonce(), card: pocketCard
-            )
-        }
+        async let approvers = approvers(for: authorizer, pocketCard: pocketCard)
+        let declared = try await AuthorizedCall.declare(invocation, authorizer: authorizer.address, client: client, passphrase: config.passphrase)
+        return PreparedIntegrationCall(authorizer: authorizer, call: call, declared: declared, approvers: try await approvers)
     }
 
-    /// Ordre 1, sans réseau : l'entrée déclarée par la Pocket (`build` de `preSignedAuthEntries`, credentials V1),
-    /// expiration = `currentLedger` + 120, et le digest que la puce signera.
-    static func declaredPocketCall(
-        _ call: ContractCall,
-        pocket: String,
-        invocation: SorobanAuthorizedInvocationXDR,
-        passphrase: String,
-        currentLedger: UInt32,
-        nonce: Int64,
-        card: ChipPublicKey
-    ) throws -> PreparedIntegrationCall {
-        let declared = try DeclaredAuthorization(
-            authorizer: pocket, invocation: invocation, passphrase: passphrase,
-            expirationLedger: currentLedger + SorobanAuth.expirationLedgers, nonce: nonce
-        )
-        return PreparedIntegrationCall(
-            authorizer: .pocket(pocket), call: call, entry: declared.entry, digest: declared.digest,
-            expirationLedger: declared.expirationLedger, preparedAtLedger: currentLedger, approvers: Approvers(cards: [card])
-        )
+    /// Qui approuve pour `authorizer` : les cartes et passkeys du Main, lues sur la chaîne, ou la seule carte d'une Pocket.
+    func approvers(for authorizer: CallAuthorizer, pocketCard: ChipPublicKey?) async throws -> Approvers {
+        switch authorizer {
+        case .account(let account):
+            return try await ChimpAccountClient(client: client, config: config).approvers(account: account, source: try await client.account(config.feePayer))
+        case .pocket(let pocket):
+            guard let pocketCard else { throw SigningError.noPocketCard(pocket) }
+            return Approvers(cards: [pocketCard])
+        }
     }
 
     /// Juste avant d'ouvrir la session NFC : refus si l'autorisation a moins de 20 ledgers devant elle.
@@ -184,6 +153,16 @@ struct PreparedIntegrationCall {
     let preparedAtLedger: UInt32
     /// Qui peut approuver : les cartes et passkeys du Main, ou la carte de la Pocket.
     let approvers: Approvers
+
+    init(authorizer: CallAuthorizer, call: ContractCall, declared: DeclaredAuthorization, approvers: Approvers) {
+        self.authorizer = authorizer
+        self.call = call
+        entry = declared.entry
+        digest = declared.digest
+        expirationLedger = declared.expirationLedger
+        preparedAtLedger = declared.preparedAtLedger
+        self.approvers = approvers
+    }
 
     var nonce: Int64 {
         (try? SorobanAuth.addressCredentials(entry))?.nonce ?? 0

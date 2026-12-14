@@ -6,15 +6,10 @@ import stellarsdk
 /// temps pour l'iPhone : **avant le tap** (réseau, règle 9), **le tap** (fait par l'appelant avec `ChipSigner`),
 /// **après le tap** (simulation, frais, envoi).
 ///
-/// Deux ordres (ARCHITECTURE §3.3, règle 3) :
-/// - **Main account, ordre 2** « simuler puis signer » : la simulation découvre l'entrée d'autorisation du compte,
-///   n'importe quelle carte du compte la signe, enveloppée dans `AccountAuth`.
-/// - **Wallet d'une carte (Pocket), ordre 1** « signer puis simuler » : l'entrée est déclarée sans simulation (une
-///   simulation « recording » échoue sur une Pocket `Managed`, CAP-85), seule la carte de cette Pocket la signe.
-///
-/// Adaptation à l'iPhone (DESIGN_NOTES §13) : en ordre 2, la transaction simulée avant le tap n'est pas gardée. Après le
-/// tap, une transaction neuve (séquence fraîche, 60 s de validité) porte l'entrée signée, exactement comme en ordre 1.
-/// La carte ne signe que l'entrée (réseau, nonce, expiration, appel), jamais l'enveloppe : rien n'est à refaire signer.
+/// « Signer puis simuler », pour le Main account comme pour le wallet d'une carte (`AuthorizedCall`) : l'entrée est
+/// déclarée, n'importe quel signataire du Main (enveloppé dans `AccountAuth`) ou la seule carte du wallet la signe, puis
+/// une transaction neuve (séquence fraîche, 60 s de validité) la porte. La carte ne signe que l'entrée (réseau, nonce,
+/// expiration, appel), jamais l'enveloppe : rien n'est à refaire signer.
 struct PaymentClient {
     let client: SorobanClient
     let config: ChimpNetworkConfig
@@ -39,47 +34,23 @@ struct PaymentClient {
 
     // MARK: Avant le tap
 
-    /// Main account (ordre 2) : solde (refus s'il est insuffisant ou illisible), cartes du compte, puis simulation du
-    /// transfert, qui rend l'entrée d'autorisation du compte. Expiration = ledger de la simulation + 120 (`sim.latestLedger
-    /// + AUTH_EXPIRATION_LEDGERS`), digest calculé sur la variante reçue.
-    ///
-    /// Défense en profondeur, absente du terminal : l'entrée rendue doit être **exactement** l'appel demandé (même
-    /// contrat, `transfer`, mêmes arguments, aucun sous-appel), sinon rien n'est signé. Sans cela, un serveur RPC
-    /// malveillant pourrait faire signer à la carte un autre transfert que celui affiché (règle 8).
-    /// La simulation et cette vérification sont dans `AuthorizedCall.prepareAccountEntry` (partagée avec `add_card`).
-    func prepareFromAccount(account: String, token: String, destination: String, units: UInt64) async throws -> PreparedPayment {
-        let source = try await client.account(config.feePayer)
-        async let heldRead = SACClient(client: client).balance(token: token, holder: account, source: try PocketClient.copy(source))
-        async let approversRead = ChimpAccountClient(client: client, config: config).approvers(account: account, source: source)
-        try Self.checkBalance(try await heldRead, units: units)
-        let approvers = try await approversRead
-
-        let prepared = try await AuthorizedCall.prepareAccountEntry(
-            client: client, source: source, account: account, contract: token, function: "transfer",
-            arguments: try SACClient.transferArguments(from: account, to: destination, units: units),
-            passphrase: config.passphrase
-        )
-        return PreparedPayment(
-            authorizer: .account(account), token: token, destination: destination, units: units,
-            entry: prepared.entry, digest: prepared.digest, expirationLedger: prepared.expirationLedger,
-            preparedAtLedger: prepared.simulatedLedger, approvers: approvers
-        )
-    }
-
-    /// Wallet d'une carte (ordre 1) : solde (refus s'il est insuffisant ou illisible), dernier ledger, puis entrée
-    /// `transfer` déclarée par la Pocket (`purseSignedCallOn` → `preSignedAuthEntry`). Seule `card` peut la signer.
-    func prepareFromPocket(pocket: String, card: ChipPublicKey, token: String, destination: String, units: UInt64) async throws -> PreparedPayment {
-        let source = try await client.account(config.feePayer)
-        try Self.checkBalance(try await SACClient(client: client).balance(token: token, holder: pocket, source: source), units: units)
-        let ledger = try await client.latestLedger()
+    /// Main account ou wallet d'une carte : solde (refus s'il est insuffisant ou illisible), qui approuve (les cartes et
+    /// passkeys du Main, ou la seule `card` du wallet), puis l'entrée `transfer` déclarée (`preSignedAuthEntry`) :
+    /// exactement l'appel affiché, sans sous-appel (règle 8).
+    func prepare(
+        from authorizer: CallAuthorizer, card: ChipPublicKey? = nil, token: String, destination: String, units: UInt64
+    ) async throws -> PreparedPayment {
+        async let held = SACClient(client: client).balance(token: token, holder: authorizer.address, source: try await client.account(config.feePayer))
+        async let approvers = IntegrationCallClient(client: client, config: config).approvers(for: authorizer, pocketCard: card)
+        try Self.checkBalance(try await held, units: units)
         let declared = try SACClient.declareTransfer(
-            token: token, pocket: pocket, to: destination, units: units,
-            passphrase: config.passphrase, currentLedger: ledger, nonce: try SorobanAuth.randomNonce()
+            token: token, from: authorizer.address, to: destination, units: units,
+            passphrase: config.passphrase, currentLedger: try await client.latestLedger(), nonce: try SorobanAuth.randomNonce()
         )
         return PreparedPayment(
-            authorizer: .pocket(pocket), token: token, destination: destination, units: units,
+            authorizer: authorizer, token: token, destination: destination, units: units,
             entry: declared.entry, digest: declared.digest, expirationLedger: declared.expirationLedger,
-            preparedAtLedger: ledger, approvers: Approvers(cards: [card])
+            preparedAtLedger: declared.preparedAtLedger, approvers: try await approvers
         )
     }
 

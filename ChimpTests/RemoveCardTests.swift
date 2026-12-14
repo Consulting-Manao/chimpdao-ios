@@ -44,23 +44,6 @@ struct RemoveCardTests {
         }
     }
 
-    @Test("Entrée remove_card V2 reçue de la simulation : digest V2 du terminal, et c'est bien l'appel demandé (règles 4 et 8)")
-    func removeCardDigestV2() throws {
-        let received = try XDRDecoder.decode(SorobanAuthorizationEntryXDR.self, data: Data(base64Encoded: Self.removeCardV2K1)!)
-        let pending = try SorobanAuth.pendingEntries([received], signer: account, passphrase: passphrase, expirationLedger: 1120)
-        #expect(pending.count == 1)
-        #expect(pending[0].digest.hexString == "30c7ae51886905e106108cc2d2603498f33d46d472cb0bfd605ce555f04f3fa6")
-        let expected = try SorobanAuth.contractInvocation(
-            contract: account, function: "remove_card", arguments: CardMembershipClient.removeCardArguments(publicKey: k1)
-        )
-        #expect(try XDREncoder.encode(pending[0].entry.rootInvocation) == XDREncoder.encode(expected))
-        // Une autre carte dans l'appel : ce n'est plus l'appel demandé, rien ne serait signé.
-        let other = try SorobanAuth.contractInvocation(
-            contract: account, function: "remove_card", arguments: CardMembershipClient.removeCardArguments(publicKey: r1)
-        )
-        #expect(try XDREncoder.encode(pending[0].entry.rootInvocation) != XDREncoder.encode(other))
-    }
-
     @Test("Refus « dernière carte » reconnu comme le terminal (#303, LastCard), pas les autres refus")
     func lastCardRefusal() {
         #expect(CardMembershipClient.isLastCardRefusal(.simulationFailed("HostError: Error(Contract, #303)")))
@@ -309,8 +292,6 @@ struct RemoveCardTests {
         #expect(signer.accepted.isEmpty)
     }
 
-    /// Entrée `remove_card` V2 (nonce 7, expiration 1120) pour la clé secp256k1 de test, construite par le SDK JS 17.0.1.
-    static let removeCardV2K1 = "AAAAAgAAAAHpzoPK1abFxHQkPyuZ1ECTWNpLyLD12D+3i1gsf1vbGgAAAAAAAAAHAAAEYAAAAAEAAAAAAAAAAenOg8rVpsXEdCQ/K5nUQJNY2kvIsPXYP7eLWCx/W9saAAAAC3JlbW92ZV9jYXJkAAAAAAEAAAANAAAAQQR5vmZ++dy7rFWgYpXOhwsHApv82y3OKNlZ8oFbFvgXmEg62ncmo8RlXaT7/A4RCKj9F7RIpoVUGZxH0I/7ENS4AAAAAAAAAA=="
 }
 
 /// Signataire dont la carte « posée » est toujours `tapped` : signe si elle est acceptée, sinon la refuse comme

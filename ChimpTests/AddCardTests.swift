@@ -43,23 +43,6 @@ struct AddCardTests {
         }
     }
 
-    @Test("Entrée add_card V2 reçue de la simulation : digest V2 identique au terminal, et c'est bien l'appel demandé (règles 4 et 8)")
-    func addCardDigestV2() throws {
-        let received = try XDRDecoder.decode(SorobanAuthorizationEntryXDR.self, data: Data(base64Encoded: Self.addCardV2K1)!)
-        let pending = try SorobanAuth.pendingEntries([received], signer: account, passphrase: passphrase, expirationLedger: 1120)
-        #expect(pending.count == 1)
-        #expect(pending[0].digest.hexString == "7992869c12dabe159c650cce9351ac59ab14f513674e56309dc95a8635d5f248")
-        let expected = try SorobanAuth.contractInvocation(
-            contract: account, function: "add_card", arguments: CardMembershipClient.addCardArguments(publicKey: k1, curve: .secp256k1)
-        )
-        #expect(try XDREncoder.encode(pending[0].entry.rootInvocation) == XDREncoder.encode(expected))
-        // Une autre carte dans l'appel : ce n'est plus l'appel demandé, rien ne serait signé.
-        let other = try SorobanAuth.contractInvocation(
-            contract: account, function: "add_card", arguments: CardMembershipClient.addCardArguments(publicKey: r1, curve: .p256)
-        )
-        #expect(try XDREncoder.encode(pending[0].entry.rootInvocation) != XDREncoder.encode(other))
-    }
-
     // MARK: G1 → G3 (Wallet)
 
     @Test("Wallet : lire la nouvelle carte, nom, confirmation, nouveau PIN puis tap tout seul (SET PIN + set_owner), code, une carte du compte (add_card), G3")
@@ -445,8 +428,6 @@ struct AddCardTests {
         return model
     }
 
-    /// Entrée `add_card` V2 (nonce 7, expiration 1120) pour la clé secp256k1 de test, construite par le SDK JS 17.0.1.
-    static let addCardV2K1 = "AAAAAgAAAAHpzoPK1abFxHQkPyuZ1ECTWNpLyLD12D+3i1gsf1vbGgAAAAAAAAAHAAAEYAAAAAEAAAAAAAAAAenOg8rVpsXEdCQ/K5nUQJNY2kvIsPXYP7eLWCx/W9saAAAACGFkZF9jYXJkAAAAAQAAABEAAAABAAAAAgAAAA8AAAAFY3VydmUAAAAAAAAQAAAAAQAAAAEAAAAPAAAACVNlY3AyNTZrMQAAAAAAAA8AAAADa2V5AAAAAA0AAABBBHm+Zn753LusVaBilc6HCwcCm/zbLc4o2VnygVsW+BeYSDradyajxGVdpPv8DhEIqP0XtEimhVQZnEfQj/sQ1LgAAAAAAAAA"
 }
 
 /// Signataire dont la carte « posée » est toujours `tapped` : signe si elle est acceptée, sinon la refuse comme

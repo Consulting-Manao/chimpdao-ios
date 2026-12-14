@@ -450,9 +450,7 @@ final class MockPasskeyChangeService: PasskeyChangeService, @unchecked Sendable 
         )
         return CardMembershipClient.PreparedPasskeyChange(
             account: account, change: change,
-            authorization: AuthorizedCall.AccountEntry(
-                entry: declared.entry, digest: declared.digest, expirationLedger: declared.expirationLedger, simulatedLedger: ledger
-            ),
+            authorization: declared,
             approvers: Approvers(cards: cards.isEmpty ? [try ChipPublicKey(Data([0x04]) + Data(repeating: 0x07, count: 64))] : cards, passkeys: listed)
         )
     }

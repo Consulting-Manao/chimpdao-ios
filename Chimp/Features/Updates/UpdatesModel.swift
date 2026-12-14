@@ -15,6 +15,8 @@ final class UpdatesModel {
         let address: String
         /// `nil` : pas encore lu, ou contrat absent (archivé, jamais déployé).
         var status: UpdateStatus?
+        /// La tête de la flotte pour ce contrat.
+        var head: String?
 
         var id: String { address }
 
@@ -24,6 +26,19 @@ final class UpdatesModel {
         var target: UpdateTarget? {
             guard case .available(_, let to) = status else { return nil }
             return UpdateTarget(kind: isAccount ? .account : .pocket, address: address, wasmHash: to)
+        }
+
+        var isManaged: Bool { status == .managed }
+
+        /// Passer à l'autre politique (`Managed` ⇄ `Manual`). Proposé seulement à un contrat qui fait tourner la tête ou la
+        /// suit : un code plus ancien n'a pas forcément `set_upgrade_policy`, et le choix vient avec la mise à jour.
+        var policyTarget: UpdateTarget? {
+            let kind: UpdateTarget.Kind = isAccount ? .account : .pocket
+            switch status {
+            case .upToDate(let hash): return UpdateTarget(kind: kind, address: address, wasmHash: hash, managed: true)
+            case .managed: return head.map { UpdateTarget(kind: kind, address: address, wasmHash: $0, managed: false) }
+            default: return nil
+            }
         }
     }
 
@@ -109,9 +124,9 @@ final class UpdatesModel {
             let (fleet, executables) = try await service.read(addresses: subjects.map(\.address))
             rows = subjects.map { row in
                 var row = row
-                row.status = executables[row.address].map {
-                    ContractUpdates.status(target: fleet.target(row.isAccount ? .account : .pocket), current: $0)
-                }
+                let target = fleet.target(row.isAccount ? .account : .pocket)
+                row.status = executables[row.address].map { ContractUpdates.status(target: target, current: $0) }
+                row.head = target.head
                 return row
             }
             pendingHead = rows.compactMap(\.target).first?.wasmHash

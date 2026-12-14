@@ -10,8 +10,8 @@ import stellarsdk
 /// en fin de période avec une preuve de son serveur) ne sont ni lues ni réclamées ici ; la vérification dit avant de
 /// signer qu'un retrait anticipé les fait perdre (règle 8).
 ///
-/// - Main account : ordre 2, l'arbre simulé doit être exactement l'arbre déclaré.
-/// - Wallet d'une carte : ordre 1, l'arbre déclaré est signé avant toute simulation.
+/// L'arbre déclaré est signé avant toute simulation, par le Main account (ses cartes et passkeys) ou par la seule carte
+/// d'un wallet.
 final class ChainSentoraService: VaultService {
     let session: AppSession
     let config: ChimpNetworkConfig

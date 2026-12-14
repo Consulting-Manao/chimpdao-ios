@@ -351,6 +351,8 @@ private final class FakeChain: AccountCreationChain, @unchecked Sendable {
         if linkLandsOnChain { linkedAccount = plan.account }
         return "link-hash"
     }
+    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws {}
+
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool { linkedAccount == account }
 }
 

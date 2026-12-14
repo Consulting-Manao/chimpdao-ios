@@ -69,7 +69,7 @@ struct PaymentCoreTests {
     @Test("Pocket → admin, 0,5 XLM : entrée transfer déclarée et digest identiques au terminal, expiration = ledger + 120")
     func declaredPocketTransfer() throws {
         let declared = try SACClient.declareTransfer(
-            token: xlmSAC, pocket: pocket, to: admin, units: 5_000_000,
+            token: xlmSAC, from: pocket, to: admin, units: 5_000_000,
             passphrase: passphrase, currentLedger: 1000, nonce: 1_234_567_890_123_456_789
         )
         #expect(declared.expirationLedger == 1120)
@@ -82,7 +82,7 @@ struct PaymentCoreTests {
     func declaredMuxedTransfer() throws {
         #expect(try base64(SCValXDR.address(try SACClient.address(muxed))) == "AAAAEgAAAAIAAAAASZYC0nuyp3OwI6QUR5j5jTLYYx2fvGK3B06678sotaYQ49fO")
         let declared = try SACClient.declareTransfer(
-            token: xlmSAC, pocket: pocket, to: muxed, units: 10_000_000,
+            token: xlmSAC, from: pocket, to: muxed, units: 10_000_000,
             passphrase: passphrase, currentLedger: 1000, nonce: -42
         )
         #expect(declared.digest.hexString == "41038fda293251f6240f1b066368ad43d4e130039125a290ad049162ccb6672c")
@@ -91,44 +91,6 @@ struct PaymentCoreTests {
     @Test("SAC XLM de testnet : même adresse que Asset.native().contractId(passphrase)")
     func xlmContract() throws {
         #expect(try SACClient.contractID(for: Asset(type: AssetType.ASSET_TYPE_NATIVE)!, network: .testnet) == xlmSAC)
-    }
-
-    // MARK: Ordre 2 : entrée reçue de la simulation
-
-    @Test("Entrée V2 reçue : expiration posée dans la variante reçue, digest V2 identique au terminal (règle 4)")
-    func pendingV2() throws {
-        let received = try entry(Self.recordedV2)
-        let pending = try SorobanAuth.pendingEntries([received], signer: account, passphrase: passphrase, expirationLedger: 1120)
-        #expect(pending.count == 1)
-        #expect(pending[0].index == 0)
-        #expect(SorobanAuth.isAddressV2(pending[0].entry))
-        #expect(try base64(pending[0].entry) == Self.stampedV2)
-        #expect(pending[0].digest.hexString == "a818ff2c5db18713b9ed5516a3fbdbca650a9eda1fb77be99e1b9d92d0527264")
-    }
-
-    @Test("La même entrée en V1 : digest V1 (différent du V2)")
-    func pendingV1() throws {
-        let v2 = try entry(Self.recordedV2)
-        let v1 = SorobanAuthorizationEntryXDR(credentials: .address(try SorobanAuth.addressCredentials(v2)), rootInvocation: v2.rootInvocation)
-        let pending = try SorobanAuth.pendingEntries([v1], signer: account, passphrase: passphrase, expirationLedger: 1120)
-        #expect(pending[0].digest.hexString == "d0a5433797981abc4f28740ba0e6628d2ad57ec0359f414a342e1639831e266b")
-    }
-
-    @Test("Entrée pour une autre adresse : refus avant toute signature ; « compte source » laissé au payeur de frais")
-    func pendingRefusals() throws {
-        let received = try entry(Self.recordedV2)
-        #expect(throws: SorobanAuth.AuthError.unexpectedSigner(account)) {
-            try SorobanAuth.pendingEntries([received], signer: pocket, passphrase: passphrase, expirationLedger: 1120)
-        }
-        let source = SorobanAuthorizationEntryXDR(credentials: .sourceAccount, rootInvocation: received.rootInvocation)
-        let pending = try SorobanAuth.pendingEntries([source, received], signer: account, passphrase: passphrase, expirationLedger: 1120)
-        #expect(pending.map(\.index) == [1])
-        #expect(throws: SorobanAuth.AuthError.nothingToSign) {
-            try SorobanAuth.pendingEntries([source], signer: account, passphrase: passphrase, expirationLedger: 1120)
-        }
-        #expect(throws: SorobanAuth.AuthError.nothingToSign) {
-            try SorobanAuth.pendingEntries([], signer: account, passphrase: passphrase, expirationLedger: 1120)
-        }
     }
 
     // MARK: AccountAuth
@@ -334,17 +296,16 @@ struct PaymentCoreTests {
 
     // MARK: Outils
 
-    static let recordedV2 = "AAAAAgAAAAHpzoPK1abFxHQkPyuZ1ECTWNpLyLD12D+3i1gsf1vbGv/////////WAAAAAAAAAAEAAAAAAAAAAdeSi3LCcDzP6vfrn/TvTVBKVai5efybRQ6iyEK00c5hAAAACHRyYW5zZmVyAAAAAwAAABIAAAAB6c6DytWmxcR0JD8rmdRAk1jaS8iw9dg/t4tYLH9b2xoAAAASAAAAAAAAAABXZ5r1Pz+DMcNFD5T8pJxRItNzD9JgDnFDKb85dk/fggAAAAoAAAAAAAAAAAAAAAAAmJaAAAAAAA=="
     static let stampedV2 = "AAAAAgAAAAHpzoPK1abFxHQkPyuZ1ECTWNpLyLD12D+3i1gsf1vbGv/////////WAAAEYAAAAAEAAAAAAAAAAdeSi3LCcDzP6vfrn/TvTVBKVai5efybRQ6iyEK00c5hAAAACHRyYW5zZmVyAAAAAwAAABIAAAAB6c6DytWmxcR0JD8rmdRAk1jaS8iw9dg/t4tYLH9b2xoAAAASAAAAAAAAAABXZ5r1Pz+DMcNFD5T8pJxRItNzD9JgDnFDKb85dk/fggAAAAoAAAAAAAAAAAAAAAAAmJaAAAAAAA=="
     static let accountAuthK1 = "AAAAEQAAAAEAAAACAAAADwAAAARhdXRoAAAAEAAAAAEAAAACAAAADwAAAAlTZWNwMjU2azEAAAAAAAARAAAAAQAAAAIAAAAPAAAAC3JlY292ZXJ5X2lkAAAAAAMAAAABAAAADwAAAAlzaWduYXR1cmUAAAAAAAANAAAAQBERERERERERERERERERERERERERERERERERERERERERIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIAAAAPAAAAA2tleQAAAAANAAAAQQR5vmZ++dy7rFWgYpXOhwsHApv82y3OKNlZ8oFbFvgXmEg62ncmo8RlXaT7/A4RCKj9F7RIpoVUGZxH0I/7ENS4AAAA"
     static let signedAccountEntry = "AAAAAgAAAAHpzoPK1abFxHQkPyuZ1ECTWNpLyLD12D+3i1gsf1vbGv/////////WAAAEYAAAABEAAAABAAAAAgAAAA8AAAAEYXV0aAAAABAAAAABAAAAAgAAAA8AAAAJU2VjcDI1NmsxAAAAAAAAEQAAAAEAAAACAAAADwAAAAtyZWNvdmVyeV9pZAAAAAADAAAAAQAAAA8AAAAJc2lnbmF0dXJlAAAAAAAADQAAAEARERERERERERERERERERERERERERERERERERERERERESIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiAAAADwAAAANrZXkAAAAADQAAAEEEeb5mfvncu6xVoGKVzocLBwKb/NstzijZWfKBWxb4F5hIOtp3JqPEZV2k+/wOEQio/Re0SKaFVBmcR9CP+xDUuAAAAAAAAAAAAAAB15KLcsJwPM/q9+uf9O9NUEpVqLl5/JtFDqLIQrTRzmEAAAAIdHJhbnNmZXIAAAADAAAAEgAAAAHpzoPK1abFxHQkPyuZ1ECTWNpLyLD12D+3i1gsf1vbGgAAABIAAAAAAAAAAFdnmvU/P4Mxw0UPlPyknFEi03MP0mAOcUMpvzl2T9+CAAAACgAAAAAAAAAAAAAAAACYloAAAAAA"
 
-    /// Paiement depuis le Main account, tel que `prepareFromAccount` le rendrait pour l'entrée V2 ci-dessus.
+    /// Paiement depuis le Main account, porté par l'entrée V2 ci-dessus.
     private func preparedFromAccount() -> PreparedPayment {
-        let pending = try! SorobanAuth.pendingEntries([try! entry(Self.recordedV2)], signer: account, passphrase: passphrase, expirationLedger: 1120)[0]
+        let stamped = try! entry(Self.stampedV2)
         return PreparedPayment(
             authorizer: .account(account), token: xlmSAC, destination: admin, units: 10_000_000,
-            entry: pending.entry, digest: pending.digest, expirationLedger: 1120, preparedAtLedger: 1000, approvers: Approvers(cards: [k1Key, r1Key])
+            entry: stamped, digest: try! SorobanAuth.payloadHash(stamped, passphrase: passphrase, expirationLedger: 1120), expirationLedger: 1120, preparedAtLedger: 1000, approvers: Approvers(cards: [k1Key, r1Key])
         )
     }
 

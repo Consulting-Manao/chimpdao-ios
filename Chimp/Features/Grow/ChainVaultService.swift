@@ -5,8 +5,8 @@ import stellarsdk
 /// vault lu et appels construits par `DeFindexAdapter`, signature par la carte, frais par le serveur de frais
 /// (`IntegrationCallClient`). Ne fait aucune crypto lui-même.
 ///
-/// - Main account : ordre 2, l'arbre simulé doit être exactement l'arbre déclaré.
-/// - Wallet d'une carte : ordre 1, l'arbre déclaré est signé avant toute simulation.
+/// L'arbre déclaré est signé avant toute simulation, par le Main account (ses cartes et passkeys) ou par la seule carte
+/// d'un wallet.
 final class ChainVaultService: VaultService {
     let session: AppSession
     let config: ChimpNetworkConfig

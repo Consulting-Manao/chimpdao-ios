@@ -231,7 +231,7 @@ struct SendErrorTests {
         let account = "CDU45A6K2WTMLRDUEQ7SXGOUICJVRWSLZCYPLWB7W6FVQLD7LPNRVVFR"
         let token = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
         let declared = try SACClient.declareTransfer(
-            token: token, pocket: account, to: MockSendService.mayaAddress, units: 10_000_000,
+            token: token, from: account, to: MockSendService.mayaAddress, units: 10_000_000,
             passphrase: ChimpNetworkConfig.testnet.passphrase, currentLedger: 1000, nonce: 1
         )
         let payment = PreparedPayment(

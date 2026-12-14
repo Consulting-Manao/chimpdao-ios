@@ -16,9 +16,11 @@ struct AccountSetupPlan {
     let challenge: Data
     /// Entrée `set_owner` déclarée (ordre 1), et son digest.
     let setOwner: DeclaredAuthorization
+    /// Entrée `set_upgrade_policy(Manual)`, seulement si la Pocket est encore `Managed` : signée au même tap.
+    var policy: DeclaredAuthorization?
 
-    /// Dans l'ordre du tap : preuve de possession, puis `set_owner` (DESIGN_NOTES §13).
-    var digests: [Data] { [challenge, setOwner.digest] }
+    /// Dans l'ordre du tap : preuve de possession, `set_owner` (DESIGN_NOTES §13), puis la politique s'il y en a une.
+    var digests: [Data] { [challenge, setOwner.digest] + (policy.map { [$0.digest] } ?? []) }
 }
 
 #if CHIMP_ADMIN
@@ -36,6 +38,8 @@ struct RehearsalReport: Equatable {
     let setOwnerFee: UInt32
     /// Texte exact d'un refus de signature par la Pocket (question 21 de DESIGN_NOTES §12), s'il a été observé.
     let rejectionSamples: [String]
+    /// Frais simulés de `set_upgrade_policy(Manual)` ; `nil` si la Pocket n'est pas `Managed` (rien à changer).
+    var policyFee: UInt32?
 }
 
 /// Répétition à blanc (Debug et Testing seulement, décision du 2026-09-29) : après le tap, vérifie la preuve de
@@ -76,9 +80,10 @@ struct ChainAccountSetupService: AccountSetupService {
             pocket: pocket, newOwner: account, passphrase: config.passphrase,
             currentLedger: ledger, nonce: try SorobanAuth.randomNonce()
         )
+        let policy = try await CardMembershipClient(client: client, config: config).declarePolicy(pocket: pocket)
         return AccountSetupPlan(
             card: card, pocket: pocket, nftContract: state.nftContract, accountSalt: accountSalt,
-            account: account, challenge: try CardPossession.challenge(), setOwner: setOwner
+            account: account, challenge: try CardPossession.challenge(), setOwner: setOwner, policy: policy
         )
     }
 
@@ -90,7 +95,7 @@ struct ChainAccountSetupService: AccountSetupService {
 #if CHIMP_ADMIN
 extension ChainAccountSetupService: AccountRehearsing {
     func rehearse(_ plan: AccountSetupPlan, signatures: [ChipSignedDigest]) async throws -> RehearsalReport {
-        guard signatures.count == 2 else { throw AccountSetupError.missingSignatures(signatures.count) }
+        guard signatures.count == plan.digests.count else { throw AccountSetupError.missingSignatures(signatures.count) }
         let client = SorobanClient(config: config)
         let source = try await client.account(config.feePayer)
 
@@ -109,8 +114,9 @@ extension ChainAccountSetupService: AccountRehearsing {
         // 3. set_owner : simulation avec recherche du recovery_id, puis refitAuth (une simulation de plus).
         var rejections: [String] = []
         let pocketClient = PocketClient(client: client)
-        let prepared = try await pocketClient.prepareSetOwner(
-            declared: plan.setOwner, pocket: plan.pocket, newOwner: plan.account, curve: plan.card.curve,
+        let prepared = try await pocketClient.prepareSigned(
+            declared: plan.setOwner, pocket: plan.pocket, function: "set_owner",
+            arguments: try PocketClient.setOwnerArguments(newOwner: plan.account), curve: plan.card.curve,
             signed: signatures[1], feePayer: config.feePayer,
             onRejected: { id, error in rejections.append("recovery_id \(id): \(Self.details(error))") }
         )
@@ -126,10 +132,20 @@ extension ChainAccountSetupService: AccountRehearsing {
             rejections.append("recovery_id \(wrong): \(error.map(Self.details) ?? "accepted too (unexpected)")")
         }
 
+        // 5. La politique `Manual`, si la Pocket est `Managed` : même simulation, rien d'envoyé.
+        var policyFee: UInt32?
+        if let policy = plan.policy {
+            let signedPolicy = try await pocketClient.prepareSigned(
+                declared: policy, pocket: plan.pocket, function: "set_upgrade_policy", arguments: CardMembershipClient.manualPolicyArguments,
+                curve: plan.card.curve, signed: signatures[2], feePayer: config.feePayer
+            )
+            policyFee = signedPolicy.transaction.fee
+        }
+
         return RehearsalReport(
             account: plan.account, accountAlreadyDeployed: deployed, deploymentFee: deploymentFee,
             possessionRecoveryID: possessionID, setOwnerRecoveryID: prepared.recoveryID,
-            setOwnerFee: prepared.transaction.fee, rejectionSamples: rejections
+            setOwnerFee: prepared.transaction.fee, rejectionSamples: rejections, policyFee: policyFee
         )
     }
 }

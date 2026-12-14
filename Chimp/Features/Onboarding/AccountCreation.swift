@@ -48,6 +48,8 @@ protocol AccountCreationChain {
     func latestLedger() async throws -> UInt32
     /// Envoie `set_owner` (ordre 1, `recovery_id` par simulation) ; renvoie le hash.
     func linkCard(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws -> String
+    /// Après `set_owner` : signe la politique `Manual` (`signed`, 3e signature du tap) et la fait suivre au code.
+    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool
 }
 
@@ -66,7 +68,7 @@ struct AccountCreator {
         signatures: [ChipSignedDigest],
         progress: (CreationStep) -> Void
     ) async throws -> CreationResult {
-        guard signatures.count == 2 else { throw AccountSetupError.missingSignatures(signatures.count) }
+        guard signatures.count == plan.digests.count else { throw AccountSetupError.missingSignatures(signatures.count) }
 
         progress(.checkingCard)
         // Les deux lectures qui gardent les étapes 2 et 3, faites ici une fois pour toutes. Elles disent aussi s'il
@@ -98,6 +100,10 @@ struct AccountCreator {
             }
             linkHash = try await chain.linkCard(plan, signed: signatures[1])
         }
+
+        // La carte est à son titulaire : un échec ici ne la défait pas. Elle reste `Managed`, ce que dit sa page « Code »,
+        // d'où le titulaire la passe `Manual`.
+        if plan.policy != nil, !isLinked { try? await chain.setManualPolicy(plan, signed: signatures[2]) }
 
         progress(.confirming)
         guard try await chain.pocketOwner(plan.pocket) == plan.account else {
@@ -154,6 +160,13 @@ struct ChainAccountCreation: AccountCreationChain {
         try await CardMembershipClient(client: client, config: config).submitLink(
             plan.setOwner, pocket: plan.pocket, account: plan.account, curve: plan.card.curve,
             signed: signed, feeSigner: feeSigner
+        )
+    }
+
+    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws {
+        guard let policy = plan.policy else { return }
+        try await CardMembershipClient(client: client, config: config).submitPolicy(
+            policy, pocket: plan.pocket, curve: plan.card.curve, signed: signed, feeSigner: feeSigner
         )
     }
 
@@ -224,6 +237,10 @@ final class MockAccountCreationChain: AccountCreationChain, @unchecked Sendable 
         }
         linkedAccount = plan.account
         return String(repeating: "b", count: 64)
+    }
+
+    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws {
+        try await Task.sleep(for: delay)
     }
 
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool { linkedAccount == account }

@@ -5,8 +5,8 @@ import stellarsdk
 /// sans copie), devis et appel par les adaptateurs du registre (Soroswap et Aquarius, le meilleur retenu), signature par
 /// la carte, frais par le serveur de frais (`IntegrationCallClient`). Ne fait aucune crypto lui-même.
 ///
-/// - Main account : ordre 2, l'arbre simulé doit être exactement l'arbre déclaré par l'adaptateur.
-/// - Wallet d'une carte : ordre 1, l'arbre déclaré est signé avant toute simulation.
+/// L'arbre déclaré par l'adaptateur est signé avant toute simulation, par le Main account (ses cartes et passkeys) ou par
+/// la seule carte d'un wallet.
 final class ChainSwapService: SwapService {
     let session: AppSession
     let config: ChimpNetworkConfig

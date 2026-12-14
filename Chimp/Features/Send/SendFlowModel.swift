@@ -5,8 +5,8 @@ import Observation
 /// actif, montant, puis (étapes B et C) vérification, signature et envoi.
 ///
 /// **Move** (E1, E2) : le même parcours, sans C1. Déplacer de l'argent entre ses tiroirs est un `SAC.transfer` comme un
-/// envoi, vers l'adresse d'un de ses tiroirs (`moveFunds` du terminal, ARCHITECTURE §3.9) : même préparation, mêmes
-/// ordres (Pocket : ordre 1, seulement sa carte ; Main : ordre 2, n'importe quelle carte), mêmes feuilles et issues.
+/// envoi, vers l'adresse d'un de ses tiroirs (`moveFunds` du terminal, ARCHITECTURE §3.9) : même préparation (Pocket :
+/// seulement sa carte ; Main : n'importe quelle carte), mêmes feuilles et issues.
 ///
 /// Ne fait aucun calcul crypto et ne connaît que le protocole `SendService`. La vérification des adresses
 /// passe par `StellarAddressParser` (SDK Stellar).

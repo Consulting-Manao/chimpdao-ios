@@ -2,7 +2,7 @@ import Foundation
 import stellarsdk
 
 /// Ajouter ou retirer une passkey du Main (CLIENT-INTEGRATION §5.10). Portage d'`addPasskey` et `removePasskey`
-/// (`chain/provisioning.ts`), même découpage que `add_card` : simuler, puis signer (ordre 2). N'importe quel signataire
+/// (`chain/provisioning.ts`), même découpage que `add_card` : l'entrée déclarée, puis signée. N'importe quel signataire
 /// du compte peut signer, une carte ou une passkey, y compris celle qu'on retire.
 extension CardMembershipClient {
     enum PasskeyChange: Equatable, Sendable {
@@ -28,21 +28,19 @@ extension CardMembershipClient {
     struct PreparedPasskeyChange {
         let account: String
         let change: PasskeyChange
-        let authorization: AuthorizedCall.AccountEntry
+        let authorization: DeclaredAuthorization
         /// Cartes et passkeys du compte : chacun peut approuver.
         let approvers: Approvers
 
         var digest: Data { authorization.digest }
     }
 
-    /// Avant l'approbation : cartes et passkeys du compte, puis simulation de l'appel (ordre 2). Rien n'est signé ni
-    /// envoyé.
+    /// Avant l'approbation : cartes et passkeys du compte, puis l'entrée déclarée de l'appel. Rien n'est signé ni envoyé.
     func preparePasskeyChange(account: String, change: PasskeyChange) async throws -> PreparedPasskeyChange {
-        let source = try await client.account(config.feePayer)
-        async let approvers = accounts.approvers(account: account, source: source)
-        let authorization = try await AuthorizedCall.prepareAccountEntry(
-            client: client, source: source, account: account, contract: account, function: change.function,
-            arguments: try change.arguments(), passphrase: config.passphrase
+        async let approvers = accounts.approvers(account: account, source: try await client.account(config.feePayer))
+        let authorization = try await AuthorizedCall.declare(
+            try SorobanAuth.contractInvocation(contract: account, function: change.function, arguments: try change.arguments()),
+            authorizer: account, client: client, passphrase: config.passphrase
         )
         return PreparedPasskeyChange(account: account, change: change, authorization: authorization, approvers: try await approvers)
     }

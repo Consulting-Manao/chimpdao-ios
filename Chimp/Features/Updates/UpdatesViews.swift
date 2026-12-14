@@ -44,47 +44,7 @@ struct UpdateFlowView: View {
             }
         }
         .blocksSwipeBack(model.blocksLeaving || model.screen != .review)
-        .chimpSheet(
-            isPresented: Binding(
-                get: { model.isShowingPINSheet || model.isShowingTapSheet || model.isChoosingApprover },
-                set: { if !$0 { model.cancelSigning() } }
-            ),
-            height: model.isShowingPINSheet ? ChimpSize.sheetHeight : ChimpSize.cardTapSheetHeight,
-            fitsContent: model.isChoosingApprover,
-            isDismissDisabled: model.isBusy
-        ) {
-            if model.isChoosingApprover {
-                ApproveWithSheet(
-                    what: "Updating \(Self.subject(model.row))",
-                    onPasskey: { Task { await model.choosePasskey() } }, onCard: model.chooseCard, onCancel: model.cancelSigning
-                )
-            } else if model.isShowingPINSheet {
-                PinSheet(
-                    stepLabel: "PIN",
-                    title: model.row.isAccount ? "PIN of the card you'll tap" : "\(Self.cardName(model.row))'s PIN",
-                    subtitle: "Updating \(Self.subject(model.row))",
-                    pin: $model.pin,
-                    length: UpdateFlowModel.pinLength,
-                    state: $model.pinState,
-                    onCancel: { model.cancelSigning() },
-                    onComplete: model.pinEntered
-                )
-            } else {
-                CardTapSheet(
-                    cardName: Self.cardName(model.row),
-                    cardColor: Self.cardColor(model.row),
-                    cardDesign: model.cardDesign,
-                    title: model.row.isAccount ? "Tap any of your cards" : "Tap your \(Self.cardName(model.row)) card",
-                    what: "Updating \(Self.subject(model.row)) to ChimpDAO's latest code. No money moves.",
-                    isScanning: model.isBusy,
-                    isGettingReady: model.isGettingReady,
-                    problem: model.problem.map { Self.message(for: $0.kind, row: model.row) },
-                    problemDetails: model.problem?.technicalDetails,
-                    onScan: { Task { await model.scan() } },
-                    onCancel: model.isBusy ? nil : { model.cancelSigning() }
-                )
-            }
-        }
+        .updateSigningSheets(model)
     }
 
     static func cardName(_ row: UpdatesModel.Row) -> String {
@@ -95,6 +55,11 @@ struct UpdateFlowView: View {
     static func cardColor(_ row: UpdatesModel.Row) -> ChimpCardColor? {
         if case .card(_, _, let color, _, _) = row.subject { return color }
         return nil
+    }
+
+    /// « Updating your Main account », « Changing how Banana's wallet updates ».
+    static func action(_ model: UpdateFlowModel) -> LocalizedStringKey {
+        model.target.managed == nil ? "Updating \(subject(model.row))" : "Changing how \(subject(model.row)) updates"
     }
 
     /// « your Main account », « Banana's wallet ».
@@ -278,6 +243,57 @@ struct UpdateDoneView: View {
         .padding(.horizontal, ChimpSpacing.xxl)
         .padding(.bottom, ChimpSpacing.l)
         .background(Color(.chimpBackground))
+    }
+}
+
+extension View {
+    /// Qui approuve, PIN et tap d'une mise à jour ou d'un changement de politique : les feuilles d'Envoyer.
+    func updateSigningSheets(_ model: UpdateFlowModel) -> some View {
+        @Bindable var model = model
+        return self
+            .chimpSheet(
+                isPresented: Binding(
+                    get: { model.isShowingPINSheet || model.isShowingTapSheet || model.isChoosingApprover },
+                    set: { if !$0 { model.cancelSigning() } }
+                ),
+                height: model.isShowingPINSheet ? ChimpSize.sheetHeight : ChimpSize.cardTapSheetHeight,
+                fitsContent: model.isChoosingApprover,
+                isDismissDisabled: model.isBusy
+            ) {
+                if model.isChoosingApprover {
+                    ApproveWithSheet(
+                        what: UpdateFlowView.action(model),
+                        onPasskey: { Task { await model.choosePasskey() } }, onCard: model.chooseCard, onCancel: model.cancelSigning
+                    )
+                } else if model.isShowingPINSheet {
+                    PinSheet(
+                        stepLabel: "PIN",
+                        title: model.row.isAccount ? "PIN of the card you'll tap" : "\(UpdateFlowView.cardName(model.row))'s PIN",
+                        subtitle: UpdateFlowView.action(model),
+                        pin: $model.pin,
+                        length: UpdateFlowModel.pinLength,
+                        state: $model.pinState,
+                        onCancel: { model.cancelSigning() },
+                        onComplete: model.pinEntered
+                    )
+                } else {
+                    CardTapSheet(
+                        cardName: UpdateFlowView.cardName(model.row),
+                        cardColor: UpdateFlowView.cardColor(model.row),
+                        cardDesign: model.cardDesign,
+                        title: model.row.isAccount ? "Tap any of your cards" : "Tap your \(UpdateFlowView.cardName(model.row)) card",
+                        what: model.target.managed == nil
+                            ? "Updating \(UpdateFlowView.subject(model.row)) to ChimpDAO's latest code. No money moves."
+                            : "Changing how \(UpdateFlowView.subject(model.row)) updates. No money moves.",
+                        isScanning: model.isBusy,
+                        isGettingReady: model.isGettingReady,
+                        problem: model.problem.map { UpdateFlowView.message(for: $0.kind, row: model.row) },
+                        problemDetails: model.problem?.technicalDetails,
+                        onScan: { Task { await model.scan() } },
+                        onCancel: model.isBusy ? nil : { model.cancelSigning() }
+                    )
+                }
+            }
     }
 }
 

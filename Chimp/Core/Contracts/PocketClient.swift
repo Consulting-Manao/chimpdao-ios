@@ -54,13 +54,14 @@ struct PocketClient {
         )
     }
 
-    /// Après le tap : met la signature de la puce dans l'entrée, puis simule en mode `enforce` et assemble
+    /// Après le tap : met la signature de la puce dans l'entrée de `function`, puis simule en mode `enforce` et assemble
     /// (`prepareTransaction`). Infineon : `recovery_id` cherché par simulation (0 à 3, refus = `#201`).
     /// Rien n'est envoyé : c'est aussi ce que fait la répétition à blanc.
-    func prepareSetOwner(
+    func prepareSigned(
         declared: DeclaredAuthorization,
         pocket: String,
-        newOwner: String,
+        function: String,
+        arguments: [SCValXDR],
         curve: ChipCurve,
         signed: ChipSignedDigest,
         feePayer: String,
@@ -68,8 +69,10 @@ struct PocketClient {
     ) async throws -> (transaction: Transaction, recoveryID: UInt32?) {
         let source = try await client.account(feePayer)
         let build = { (auth: SCValXDR) async throws -> Transaction in
-            let entry = try declared.signed(with: auth)
-            let transaction = try setOwnerTransaction(source: try Self.copy(source), pocket: pocket, newOwner: newOwner, signedEntry: entry)
+            let transaction = try client.contractCall(
+                source: try Self.copy(source), contract: pocket, function: function,
+                arguments: arguments, auth: [try declared.signed(with: auth)]
+            )
             try client.assemble(transaction, with: try await client.simulate(transaction))
             return transaction
         }

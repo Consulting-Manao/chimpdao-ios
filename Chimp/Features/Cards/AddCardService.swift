@@ -11,7 +11,11 @@ protocol AddCardService {
     func account(ofMember card: ChipKeyInfo, hint: String?) async throws -> String?
     /// Entrée `set_owner` à faire signer par la nouvelle carte.
     func declareLink(pocket: String, account: String) async throws -> DeclaredAuthorization
+    /// Entrée `set_upgrade_policy(Manual)` à faire signer au même tap, `nil` si la Pocket n'est pas `Managed`.
+    func declarePolicy(pocket: String) async throws -> DeclaredAuthorization?
     func latestLedger() async throws -> UInt32
+    /// Envoie `set_upgrade_policy(Manual)` puis son apply, une fois `set_owner` parti.
+    func submitPolicy(_ declared: DeclaredAuthorization, pocket: String, curve: ChipCurve, signed: ChipSignedDigest) async throws
     /// Envoie `set_owner` ; renvoie le hash.
     func submitLink(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve, signed: ChipSignedDigest) async throws -> String
     func pocketOwner(_ pocket: String) async throws -> String
@@ -52,8 +56,16 @@ struct ChainAddCardService: AddCardService {
         try await membership.declareLink(pocket: pocket, account: account)
     }
 
+    func declarePolicy(pocket: String) async throws -> DeclaredAuthorization? {
+        try await membership.declarePolicy(pocket: pocket)
+    }
+
     func latestLedger() async throws -> UInt32 {
         try await SorobanClient(config: config).latestLedger()
+    }
+
+    func submitPolicy(_ declared: DeclaredAuthorization, pocket: String, curve: ChipCurve, signed: ChipSignedDigest) async throws {
+        try await membership.submitPolicy(declared, pocket: pocket, curve: curve, signed: signed, feeSigner: feeSigner)
     }
 
     func submitLink(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve, signed: ChipSignedDigest) async throws -> String {
@@ -155,6 +167,10 @@ final class MockAddCardService: AddCardService, @unchecked Sendable {
         )
     }
 
+    func declarePolicy(pocket: String) async throws -> DeclaredAuthorization? { nil }
+
+    func submitPolicy(_ declared: DeclaredAuthorization, pocket: String, curve: ChipCurve, signed: ChipSignedDigest) async throws {}
+
     func latestLedger() async throws -> UInt32 { ledger }
 
     func submitLink(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve, signed: ChipSignedDigest) async throws -> String {
@@ -184,9 +200,7 @@ final class MockAddCardService: AddCardService, @unchecked Sendable {
         )
         return CardMembershipClient.PreparedAddCard(
             account: account, newCard: newCard, newCurve: curve,
-            authorization: AuthorizedCall.AccountEntry(
-                entry: declared.entry, digest: declared.digest, expirationLedger: declared.expirationLedger, simulatedLedger: ledger
-            ),
+            authorization: declared,
             approvers: Approvers(cards: members.filter { $0 != newCard }, passkeys: passkeys)
         )
     }

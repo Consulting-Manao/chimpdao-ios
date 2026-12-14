@@ -61,6 +61,10 @@ struct ChimpNetworkConfig: Equatable, Sendable {
         endpoints.explorer.appending(path: "tx").appending(path: transactionHash)
     }
 
+    func explorerURL(contract: String) -> URL {
+        endpoints.explorer.appending(path: "contract").appending(path: contract)
+    }
+
     static let testnet = ChimpNetworkConfig(
         network: .testnet,
         passphrase: "Test SDF Network ; September 2015",

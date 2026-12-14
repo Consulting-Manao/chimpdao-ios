@@ -1,91 +1,26 @@
 import Foundation
 import stellarsdk
 
-/// Un appel de contrat autorisé par une carte, découpé pour l'iPhone en **avant le tap** (réseau, règle 9) et **après le
-/// tap** (signature posée, simulation, `recovery_id`). Brique commune au paiement (`PaymentClient`) et aux cérémonies des
-/// cartes (`add_card`, `CardMembershipClient`) : portage de `accountSignedCall` (`provisioning.ts`, ordre 2) et de la
-/// fin de `purseSignedCallOn` (`purse-call.ts`, ordre 1). Extrait de `PaymentClient` sans changer son comportement.
+/// Un appel de contrat autorisé par une carte ou une passkey, découpé pour l'iPhone en **avant le tap** (réseau, règle 9)
+/// et **après le tap** (signature posée, simulation, `recovery_id`). Brique commune au paiement (`PaymentClient`), aux
+/// intégrations, aux mises à jour du code et aux cérémonies des cartes et des passkeys.
+///
+/// Un seul ordre pour tout autorisateur, Main account ou wallet d'une carte, `Manual` ou `Managed` : « signer puis
+/// simuler » (`preSignedAuthEntry` du terminal). L'arbre déclaré par l'app devient l'entrée, la carte ou la passkey la
+/// signe, et seule la transaction qui la porte est simulée (`enforce`). Rien de ce qui est signé ne vient d'une
+/// simulation : un serveur RPC ne peut rien y glisser (règle 8). Et un contrat dont le code suit la flotte (CAP-85), que
+/// la simulation « recording » ne sait pas émuler (`Error(Auth, InvalidAction)`, CLIENT-INTEGRATION §7), se signe comme
+/// les autres. Contrepartie : un arbre déclaré faux n'échoue qu'à la simulation qui suit le tap ; les arbres des
+/// adaptateurs sont tenus contre des entrées enregistrées sur testnet (`RecordedAuthTreeTests`).
 enum AuthorizedCall {
-    enum CallError: Error, Equatable, LocalizedError {
-        /// La simulation n'a rendu aucune autorisation (`simulation missing auth for …`).
-        case missingAuthorization(function: String)
-        /// La simulation a rendu autre chose qu'une seule autorisation.
-        case unexpectedAuthorization(String)
-        /// L'arbre rendu par la simulation n'est pas l'arbre attendu (`AuthTreeCheck`).
-        case treeMismatch(AuthTreeCheck.Mismatch)
-
-        var errorDescription: String? {
-            switch self {
-            case .missingAuthorization(let function): "The simulation returned no authorization for \(function)."
-            case .unexpectedAuthorization(let detail): "Unexpected authorization from the simulation: \(detail)"
-            case .treeMismatch(let mismatch): "Unexpected authorization from the simulation: \(mismatch)"
-            }
-        }
-    }
-
-    /// Ordre 2, avant le tap : l'entrée du compte rendue par la simulation, prête pour la carte.
-    struct AccountEntry {
-        /// Expiration posée, signature vide.
-        let entry: SorobanAuthorizationEntryXDR
-        /// Les 32 octets que la carte signera.
-        let digest: Data
-        let expirationLedger: UInt32
-        /// Ledger de la simulation : l'autorisation n'a pas pu servir avant.
-        let simulatedLedger: UInt32
-    }
-
-    /// Ordre 2 (« simuler, puis signer »), avant le tap : simulation de l'appel (mode « recording »), puis l'entrée de
-    /// `account`, expiration = ledger de la simulation + 120 (`sim.latestLedger + AUTH_EXPIRATION_LEDGERS`), digest dans la
-    /// variante reçue (`SorobanAuth.pendingEntries`, règle 4).
-    ///
-    /// Défense en profondeur, absente du terminal : l'entrée rendue doit être **exactement** l'arbre attendu, et la seule à
-    /// signer ; sinon rien n'est signé. Un serveur RPC malveillant ne peut pas faire signer à la carte autre chose que ce qui
-    /// est affiché (règle 8). Arbre attendu par défaut : l'appel demandé, sans sous-appel (paiement, `add_card`,
-    /// `remove_card`). Une intégration passe l'arbre déclaré par son adaptateur (`expectedInvocation`, DESIGN_NOTES §13).
-    static func prepareAccountEntry(
-        client: SorobanClient,
-        source: Account,
-        account: String,
-        contract: String,
-        function: String,
-        arguments: [SCValXDR],
-        passphrase: String,
-        expectedInvocation: SorobanAuthorizedInvocationXDR? = nil
-    ) async throws -> AccountEntry {
-        let transaction = try client.contractCall(
-            source: try PocketClient.copy(source), contract: contract, function: function, arguments: arguments
+    /// Avant le tap : l'entrée de `invocation` pour `authorizer`, expiration = dernier ledger + 120, nonce aléatoire.
+    static func declare(
+        _ invocation: SorobanAuthorizedInvocationXDR, authorizer: String, client: SorobanClient, passphrase: String
+    ) async throws -> DeclaredAuthorization {
+        try DeclaredAuthorization(
+            authorizer: authorizer, invocation: invocation, passphrase: passphrase,
+            expirationLedger: try await client.latestLedger() + SorobanAuth.expirationLedgers, nonce: try SorobanAuth.randomNonce()
         )
-        let simulation = try await client.simulate(transaction)
-        guard let entries = simulation.sorobanAuth, !entries.isEmpty else { throw CallError.missingAuthorization(function: function) }
-        // L'expiration signée part de ce ledger : il doit coller à l'horloge du téléphone (revue de sécurité F3).
-        let simulatedLedger = try client.ledgerClock.checked(try SorobanClient.plausibleLedger(Int(simulation.latestLedger)))
-        let expiration = simulatedLedger + SorobanAuth.expirationLedgers
-        let expected = try expectedInvocation
-            ?? SorobanAuth.contractInvocation(contract: contract, function: function, arguments: arguments)
-        let only = try checkedAccountEntry(
-            entries, account: account, expected: expected, passphrase: passphrase, expirationLedger: expiration
-        )
-        return AccountEntry(entry: only.entry, digest: only.digest, expirationLedger: expiration, simulatedLedger: simulatedLedger)
-    }
-
-    /// Ordre 2, sans réseau : parmi les entrées rendues par la simulation, la seule à signer pour `account`, vérifiée contre
-    /// l'arbre attendu (`AuthTreeCheck`), expiration posée et digest calculé dans la variante reçue (règle 4).
-    /// Refus si une entrée nomme une autre adresse, s'il y a plus d'une entrée, ou si l'arbre diffère d'un seul octet.
-    static func checkedAccountEntry(
-        _ entries: [SorobanAuthorizationEntryXDR],
-        account: String,
-        expected: SorobanAuthorizedInvocationXDR,
-        passphrase: String,
-        expirationLedger: UInt32
-    ) throws -> SorobanAuth.PendingEntry {
-        let pending = try SorobanAuth.pendingEntries(entries, signer: account, passphrase: passphrase, expirationLedger: expirationLedger)
-        guard pending.count == 1, let only = pending.first else {
-            throw CallError.unexpectedAuthorization("\(pending.count) entries to sign")
-        }
-        if let mismatch = AuthTreeCheck.mismatch(only.entry.rootInvocation, expected: expected) {
-            throw CallError.treeMismatch(mismatch)
-        }
-        return only
     }
 
     /// Après l'approbation : sa signature va dans l'entrée (`Approval.signature`, refusée si elle ne vient pas de

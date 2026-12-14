@@ -199,6 +199,8 @@ private final class ResumeChain: AccountCreationChain, @unchecked Sendable {
         return "link-hash"
     }
 
+    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws {}
+
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool {
         hasTheCard && linkedAccount == account
     }

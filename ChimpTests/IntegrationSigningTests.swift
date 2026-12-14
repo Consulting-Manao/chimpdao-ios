@@ -29,9 +29,10 @@ struct IntegrationSigningTests {
     private func prepared(nonce: Int64 = 1_234_567_890_123_456_789) throws -> PreparedIntegrationCall {
         let call = try pocketSwap()
         let invocation = try IntegrationCallClient.declaredInvocation(call: call, authorizer: .pocket(pocket), shape: shape)
-        return try IntegrationCallClient.declaredPocketCall(
-            call, pocket: pocket, invocation: invocation, passphrase: passphrase, currentLedger: 1000, nonce: nonce, card: card
+        let declared = try DeclaredAuthorization(
+            authorizer: pocket, invocation: invocation, passphrase: passphrase, expirationLedger: 1000 + SorobanAuth.expirationLedgers, nonce: nonce
         )
+        return PreparedIntegrationCall(authorizer: .pocket(pocket), call: call, declared: declared, approvers: Approvers(cards: [card]))
     }
 
     @Test("Pocket, swap : entrée déclarée et digest identiques au terminal, expiration = ledger + 120, seule sa carte signe")
