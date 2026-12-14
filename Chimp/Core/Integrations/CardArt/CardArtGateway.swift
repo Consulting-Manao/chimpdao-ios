@@ -151,6 +151,8 @@ struct FilebaseFetcher: CardArtFetching {
     var session: URLSession = .shared
     var timeout: TimeInterval = 20
 
+    nonisolated init() {}
+
     func data(from url: URL) async throws -> Data {
         var request = URLRequest(url: url)
         request.timeoutInterval = timeout

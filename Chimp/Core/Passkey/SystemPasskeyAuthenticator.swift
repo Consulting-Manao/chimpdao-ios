@@ -229,9 +229,7 @@ extension SystemPasskeyAuthenticator: ASAuthorizationControllerDelegate {
             return PasskeyError(fault: .cancelled, reason: "the passkey prompt was cancelled")
         case .notHandled, .notInteractive:
             return PasskeyError(fault: .unsupported, reason: "this iPhone cannot show the passkey prompt here")
-        case .failed, .invalidResponse, .unknown:
-            return .invalid("the passkey prompt failed: \(error.localizedDescription)")
-        @unknown default:
+        default:
             return .invalid("the passkey prompt failed: \(error.localizedDescription)")
         }
     }

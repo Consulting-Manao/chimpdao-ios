@@ -65,7 +65,7 @@ struct PasskeySigner: Equatable, Sendable {
 ///   de P-256 : une seule implémentation de la règle 5 pour les cartes et les passkeys.
 enum PasskeyWebAuthn {
     /// Le domaine sous lequel **toutes** les passkeys de l'app sont créées. Permanent (§5.1).
-    static let relyingPartyID = "chimpdao.xyz"
+    nonisolated static let relyingPartyID = "chimpdao.xyz"
 
     /// Taille du `user.id` WebAuthn que cette app écrit : `salt ‖ identifiant du compte` (§5.3).
     static let userHandleBytes = 64

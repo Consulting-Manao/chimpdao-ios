@@ -23,7 +23,7 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NFCReaderUsageDescription</key>
-	<string>This app uses NFC to read/write data and sign messages to the chip. Allowing to claim and transfer the merch on the blockchain.</string>
+	<string>ChimpDAO uses NFC to read your card and to have it sign what you approve.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>ChimpDAO uses the camera to scan the QR code of an address you want to send money to.</string>
 	<key>NSFaceIDUsageDescription</key>

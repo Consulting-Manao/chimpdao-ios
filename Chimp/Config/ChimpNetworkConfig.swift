@@ -169,10 +169,9 @@ extension ChimpNetworkConfig {
         #endif
     }
 
-    /// Mainnet. Les valeurs que ChimpDAO n'a pas encore sont **vides** (`nil`) : contrats à déployer par Pamphile
-    /// (`reference/chimp-contracts/docs/MAINNET-MIGRATION.md`), serveur de frais de production, repère de l'horloge
-    /// (à lire sur un ledger mainnet ; celui du testnet ferait refuser toutes les signatures). Valeurs connues reprises
-    /// de `reference/terminal/src/chain/contracts.ts` et `assets.ts` (bloc `mainnet`).
+    /// Mainnet, complet depuis le 2026-12-07 : contrats relevés dans `chimpdao-contracts/.config/stellar/*_mainnet*`,
+    /// payeur de frais mainnet, repère de l'horloge lu sur un ledger mainnet (celui du testnet ferait refuser toutes les
+    /// signatures). `complete()` refuse toujours un brouillon auquel il manque une valeur.
     static let mainnetDraft = NetworkConfigDraft(
         network: .mainnet,
         passphrase: "Public Global Stellar Network ; September 2015",

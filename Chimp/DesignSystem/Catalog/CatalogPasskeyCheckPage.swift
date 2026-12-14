@@ -80,10 +80,8 @@ final class PasskeyCheckModel {
             assertion = try await authenticator.assertion(
                 challenge: Self.payload, allowedCredentialIDs: [created.credentialID]
             )
-        } catch let error as PasskeyError {
-            failure = "\(error.fault) — \(error.reason)"
         } catch {
-            failure = "\(error)"
+            failure = "\(error.fault) — \(error.reason)"
         }
     }
 

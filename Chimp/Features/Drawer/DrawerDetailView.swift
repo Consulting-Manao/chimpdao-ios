@@ -331,7 +331,7 @@ struct DrawerDetailView: View {
 
 extension DrawerDetailView {
     /// Adresse raccourcie comme dans Recevoir (D1) : 8 premiers et 6 derniers caractères.
-    static func shortAddress(_ address: String) -> String {
+    nonisolated static func shortAddress(_ address: String) -> String {
         address.count > 16 ? "\(address.prefix(8))…\(address.suffix(6))" : address
     }
 }

@@ -73,7 +73,7 @@ enum ContractArgument {
     }
 
     /// `u128` → entier, `nil` si la valeur n'est pas un `u128`.
-    static func uint128(_ value: SCValXDR) -> UInt128? {
+    nonisolated static func uint128(_ value: SCValXDR) -> UInt128? {
         guard let parts = value.u128 else { return nil }
         return UInt128(parts.hi) << 64 | UInt128(parts.lo)
     }

@@ -13,7 +13,7 @@ final class ReadCache {
     static let shared = ReadCache()
 
     /// Bien plus long qu'un passage d'écran, assez court pour qu'un mouvement venu d'ailleurs se voie en une minute.
-    static let readTTL: Duration = .seconds(60)
+    nonisolated static let readTTL: Duration = .seconds(60)
     static let settlingTTL: Duration = .milliseconds(1_500)
     static let settlingWindow: Duration = .seconds(20)
 

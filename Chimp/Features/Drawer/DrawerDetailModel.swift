@@ -305,9 +305,8 @@ final class DrawerDetailModel {
             )
         }
         // Un actif qui ne s'envoie pas (CETES) n'est pas « prêt à dépenser » : il va dans « Growing ».
-        let isSavings = Self.isSavings
-        let lines = codes.filter { !isSavings($0) }.compactMap(line)
-        let savings = codes.filter(isSavings).compactMap(line)
+        let lines = codes.filter { !Self.isSavings($0) }.compactMap(line)
+        let savings = codes.filter { Self.isSavings($0) }.compactMap(line)
         return DrawerDetailContent(
             total: total.map { money.text($0) } ?? WalletViewModel.assetText(assets),
             assets: lines,

@@ -121,7 +121,7 @@ extension CrossNetworkAccountFinder {
         let here = Set((account?.cards ?? []).map { $0.publicKey.lowercased() })
         var seen = Set<String>()
         return others
-            .flatMap(knownCards(in:))
+            .flatMap { knownCards(in: $0) }
             .filter { !here.contains($0.publicKey.lowercased()) && seen.insert($0.publicKey.lowercased()).inserted }
     }
 }
