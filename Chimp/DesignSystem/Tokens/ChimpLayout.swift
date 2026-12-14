@@ -187,10 +187,12 @@ enum ChimpSize {
     static let qrBadgeFraction: CGFloat = 0.2
     /// Hauteur / largeur de la tête de Chimpy seule (`ChimpyHead`, 214 × 167 px) : la zone blanche suit ses proportions.
     static let qrHeadAspect: CGFloat = 167.0 / 214.0
-    /// Icône d'un tiroir dans le sélecteur « INTO » (D1).
-    static let drawerPickerIcon: CGFloat = 22
-    /// Icône d'un tiroir dans une ligne de choix (C3), contour compris.
-    static let drawerOptionIcon = CGSize(width: 38, height: 26)
+    /// Largeur de l'icône d'un tiroir dans le sélecteur « FROM », « INTO » (C2, D1), contour compris.
+    static let drawerPickerIcon: CGFloat = 52
+    /// Rond ▾ du sélecteur de tiroir.
+    static let drawerPickerChevron: CGFloat = 30
+    /// Largeur de l'icône d'un tiroir dans une ligne de choix (C3), contour compris.
+    static let drawerOptionIcon: CGFloat = 46
     /// Pastille numérotée de la carte « What happens » (C4), contour compris (30 + 3 × 2).
     static let reviewStepBadge: CGFloat = 36
     /// Bouton radio d'une ligne de choix, contour compris.

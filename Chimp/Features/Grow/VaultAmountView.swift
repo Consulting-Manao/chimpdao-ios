@@ -84,35 +84,17 @@ struct VaultAmountView: View {
     /// « FROM Main · 800 → 750 XLM ▾ » (mettre) ; « TO Main · 800 → 830 XLM » (retirer, fixe).
     private var drawerBar: some View {
         let drawer = model.selectedDrawer
-        return Button {
-            model.showDrawerSheet()
-        } label: {
-            HStack(spacing: 10) {
-                Text(isDeposit ? "From" : "To")
-                    .textCase(.uppercase)
-                    .chimpFont(.label)
-                    .foregroundStyle(.chimpTextSecondary)
-                ChimpDrawerIconView(icon: drawer?.icon ?? .main, size: CGSize(width: 30, height: 20), border: 2.5, cornerRadius: 6)
-                Text(verbatim: drawer?.title ?? drawerName)
-                    .chimpFont(.rowTitle)
-                    .foregroundStyle(.chimpTextPrimary)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                if let drawer {
-                    balanceChange(before: drawer.balance(of: asset), after: balanceAfter(drawer))
-                }
-                if isDeposit, model.canChooseDrawer {
-                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .black)).foregroundStyle(.chimpTextPrimary)
-                }
-            }
-            .padding(.vertical, 10)
-            .padding(.horizontal, 13)
-            .cartoonSurface(RoundedRectangle(cornerRadius: 16), fill: Color(.chimpSurfaceSecondary))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(ChimpPressableStyle())
-        .disabled(!isDeposit || !model.canChooseDrawer)
-        .accessibilityLabel(Text(isDeposit ? "From \(drawerName)" : "To \(drawerName)"))
+        let before = drawer.map { $0.balance(of: asset) }
+        let after = drawer.flatMap(balanceAfter)
+        return ChimpDrawerPicker(
+            label: isDeposit ? "From" : "To",
+            icon: drawer?.icon ?? .main,
+            title: drawer?.title ?? drawerName,
+            balance: before.map { after == nil ? asset.displayedWithCode($0, locale: locale) : asset.displayed($0, locale: locale) },
+            balanceAfter: after.map { asset.displayedWithCode($0, locale: locale) },
+            accessibilityHint: "Choose where the money comes from",
+            action: isDeposit && model.canChooseDrawer ? { model.showDrawerSheet() } : nil
+        )
     }
 
     /// « PAY WITH USDC · SolvBTC » (Solv) : l'USDC est échangé en SolvBTC dans la même transaction.
@@ -145,20 +127,6 @@ struct VaultAmountView: View {
             return value > 0 && value <= before ? before - value : nil
         }
         return model.currentQuote?.expected.map { before + $0 }
-    }
-
-    private func balanceChange(before: Decimal, after: Decimal?) -> some View {
-        HStack(spacing: 4) {
-            Text(verbatim: after == nil ? asset.displayedWithCode(before, locale: locale) : asset.displayed(before, locale: locale))
-            if let after {
-                Text(verbatim: "→").chimpFont(.pill)
-                Text(verbatim: asset.displayedWithCode(after, locale: locale)).fontWeight(.black).foregroundStyle(.chimpTextPrimary)
-            }
-        }
-        .chimpFont(.captionStrong)
-        .foregroundStyle(.chimpTextSecondary)
-        .lineLimit(1)
-        .minimumScaleFactor(0.7)
     }
 
     // MARK: Montant

@@ -113,9 +113,10 @@ struct SendAmountView: View {
         let isLoading = model.loadPhase == .loading
         return Group {
             if model.isMove {
-                VStack(spacing: ChimpSpacing.xs) {
+                // ⇅ à cheval sur les deux lignes, dans leur marge : il ne couvre aucun texte.
+                VStack(spacing: -(ChimpSize.headerButton - ChimpSpacing.sm) / 2) {
                     drawerPicker
-                    swapButton
+                    swapButton.zIndex(1)
                     destinationPicker
                 }
             } else {
@@ -133,8 +134,8 @@ struct SendAmountView: View {
             Image(systemName: "arrow.up.arrow.down")
                 .font(.system(size: 16, weight: .black))
                 .foregroundStyle(.chimpTextPrimary)
-                .frame(width: 40, height: 40)
-                .cartoonSurface(Circle(), fill: Color(.chimpSurface))
+                .frame(width: ChimpSize.headerButton, height: ChimpSize.headerButton)
+                .cartoonSurface(Circle(), fill: Color(.chimpAccent), shadow: .tile)
                 .contentShape(Circle())
         }
         .buttonStyle(ChimpPressableStyle())

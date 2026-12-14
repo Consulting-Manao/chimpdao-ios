@@ -101,34 +101,13 @@ struct SwapAmountView: View {
     /// « IN Main ▾ » : le tiroir où le swap se fait (ce qui part et ce qui arrive y restent).
     private var drawerBar: some View {
         let drawer = model.selectedDrawer
-        return Button {
-            model.showDrawerSheet()
-        } label: {
-            HStack(spacing: ChimpSpacing.sm) {
-                Text("In")
-                    .textCase(.uppercase)
-                    .chimpFont(.label)
-                    .foregroundStyle(.chimpTextSecondary)
-                ChimpDrawerIconView(icon: drawer?.icon ?? .main, size: CGSize(width: 30, height: 20), border: 2.5, cornerRadius: 6)
-                Text(verbatim: drawer.map(shortTitle) ?? String(localized: "Main"))
-                    .chimpFont(.rowTitle)
-                    .foregroundStyle(.chimpTextPrimary)
-                Spacer(minLength: 0)
-                if model.canChooseDrawer {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 12, weight: .black))
-                        .foregroundStyle(.chimpTextPrimary)
-                }
-            }
-            .padding(.vertical, 9)
-            .padding(.horizontal, 13)
-            .cartoonSurface(RoundedRectangle(cornerRadius: ChimpRadius.key), fill: Color(.chimpSurfaceSecondary))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(ChimpPressableStyle())
-        .disabled(!model.canChooseDrawer)
-        .accessibilityLabel(Text("In \(drawer?.title ?? String(localized: "Main account"))"))
-        .accessibilityHint(Text("Choose the drawer for this swap"))
+        return ChimpDrawerPicker(
+            label: "In",
+            icon: drawer?.icon ?? .main,
+            title: drawer?.title ?? String(localized: "Main account"),
+            accessibilityHint: "Choose the drawer for this swap",
+            action: model.canChooseDrawer ? { model.showDrawerSheet() } : nil
+        )
     }
 
     /// « Main » pour le Main account (maquette), le nom complet pour le wallet d'une carte.

@@ -44,9 +44,27 @@ struct ChimpDrawerIconView: View {
     }
 }
 
+/// Icône d'un tiroir dans une case carrée, pour que les noms s'alignent d'une ligne à l'autre : la carte au format
+/// d'une carte, le logo de Main sur toute la case (son dessin n'en couvre qu'environ les deux tiers).
+struct ChimpDrawerBadge: View {
+    let icon: ChimpDrawerIcon
+    let width: CGFloat
+
+    var body: some View {
+        ChimpDrawerIconView(
+            icon: icon,
+            size: icon == .main
+                ? CGSize(width: width, height: width)
+                : CGSize(width: width, height: (width / ChimpSize.cardAspectRatio).rounded()),
+            cornerRadius: (width * 0.14).rounded()
+        )
+        .frame(width: width, height: width)
+    }
+}
+
 /// Sélecteur de tiroir en haut d'un écran (« INTO Main account ▾ », D1 ; « FROM Main account $820 → $770 ▾ », C2) :
-/// fond `chimpSurfaceSecondary`, contour 3, rayon 16. Sans action (un seul tiroir possible), la flèche disparaît
-/// et la ligne n'est plus un bouton. Le solde (« avant → après ») est toujours sous le nom, sur une seule ligne.
+/// la carte du tiroir en grand, le libellé au-dessus du nom, le solde (« avant → après ») dessous, sur une seule ligne,
+/// et un rond ▾. Sans action (un seul tiroir possible), le rond disparaît et la ligne n'est plus un bouton.
 struct ChimpDrawerPicker: View {
     /// Libellé court en majuscules (« Into », « From »).
     let label: LocalizedStringKey
@@ -71,46 +89,39 @@ struct ChimpDrawerPicker: View {
     }
 
     private func row(showsChevron: Bool) -> some View {
-        HStack(spacing: ChimpSpacing.sm) {
-            Text(label)
-                .chimpFont(.label)
-                .textCase(.uppercase)
-                .foregroundStyle(.chimpTextSecondary)
-            ChimpDrawerIconView(
-                icon: icon,
-                size: icon == .main
-                    ? CGSize(width: ChimpSize.drawerPickerIcon, height: ChimpSize.drawerPickerIcon)
-                    : CGSize(width: ChimpSize.drawerPickerIcon, height: 15),
-                border: ChimpBorder.thin,
-                cornerRadius: 4
-            )
-            // Avec un solde : toujours deux lignes, le solde sur une seule (réduit s'il le faut). La hauteur ne change
-            // donc jamais pendant la saisie du montant (retour du 2026-10-01 : la ligne passait de 1 à 3 lignes).
-            VStack(alignment: .leading, spacing: 2) {
-                titleText
+        HStack(spacing: ChimpSpacing.m) {
+            ChimpDrawerBadge(icon: icon, width: ChimpSize.drawerPickerIcon)
+            // Avec un solde, sa ligne est toujours là et n'en fait qu'une (réduite s'il le faut) : la hauteur ne change
+            // jamais pendant la saisie du montant (retour du 2026-10-01 : la ligne passait de 1 à 3 lignes).
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label)
+                    .chimpFont(.label)
+                    .textCase(.uppercase)
+                    .foregroundStyle(.chimpTextSecondary)
+                Text(verbatim: title)
+                    .chimpFont(.optionTitle)
+                    .foregroundStyle(.chimpTextPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 balanceText
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if showsChevron {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 13, weight: .black))
+                    .font(.system(size: 12, weight: .black))
                     .foregroundStyle(.chimpTextPrimary)
+                    .frame(width: ChimpSize.drawerPickerChevron, height: ChimpSize.drawerPickerChevron)
+                    .cartoonSurface(Circle(), fill: Color(.chimpSurface), border: ChimpBorder.thin)
                     .accessibilityHidden(true)
             }
         }
-        .padding(.vertical, ChimpSpacing.sm + ChimpBorder.regular)
-        .padding(.horizontal, 13 + ChimpBorder.regular)
+        .padding(.vertical, ChimpSpacing.m + ChimpBorder.regular)
+        .padding(.leading, ChimpSpacing.ml + ChimpBorder.regular)
+        .padding(.trailing, ChimpSpacing.m + ChimpBorder.regular)
         .frame(minHeight: ChimpSize.minimumTouchTarget)
-        .cartoonSurface(RoundedRectangle(cornerRadius: ChimpRadius.key), fill: Color(.chimpSurfaceSecondary))
-        .contentShape(RoundedRectangle(cornerRadius: ChimpRadius.key))
+        .cartoonSurface(RoundedRectangle(cornerRadius: ChimpRadius.control), fill: Color(.chimpSurfaceSecondary))
+        .contentShape(RoundedRectangle(cornerRadius: ChimpRadius.control))
         .accessibilityElement(children: .combine)
-    }
-
-    private var titleText: some View {
-        Text(verbatim: title)
-            .chimpFont(.rowTitle)
-            .foregroundStyle(.chimpTextPrimary)
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -126,6 +137,7 @@ struct ChimpDrawerPicker: View {
                         .foregroundStyle(.chimpTextSecondary)
                         .accessibilityLabel(Text("then"))
                     Text(verbatim: balanceAfter)
+                        .fontWeight(.black)
                         .foregroundStyle(.chimpTextPrimary)
                         .chimpRollingNumber(balanceAfter)
                 }
@@ -149,12 +161,7 @@ struct ChimpDrawerOptionRow: View {
 
     var body: some View {
         ChimpOptionRow(title: title, subtitle: subtitle, isSelected: isSelected, action: action) {
-            ChimpDrawerIconView(
-                icon: icon,
-                size: icon == .main
-                    ? CGSize(width: ChimpSize.drawerOptionIcon.width, height: ChimpSize.drawerOptionIcon.width)
-                    : ChimpSize.drawerOptionIcon
-            )
+            ChimpDrawerBadge(icon: icon, width: ChimpSize.drawerOptionIcon)
         }
     }
 }
