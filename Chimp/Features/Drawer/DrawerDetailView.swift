@@ -21,7 +21,8 @@ struct DrawerDetailView: View {
     @Environment(\.chimpCardArt) private var cardArt
 
     @State private var renameModel: SettingsModel?
-    /// G5 : le compte n'a qu'une carte (dernière lecture) ; retirer ou déclarer perdue est refusé avant tout tap.
+    /// G5 : le compte n'a qu'une carte et aucune passkey (dernière lecture) ; retirer ou déclarer perdue est refusé avant
+    /// tout tap.
     @State private var lastCardMode: RemoveCardModel.Mode?
     /// Les passkeys de Main, relues à chaque apparition (retour d'un ajout ou d'une mise à jour).
     @State private var passkeys: MainPasskeysModel?
@@ -312,10 +313,15 @@ struct DrawerDetailView: View {
         return rows
     }
 
-    /// Dernière carte (lue par le Wallet) : G5 tout de suite ; sinon la revue (G6, G7). La revue revérifie sur la chaîne.
+    /// Dernière carte et, à coup sûr, aucune passkey : G5 tout de suite. Sinon la revue (G6, G7), qui revérifie sur la
+    /// chaîne : une passkey de Main suffit à garder le compte (`LastSigner` les compte).
     private func openRemoval(_ mode: RemoveCardModel.Mode) {
         guard case .card(let key) = model.selection else { return }
-        if model.cardCount <= 1 {
+        let noPasskey = switch passkeys?.state {
+        case .hidden, .needsUpdate, .ready([]): true
+        default: false
+        }
+        if model.cardCount <= 1, noPasskey {
             lastCardMode = mode
         } else {
             actions.onRemove(mode, key)

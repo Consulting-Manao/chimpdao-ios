@@ -1,12 +1,5 @@
 import Foundation
 
-/// Les signataires du Main, des pairs (CLIENT-INTEGRATION §5.11) : des cartes, des passkeys, ou les deux.
-enum MainSigners: Equatable {
-    case cards
-    case passkeys
-    case both
-}
-
 /// Un tiroir d'où l'argent peut partir : Main (le compte partagé) ou le wallet d'une carte (sa Pocket).
 struct SendDrawer: Equatable, Identifiable {
     enum Kind: Equatable {
@@ -29,8 +22,8 @@ struct SendDrawer: Equatable, Identifiable {
     var usesPin: Bool
     /// Clé de la carte quand son propriétaire a choisi d'afficher le dessin de son NFT (« Rename & colour »).
     var design: String?
-    /// Qui peut approuver depuis ce tiroir (dernière lecture). Le wallet d'une carte : sa carte, toujours.
-    var signers = MainSigners.cards
+    /// Comment approuver depuis ce tiroir (dernière lecture). Le wallet d'une carte : sa carte, toujours.
+    var approval = ApprovalRoute.card
 
     func balance(of asset: SendAsset) -> Decimal {
         balances[asset] ?? 0
@@ -135,13 +128,13 @@ struct SignedSend: Equatable {
     let prepared: PreparedSend
     /// Qui a signé : nom local de la carte, ou « your passkey » (« Signed by Banana »).
     let cardName: String
-    /// La signature (vrai service) ; `nil` dans le service factice.
-    let signature: MainSignature?
+    /// Qui a approuvé, carte ou passkey (vrai service) ; `nil` dans le service factice.
+    let approval: Approval?
 
-    init(prepared: PreparedSend, cardName: String, signature: MainSignature? = nil) {
+    init(prepared: PreparedSend, cardName: String, approval: Approval? = nil) {
         self.prepared = prepared
         self.cardName = cardName
-        self.signature = signature
+        self.approval = approval
     }
 }
 

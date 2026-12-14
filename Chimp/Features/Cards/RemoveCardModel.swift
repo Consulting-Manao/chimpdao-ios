@@ -34,6 +34,8 @@ struct RemoveCardProblem: Equatable {
         case network
         /// Un paiement signé attend encore son issue : rien d'autre ne part tant qu'il n'est pas tranché.
         case pendingPayment
+        /// La passkey n'a pas approuvé : la phrase à montrer.
+        case passkey(String)
     }
 
     let kind: Kind
@@ -104,6 +106,8 @@ final class RemoveCardModel {
     var pinState = ChimpPinState.entering
     var isShowingPINSheet = false
     var isShowingTapSheet = false
+    /// G7 : le compte a d'autres cartes et des passkeys, laquelle approuve.
+    var isChoosingApprover = false
     private(set) var isBusy = false
     /// La signature se prépare encore (réseau, avant la session NFC) : la feuille dit « Getting ready… » au lieu de
     /// « Hold your card » (demande de Barth du 2026-11-05).
@@ -116,17 +120,22 @@ final class RemoveCardModel {
 
     private let session: AppSession
     private let signer: ChipSigner
+    private let authenticator: any PasskeyAuthenticator
     private let service: RemoveCardService
     private var prepared: CardMembershipClient.PreparedRemoveCard?
-    private var signature: CardSignatures?
+    private var signature: Approval?
     private var isRunning = false
 
-    init(mode: Mode, account: String, target: RemovalTarget, session: AppSession, signer: ChipSigner, service: RemoveCardService) {
+    init(
+        mode: Mode, account: String, target: RemovalTarget, session: AppSession, signer: ChipSigner,
+        authenticator: any PasskeyAuthenticator = SystemPasskeyAuthenticator(), service: RemoveCardService
+    ) {
         self.mode = mode
         self.account = account
         self.target = target
         self.session = session
         self.signer = signer
+        self.authenticator = authenticator
         self.service = service
     }
 
@@ -147,8 +156,9 @@ final class RemoveCardModel {
         }
     }
 
-    /// « Looks good » (G6) ou « Remove the {carte} card » (G7) : dernière carte ? (G5) Sinon le PIN d'abord s'il en faut un
-    /// (« PIN puis tap »), puis la feuille du tap. Rien n'est lu ni signé tant que la revue n'est pas acceptée (règle 8).
+    /// « Looks good » (G6) ou « Remove the {carte} card » (G7) : `remove_card` préparé (dernier signataire ? G5), puis
+    /// qui approuve : G6 la carte elle-même ; G7 une autre carte ou une passkey du compte (le choix s'il a les deux).
+    /// Carte : le PIN d'abord s'il en faut un, puis le tap. Rien n'est signé tant que la revue n'est pas acceptée (règle 8).
     func start() async {
         guard !isBusy else { return }
         problem = nil
@@ -157,23 +167,49 @@ final class RemoveCardModel {
             return
         }
         isBusy = true
-        defer { isBusy = false }
-        do {
-            let members = try await service.members(of: account)
-            if members.contains(target.key), members.count <= 1 {
-                isShowingLastCard = true
-                return
-            }
-        } catch {
-            problem = RemoveCardProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
-            return
+        let ready = await readyPrepared()
+        isBusy = false
+        guard let ready else { return }
+        switch ready.approvers.route {
+        case .card: chooseCard()
+        case .passkey: await choosePasskey()
+        case .choice: isChoosingApprover = true
         }
+    }
+
+    /// « A card » : le PIN d'abord s'il en faut un, puis le tap.
+    func chooseCard() {
+        isChoosingApprover = false
         if usesPIN, pin.count != Self.pinLength {
             pin = ""
             isShowingPINSheet = true
         } else {
             autoScan()
         }
+    }
+
+    /// « A passkey » : la feuille du système, limitée aux passkeys du compte.
+    func choosePasskey() async {
+        guard !isBusy else { return }
+        isChoosingApprover = false
+        isBusy = true
+        problem = nil
+        defer { isBusy = false }
+        guard let prepared = await readyPrepared() else { return }
+        do {
+            signature = try await PasskeyMainSigning.sign(digest: prepared.digest, approvers: prepared.approvers, authenticator: authenticator)
+        } catch let error as PasskeyError {
+            if error.fault != .cancelled {
+                problem = RemoveCardProblem(kind: .passkey(PasskeyChangeModel.message(for: error, signing: true)), technicalDetails: error.reason)
+            }
+            return
+        } catch {
+            problem = RemoveCardProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
+            return
+        }
+        signerName = String(localized: "your passkey")
+        screen = .removing
+        await run()
     }
 
     /// PIN complet : le tap démarre tout seul.
@@ -199,6 +235,7 @@ final class RemoveCardModel {
         pinState = .entering
         isShowingPINSheet = false
         isShowingTapSheet = false
+        isChoosingApprover = false
     }
 
     // MARK: Tap
@@ -215,31 +252,11 @@ final class RemoveCardModel {
             isBusy = false
             isGettingReady = false
         }
-        do {
-            if let current = prepared, try await !service.needsRefresh(current) {
-                // Encore valable.
-            } else {
-                prepared = try await service.prepareRemoveCard(account: account, card: target.key, signer: mode.signer)
-            }
-        } catch CardMembershipClient.MembershipError.lastCard {
-            isShowingTapSheet = false
-            isShowingLastCard = true
-            return
-        } catch CardMembershipClient.MembershipError.notInAccount {
-            // Déjà retirée (ailleurs, ou un essai précédent) : la relecture le confirme, le téléphone l'oublie.
-            isShowingTapSheet = false
-            screen = .removing
-            await run()
-            return
-        } catch {
-            problem = RemoveCardProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
-            return
-        }
-        guard let prepared else { return }
+        guard let prepared = await readyPrepared() else { return }
         isGettingReady = false
         do {
-            let signed = try await signer.sign(digests: [prepared.digest], acceptedKeys: prepared.acceptedKeys, pin: pin.isEmpty ? nil : pin)
-            signature = signed
+            let signed = try await signer.sign(digests: [prepared.digest], acceptedKeys: prepared.approvers.cards, pin: pin.isEmpty ? nil : pin)
+            signature = .card(signed)
             signerName = session.wallet.account?.cards.first { $0.publicKey == signed.card.publicKey.hex }?.name
             pin = ""
             pinState = .entering
@@ -266,6 +283,27 @@ final class RemoveCardModel {
         } catch {
             problem = RemoveCardProblem(kind: .card(.readFailed), technicalDetails: OnboardingModel.details(error))
         }
+    }
+
+    /// `remove_card` préparé (réseau, avant toute signature ; refait s'il arrive à expiration). `nil` : déjà dit à l'écran
+    /// (dernier signataire, réseau), ou la carte est déjà partie et la relecture a pris le relais.
+    private func readyPrepared() async -> CardMembershipClient.PreparedRemoveCard? {
+        do {
+            if let current = prepared, try await !service.needsRefresh(current) { return current }
+            prepared = try await service.prepareRemoveCard(account: account, card: target.key, signer: mode.signer)
+            return prepared
+        } catch CardMembershipClient.MembershipError.lastCard {
+            isShowingTapSheet = false
+            isShowingLastCard = true
+        } catch CardMembershipClient.MembershipError.notInAccount {
+            // Déjà retirée (ailleurs, ou un essai précédent) : la relecture le confirme, le téléphone l'oublie.
+            isShowingTapSheet = false
+            screen = .removing
+            await run()
+        } catch {
+            problem = RemoveCardProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
+        }
+        return nil
     }
 
     private func pinFailed(_ state: ChimpPinState) {

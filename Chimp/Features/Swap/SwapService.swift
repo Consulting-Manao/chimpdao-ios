@@ -120,18 +120,18 @@ struct PreparedSwap: Equatable {
     }
 }
 
-/// Swap signé par la carte, prêt à partir.
+/// Swap approuvé par une carte ou une passkey du Main, prêt à partir.
 struct SignedSwap: Equatable {
     let prepared: PreparedSwap
-    /// Nom local de la carte qui a signé.
+    /// Qui a signé : nom local de la carte, ou « your passkey ».
     let cardName: String
-    /// Carte et signature (vrai service) ; `nil` dans le service factice.
-    let card: CardSignatures?
+    /// Qui a approuvé, carte ou passkey (vrai service) ; `nil` dans le service factice.
+    let approval: Approval?
 
-    init(prepared: PreparedSwap, cardName: String, card: CardSignatures? = nil) {
+    init(prepared: PreparedSwap, cardName: String, approval: Approval? = nil) {
         self.prepared = prepared
         self.cardName = cardName
-        self.card = card
+        self.approval = approval
     }
 }
 
@@ -244,6 +244,8 @@ protocol SwapService {
     func refreshedIfNeeded(_ prepared: PreparedSwap) async throws -> PreparedSwap
     func readCard(for prepared: PreparedSwap) async throws -> SwapCardRead
     func sign(_ prepared: PreparedSwap, pin: String?, onlyCard: ChipPublicKey?) async throws -> SignedSwap
+    /// Main : une de ses passkeys approuve (feuille du système).
+    func signWithPasskey(_ prepared: PreparedSwap) async throws -> SignedSwap
     func knownCard(_ key: ChipPublicKey) -> KnownCard?
     /// Après le tap. Toute erreur est un `PaymentFailure` : l'issue se vérifie avec `check`.
     /// La trace que l'envoi suivra, connue **avant** l'envoi : gardée sur le téléphone dès le retour de la carte (revue

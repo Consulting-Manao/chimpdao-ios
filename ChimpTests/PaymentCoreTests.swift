@@ -149,17 +149,8 @@ struct PaymentCoreTests {
     func signedAccountEntry() throws {
         let prepared = preparedFromAccount()
         let chipAuth = try ChipAuthEncoding.chipAuthSecp256k1(signature: signature, recoveryID: 1)
-        let signed = try SorobanAuth.restamped(prepared.entry, signature: prepared.envelope(chipAuth, card: k1Key))
+        let signed = try SorobanAuth.restamped(prepared.entry, signature: ChipAuthEncoding.accountAuth(publicKey: k1Key, chipAuth: chipAuth))
         #expect(try base64(signed) == Self.signedAccountEntry)
-    }
-
-    @Test("Wallet d'une carte : ChipAuth tel quel, refus #201 ; Main account : AccountAuth, refus #301")
-    func envelopeAndRejectionCodes() throws {
-        let chipAuth = try ChipAuthEncoding.chipAuthSecp256k1(signature: signature, recoveryID: 0)
-        let pocketPayment = try preparedFromPocket()
-        #expect(try base64(pocketPayment.envelope(chipAuth, card: k1Key)) == base64(chipAuth))
-        #expect(pocketPayment.rejectionCodes == [201, 402])
-        #expect(preparedFromAccount().rejectionCodes == [301, 502])
     }
 
     // MARK: Solde (fail-closed)
@@ -353,19 +344,10 @@ struct PaymentCoreTests {
         let pending = try! SorobanAuth.pendingEntries([try! entry(Self.recordedV2)], signer: account, passphrase: passphrase, expirationLedger: 1120)[0]
         return PreparedPayment(
             authorizer: .account(account), token: xlmSAC, destination: admin, units: 10_000_000,
-            entry: pending.entry, digest: pending.digest, expirationLedger: 1120, preparedAtLedger: 1000, acceptedKeys: [k1Key, r1Key]
+            entry: pending.entry, digest: pending.digest, expirationLedger: 1120, preparedAtLedger: 1000, approvers: Approvers(cards: [k1Key, r1Key])
         )
     }
 
-    private func preparedFromPocket() throws -> PreparedPayment {
-        let declared = try SACClient.declareTransfer(
-            token: xlmSAC, pocket: pocket, to: admin, units: 5_000_000, passphrase: passphrase, currentLedger: 1000, nonce: 1
-        )
-        return PreparedPayment(
-            authorizer: .pocket(pocket), token: xlmSAC, destination: admin, units: 5_000_000,
-            entry: declared.entry, digest: declared.digest, expirationLedger: 1120, preparedAtLedger: 1000, acceptedKeys: [k1Key]
-        )
-    }
 
     /// Trace d'un paiement depuis le Main account : nonce -42, préparé au ledger 1000, autorisation valable jusqu'à 1120.
     private func trace(hash: String?, maxTime: UInt64?) -> PaymentTrace {

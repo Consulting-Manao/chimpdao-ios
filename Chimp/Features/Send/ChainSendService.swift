@@ -58,14 +58,14 @@ final class ChainSendService: SendService {
         guard let account = session.wallet.account else { throw SendServiceError.noAccount }
         async let passkeysRead = mainPasskeys(account.address)
         let snapshot = try await wallet.fetchWallet()
-        let hasPasskeys = try await !passkeysRead.isEmpty
+        let passkeys = try await passkeysRead
         var keys: [String: ChipPublicKey] = [:]
         var drawers = [SendDrawer(
             id: "main", kind: .main, address: account.address,
             balances: Self.balances(snapshot.main.assets),
             // Un PIN peut être demandé si au moins une carte du compte est une Infineon (ou de puce inconnue).
             usesPin: snapshot.cards.contains { usesPin(cardID: $0.id) },
-            signers: hasPasskeys ? (snapshot.cards.isEmpty ? .passkeys : .both) : .cards
+            approval: Approvers(cards: snapshot.cards.compactMap { try? ChipPublicKey(Data(hex: $0.id) ?? Data()) }, passkeys: passkeys).route
         )]
         for card in snapshot.cards {
             guard let pocket = card.pocket, let key = try? ChipPublicKey(Data(hex: card.id) ?? Data()) else { continue }
@@ -138,7 +138,7 @@ final class ChainSendService: SendService {
 
     func readCard(for prepared: PreparedSend) async throws -> CardRead {
         guard let payment = prepared.payment else { throw SendServiceError.unknownDrawer(prepared.draft.drawer.id) }
-        switch try await signer.readOrSign(digests: [payment.digest], acceptedKeys: payment.acceptedKeys) {
+        switch try await signer.readOrSign(digests: [payment.digest], acceptedKeys: payment.approvers.cards) {
         case .needsPIN(let card):
             let local = localCard(card.publicKey)
             return CardRead(
@@ -149,7 +149,7 @@ final class ChainSendService: SendService {
             let local = localCard(signed.card.publicKey)
             return CardRead(
                 check: CardCheck(cardName: local.name, cardColor: local.color, usesPin: false, publicKey: signed.card.publicKey),
-                signed: SignedSend(prepared: prepared, cardName: local.name, signature: .card(signed))
+                signed: SignedSend(prepared: prepared, cardName: local.name, approval: .card(signed))
             )
         }
     }
@@ -157,15 +157,25 @@ final class ChainSendService: SendService {
     func sign(_ prepared: PreparedSend, pin: String?, onlyCard: ChipPublicKey?) async throws -> SignedSend {
         guard let payment = prepared.payment else { throw SendServiceError.unknownDrawer(prepared.draft.drawer.id) }
         // Second tap de l'ordre « tap puis PIN » : seulement la carte lue au premier tap (si elle peut toujours signer).
-        let keys = onlyCard.map { only in payment.acceptedKeys.filter { $0 == only } } ?? payment.acceptedKeys
+        let keys = onlyCard.map { only in payment.approvers.cards.filter { $0 == only } } ?? payment.approvers.cards
         let signed = try await signer.sign(digests: [payment.digest], acceptedKeys: keys, pin: pin)
-        return SignedSend(prepared: prepared, cardName: localCard(signed.card.publicKey).name, signature: .card(signed))
+        return SignedSend(prepared: prepared, cardName: localCard(signed.card.publicKey).name, approval: .card(signed))
     }
 
     func signWithPasskey(_ prepared: PreparedSend) async throws -> SignedSend {
         guard let payment = prepared.payment else { throw SendServiceError.unknownDrawer(prepared.draft.drawer.id) }
-        let signed = try await PasskeyMainSigning.sign(digest: payment.digest, passkeys: payment.passkeys, authenticator: authenticator)
-        return SignedSend(prepared: prepared, cardName: String(localized: "your passkey"), signature: .passkey(signed))
+        let approval = try await approveWithPasskey(digest: payment.digest, approvers: payment.approvers)
+        return SignedSend(prepared: prepared, cardName: approverName(approval), approval: approval)
+    }
+
+    /// Une passkey du Main approuve, pour l'envoi comme pour Swap et Grow, qui lisent leurs tiroirs ici.
+    func approveWithPasskey(digest: Data, approvers: Approvers) async throws -> Approval {
+        try await PasskeyMainSigning.sign(digest: digest, approvers: approvers, authenticator: authenticator)
+    }
+
+    /// « Signed by … » : le nom local de la carte, ou « your passkey ».
+    func approverName(_ approval: Approval) -> String {
+        approval.name { localCard($0).name }
     }
 
     /// Clé de la carte d'un tiroir « carte », d'après la dernière lecture (`fetchContext`) : Swap s'en sert pour savoir
@@ -195,10 +205,10 @@ final class ChainSendService: SendService {
     }
 
     func submit(_ signed: SignedSend, onProgress: @escaping (PaymentProgress) -> Void) async throws -> SendReceipt {
-        guard let payment = signed.prepared.payment, let signature = signed.signature else {
+        guard let payment = signed.prepared.payment, let approval = signed.approval else {
             throw SendServiceError.unknownDrawer(signed.prepared.draft.drawer.id)
         }
-        let hash = try await payments.submit(payment, signed: signature, feeSigner: feeSigner, onProgress: onProgress)
+        let hash = try await payments.submit(payment, signed: approval, feeSigner: feeSigner, onProgress: onProgress)
         let receipt = SendReceipt(
             summary: SendSummary(signed.prepared.draft), transactionHash: hash, sentAt: .now,
             explorerURL: explorerURL(transactionHash: hash)

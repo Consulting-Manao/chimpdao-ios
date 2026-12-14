@@ -15,6 +15,8 @@ struct UpdateProblem: Equatable {
         case pendingPayment
         /// Refus avant tout tap (`UpdateError`) : suit la flotte, version absente ou archivée, factory inconnu.
         case refused(UpdateError)
+        /// La passkey n'a pas approuvé : la phrase à montrer.
+        case passkey(String)
     }
 
     let kind: Kind
@@ -52,6 +54,8 @@ final class UpdateFlowModel {
     var pinState = ChimpPinState.entering
     var isShowingPINSheet = false
     var isShowingTapSheet = false
+    /// Main avec cartes et passkeys : laquelle approuve.
+    var isChoosingApprover = false
     private(set) var isBusy = false
     /// La signature se prépare encore (réseau, avant la session NFC) : « Getting ready… ».
     private(set) var isGettingReady = false
@@ -64,15 +68,20 @@ final class UpdateFlowModel {
 
     private let session: AppSession
     private let signer: ChipSigner
+    private let authenticator: any PasskeyAuthenticator
     private let service: UpdatesService
-    private var signature: CardSignatures?
+    private var signature: Approval?
     private var isRunning = false
 
-    init(row: UpdatesModel.Row, target: UpdateTarget, session: AppSession, signer: ChipSigner, service: UpdatesService) {
+    init(
+        row: UpdatesModel.Row, target: UpdateTarget, session: AppSession, signer: ChipSigner,
+        authenticator: any PasskeyAuthenticator = SystemPasskeyAuthenticator(), service: UpdatesService
+    ) {
         self.row = row
         self.target = target
         self.session = session
         self.signer = signer
+        self.authenticator = authenticator
         self.service = service
     }
 
@@ -89,14 +98,10 @@ final class UpdateFlowModel {
         return key
     }
 
-    /// Les cartes qui peuvent signer : toutes celles du compte pour le Main account, la seule carte pour son wallet.
-    var acceptedKeys: [ChipPublicKey] {
-        let cards = session.wallet.account?.cards ?? []
-        let keys: [String] = switch row.subject {
-        case .account: cards.map(\.publicKey)
-        case .card(let key, _, _, _, _): [key]
-        }
-        return keys.compactMap { try? ChipPublicKey(Data(hex: $0) ?? Data()) }
+    /// Le wallet d'une carte : seule sa carte approuve. Le Main : ses cartes et passkeys, relues sur la chaîne.
+    var pocketCard: ChipPublicKey? {
+        guard case .card(let key, _, _, _, _) = row.subject else { return nil }
+        return try? ChipPublicKey(Data(hex: key) ?? Data())
     }
 
     /// Un PIN à demander avant le tap ? Le wallet d'une carte : si c'est une Infineon. Le Main account : si l'une de ses
@@ -112,7 +117,7 @@ final class UpdateFlowModel {
     }
 
     /// « Update » : relit la chaîne (déjà fait ailleurs : rien à signer), prépare l'autorisation (réseau avant la session
-    /// NFC, règle 9), puis le PIN s'il en faut un, puis le tap.
+    /// NFC, règle 9), puis qui approuve : une carte (PIN s'il en faut un, tap), une passkey du Main, ou le choix.
     func start() async {
         guard !isBusy else { return }
         problem = nil
@@ -127,7 +132,7 @@ final class UpdateFlowModel {
                 screen = .done(.alreadyCurrent)
                 return
             }
-            prepared = try await service.prepare(target, acceptedKeys: acceptedKeys)
+            prepared = try await service.prepare(target, pocketCard: pocketCard)
         } catch let error as UpdateError {
             problem = UpdateProblem(kind: .refused(error), technicalDetails: OnboardingModel.details(error))
             return
@@ -135,12 +140,49 @@ final class UpdateFlowModel {
             problem = UpdateProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
             return
         }
+        switch prepared?.call.approvers.route {
+        case .choice: isChoosingApprover = true
+        case .passkey:
+            isBusy = false
+            await choosePasskey()
+        default: chooseCard()
+        }
+    }
+
+    /// « A card » : le PIN d'abord s'il en faut un, puis le tap.
+    func chooseCard() {
+        isChoosingApprover = false
         if usesPIN, pin.count != Self.pinLength {
             pin = ""
             isShowingPINSheet = true
         } else {
             autoScan()
         }
+    }
+
+    /// « A passkey » : la feuille du système, limitée aux passkeys du Main.
+    func choosePasskey() async {
+        guard !isBusy else { return }
+        isChoosingApprover = false
+        isBusy = true
+        problem = nil
+        defer { isBusy = false }
+        guard let prepared = await readyPrepared() else { return }
+        do {
+            signature = try await PasskeyMainSigning.sign(digest: prepared.call.digest, approvers: prepared.call.approvers, authenticator: authenticator)
+        } catch let error as PasskeyError {
+            if error.fault != .cancelled {
+                problem = UpdateProblem(kind: .passkey(PasskeyChangeModel.message(for: error, signing: true)), technicalDetails: error.reason)
+            }
+            return
+        } catch {
+            problem = UpdateProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
+            return
+        }
+        signerName = String(localized: "your passkey")
+        screen = .updating
+        isBusy = false
+        await run()
     }
 
     func pinEntered(_ value: String) {
@@ -164,6 +206,7 @@ final class UpdateFlowModel {
         pinState = .entering
         isShowingPINSheet = false
         isShowingTapSheet = false
+        isChoosingApprover = false
     }
 
     // MARK: Tap
@@ -180,24 +223,11 @@ final class UpdateFlowModel {
             isBusy = false
             isGettingReady = false
         }
-        do {
-            if let current = prepared, try await !service.needsRefresh(current) {
-                // Encore valable.
-            } else {
-                prepared = try await service.prepare(target, acceptedKeys: acceptedKeys)
-            }
-        } catch let error as UpdateError {
-            problem = UpdateProblem(kind: .refused(error), technicalDetails: OnboardingModel.details(error))
-            return
-        } catch {
-            problem = UpdateProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
-            return
-        }
-        guard let prepared else { return }
+        guard let prepared = await readyPrepared() else { return }
         isGettingReady = false
         do {
-            let signed = try await signer.sign(digests: [prepared.call.digest], acceptedKeys: prepared.call.acceptedKeys, pin: pin.isEmpty ? nil : pin)
-            signature = signed
+            let signed = try await signer.sign(digests: [prepared.call.digest], acceptedKeys: prepared.call.approvers.cards, pin: pin.isEmpty ? nil : pin)
+            signature = .card(signed)
             signerName = session.wallet.account?.cards.first { $0.publicKey == signed.card.publicKey.hex }?.name
             pin = ""
             pinState = .entering
@@ -219,6 +249,20 @@ final class UpdateFlowModel {
         } catch {
             problem = UpdateProblem(kind: .card(.readFailed), technicalDetails: OnboardingModel.details(error))
         }
+    }
+
+    /// L'autorisation, refaite si elle arrive à expiration. `nil` : le problème est dit.
+    private func readyPrepared() async -> PreparedUpdate? {
+        do {
+            if let current = prepared, try await !service.needsRefresh(current) { return current }
+            prepared = try await service.prepare(target, pocketCard: pocketCard)
+            return prepared
+        } catch let error as UpdateError {
+            problem = UpdateProblem(kind: .refused(error), technicalDetails: OnboardingModel.details(error))
+        } catch {
+            problem = UpdateProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
+        }
+        return nil
     }
 
     private func pinFailed(_ state: ChimpPinState) {

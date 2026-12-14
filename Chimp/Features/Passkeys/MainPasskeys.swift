@@ -19,8 +19,7 @@ final class MainPasskeysModel {
 
     private(set) var state = State.loading
     let account: String
-    /// La mise à jour (§6.6) se signe encore à la carte ; et sans carte, la dernière passkey ne peut pas partir
-    /// (`LastSigner`).
+    /// Sans carte, la dernière passkey ne peut pas partir (`LastSigner`).
     let hasCards: Bool
     private let config: ChimpNetworkConfig
     private let updates: UpdatesService
@@ -88,8 +87,7 @@ struct MainPasskeysSection: View {
     private var isShown: Bool {
         switch model.state {
         case .hidden: false
-        case .needsUpdate: model.hasCards
-        case .ready: true
+        case .needsUpdate, .ready: true
         case .loading, .failed: true
         }
     }
@@ -106,9 +104,7 @@ struct MainPasskeysSection: View {
             ProgressView()
                 .frame(maxWidth: .infinity)
         case .needsUpdate:
-            if model.hasCards {
-                ChimpGroupedList(rows: [ChimpGroupedRow(id: "update", title: "Update Main to add a passkey", action: onUpdate)])
-            }
+            ChimpGroupedList(rows: [ChimpGroupedRow(id: "update", title: "Update Main to add a passkey", action: onUpdate)])
         case .failed(let details):
             VStack(alignment: .leading, spacing: ChimpSpacing.xs) {
                 ChimpySays(text: "I couldn't read Main's passkeys. Check your connection.", pose: .crawl)

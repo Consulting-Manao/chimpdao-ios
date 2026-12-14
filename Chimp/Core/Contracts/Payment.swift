@@ -50,12 +50,9 @@ struct PaymentClient {
     func prepareFromAccount(account: String, token: String, destination: String, units: UInt64) async throws -> PreparedPayment {
         let source = try await client.account(config.feePayer)
         async let heldRead = SACClient(client: client).balance(token: token, holder: account, source: try PocketClient.copy(source))
-        let accounts = ChimpAccountClient(client: client, config: config)
-        async let cardsRead = accounts.cards(account: account, source: try PocketClient.copy(source))
-        async let passkeysRead = accounts.passkeys(account: account, source: try PocketClient.copy(source))
+        async let approversRead = ChimpAccountClient(client: client, config: config).approvers(account: account, source: source)
         try Self.checkBalance(try await heldRead, units: units)
-        let cards = try await cardsRead
-        let passkeys = try await passkeysRead
+        let approvers = try await approversRead
 
         let prepared = try await AuthorizedCall.prepareAccountEntry(
             client: client, source: source, account: account, contract: token, function: "transfer",
@@ -65,8 +62,7 @@ struct PaymentClient {
         return PreparedPayment(
             authorizer: .account(account), token: token, destination: destination, units: units,
             entry: prepared.entry, digest: prepared.digest, expirationLedger: prepared.expirationLedger,
-            preparedAtLedger: prepared.simulatedLedger, acceptedKeys: cards.map(\.publicKey),
-            passkeys: PasskeyMainSigning.usable(passkeys)
+            preparedAtLedger: prepared.simulatedLedger, approvers: approvers
         )
     }
 
@@ -83,7 +79,7 @@ struct PaymentClient {
         return PreparedPayment(
             authorizer: .pocket(pocket), token: token, destination: destination, units: units,
             entry: declared.entry, digest: declared.digest, expirationLedger: declared.expirationLedger,
-            preparedAtLedger: ledger, acceptedKeys: [card]
+            preparedAtLedger: ledger, approvers: Approvers(cards: [card])
         )
     }
 
@@ -110,39 +106,18 @@ struct PaymentClient {
     /// téléphone (simulation, serveur de frais), il faudra `check` pour savoir ce qu'il est devenu.
     func submit(
         _ prepared: PreparedPayment,
-        signed: MainSignature,
+        signed: Approval,
         feeSigner: FeeSigner,
         onProgress: ((PaymentProgress) -> Void)? = nil
     ) async throws -> String {
         var trace = prepared.trace
         onProgress?(.checking)
         do {
-            let source = try await client.account(config.feePayer)
-            let arguments = try SACClient.transferArguments(from: prepared.from, to: prepared.destination, units: prepared.units)
-            let transaction: Transaction
-            switch signed {
-            case .card(let signed):
-                guard prepared.acceptedKeys.contains(signed.card.publicKey) else {
-                    throw ChipError.cardNotAccepted(tapped: signed.card.publicKey)
-                }
-                guard signed.signatures.count == 1, let signature = signed.signatures.first else {
-                    throw ChipError.malformedResponse("expected 1 signature, got \(signed.signatures.count)")
-                }
-                transaction = try await AuthorizedCall.assembled(
-                    client: client, source: source, contract: prepared.token, function: "transfer", arguments: arguments,
-                    entry: prepared.entry, curve: signed.card.curve, signature: signature, rejectionCodes: prepared.rejectionCodes,
-                    envelope: { prepared.envelope($0, card: signed.card.publicKey) }
-                )
-            case .passkey(let signed):
-                // Une Pocket n'a que sa carte ; `passkeys` est vide pour elle.
-                guard prepared.passkeys.contains(where: { $0.publicKey == signed.key }) else {
-                    throw PasskeyError.invalid("that passkey can't sign for this wallet")
-                }
-                transaction = try await AuthorizedCall.assembled(
-                    client: client, source: source, contract: prepared.token, function: "transfer", arguments: arguments,
-                    entry: prepared.entry, passkey: signed
-                )
-            }
+            let transaction = try await AuthorizedCall.assembled(
+                client: client, source: try await client.account(config.feePayer), contract: prepared.token, function: "transfer",
+                arguments: try SACClient.transferArguments(from: prepared.from, to: prepared.destination, units: prepared.units),
+                entry: prepared.entry, approval: signed, approvers: prepared.approvers, pocket: prepared.authorizer.isPocket
+            )
             trace.transactionMaxTime = transaction.preconditions?.timeBounds?.maxTime
             onProgress?(.sending)
             return try await client.refitAndSubmit(transaction, feeSigner: feeSigner) { onProgress?(.confirming) }
@@ -267,14 +242,7 @@ extension SorobanClient: PaymentLedger {}
 
 /// Ce qui est prêt avant le tap : l'entrée à faire signer, son digest, et les cartes qui peuvent la signer.
 struct PreparedPayment {
-    enum Authorizer: Equatable {
-        /// Main account : `AccountAuth`, n'importe quelle carte du compte.
-        case account(String)
-        /// Wallet d'une carte : `ChipAuth`, seulement cette carte.
-        case pocket(String)
-    }
-
-    let authorizer: Authorizer
+    let authorizer: CallAuthorizer
     /// SAC de l'actif.
     let token: String
     /// Adresse G, M ou C du destinataire.
@@ -288,32 +256,12 @@ struct PreparedPayment {
     let expirationLedger: UInt32
     /// Ledger connu à la préparation : l'autorisation n'a pas pu servir avant.
     let preparedAtLedger: UInt32
-    /// Clés des cartes qui peuvent signer, vérifiées **avant** tout PIN.
-    let acceptedKeys: [ChipPublicKey]
-    /// Passkeys du Main que cette app peut faire signer ; aucune pour une Pocket.
-    var passkeys: [PasskeySigner] = []
+    /// Qui peut approuver : les cartes et passkeys du Main, ou la carte de la Pocket. Les cartes sont vérifiées **avant**
+    /// tout PIN.
+    let approvers: Approvers
 
-    var from: String {
-        switch authorizer {
-        case .account(let address), .pocket(let address): address
-        }
-    }
+    var from: String { authorizer.address }
 
-    /// Codes d'erreur du contrat quand le `recovery_id` essayé n'est pas le bon.
-    var rejectionCodes: Set<Int> {
-        switch authorizer {
-        case .account: RecoveryIDSearch.RejectionCode.account
-        case .pocket: RecoveryIDSearch.RejectionCode.pocket
-        }
-    }
-
-    /// La signature placée dans l'entrée : `ChipAuth` tel quel pour une Pocket, `AccountAuth { auth, key }` pour un compte.
-    func envelope(_ chipAuth: SCValXDR, card: ChipPublicKey) -> SCValXDR {
-        switch authorizer {
-        case .pocket: chipAuth
-        case .account: ChipAuthEncoding.accountAuth(publicKey: card, chipAuth: chipAuth)
-        }
-    }
 
     var trace: PaymentTrace {
         let nonce = (try? SorobanAuth.addressCredentials(entry))?.nonce ?? 0

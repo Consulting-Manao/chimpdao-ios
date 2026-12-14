@@ -20,7 +20,7 @@ protocol AddCardService {
     func prepareAddCard(account: String, newCard: ChipPublicKey, curve: ChipCurve) async throws -> CardMembershipClient.PreparedAddCard
     func needsRefresh(_ prepared: CardMembershipClient.PreparedAddCard) async throws -> Bool
     /// Envoie `add_card` ; renvoie le hash.
-    func submitAddCard(_ prepared: CardMembershipClient.PreparedAddCard, signed: CardSignatures) async throws -> String
+    func submitAddCard(_ prepared: CardMembershipClient.PreparedAddCard, signed: Approval) async throws -> String
 }
 
 /// Branché sur `Core/` : lectures et simulations sur testnet, envois **uniquement** via le serveur de frais.
@@ -76,7 +76,7 @@ struct ChainAddCardService: AddCardService {
         try await membership.needsRefresh(prepared)
     }
 
-    func submitAddCard(_ prepared: CardMembershipClient.PreparedAddCard, signed: CardSignatures) async throws -> String {
+    func submitAddCard(_ prepared: CardMembershipClient.PreparedAddCard, signed: Approval) async throws -> String {
         try await membership.submitAddCard(prepared, signed: signed, feeSigner: feeSigner)
     }
 }
@@ -185,7 +185,7 @@ final class MockAddCardService: AddCardService, @unchecked Sendable {
             authorization: AuthorizedCall.AccountEntry(
                 entry: declared.entry, digest: declared.digest, expirationLedger: declared.expirationLedger, simulatedLedger: ledger
             ),
-            acceptedKeys: members.filter { $0 != newCard }
+            approvers: Approvers(cards: members.filter { $0 != newCard })
         )
     }
 
@@ -193,10 +193,12 @@ final class MockAddCardService: AddCardService, @unchecked Sendable {
         SorobanAuth.needsRefresh(expirationLedger: prepared.authorization.expirationLedger, currentLedger: ledger)
     }
 
-    func submitAddCard(_ prepared: CardMembershipClient.PreparedAddCard, signed: CardSignatures) async throws -> String {
+    func submitAddCard(_ prepared: CardMembershipClient.PreparedAddCard, signed: Approval) async throws -> String {
         try await Task.sleep(for: delay)
         addCount += 1
-        guard prepared.acceptedKeys.contains(signed.card.publicKey) else { throw ChipError.cardNotAccepted(tapped: signed.card.publicKey) }
+        if case .card(let tapped) = signed, !prepared.approvers.cards.contains(tapped.card.publicKey) {
+            throw ChipError.cardNotAccepted(tapped: tapped.card.publicKey)
+        }
         if scenario == .networkWhileAdding, failuresLeft > 0 {
             failuresLeft -= 1
             throw StellarError.rpc("The request timed out.")

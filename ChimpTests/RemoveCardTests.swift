@@ -68,15 +68,19 @@ struct RemoveCardTests {
         #expect(!CardMembershipClient.isLastCardRefusal(.notConfirmed(hash: "h")))
     }
 
-    @Test("Qui signe : G6 la carte elle-même, G7 toutes les autres ; carte absente ou dernière carte refusées")
-    func removalSigners() throws {
-        #expect(try CardMembershipClient.removalSigners(members: [k1, r1], card: k1, signer: .theCardItself) == [k1])
-        #expect(try CardMembershipClient.removalSigners(members: [k1, r1], card: k1, signer: .anotherCard) == [r1])
+    @Test("Qui approuve : G6 la carte elle-même, G7 tous les autres signataires ; carte absente ou dernier signataire refusés")
+    func removalApprovers() throws {
+        let passkey = PasskeySigner(publicKey: Data([0x04]) + Data(repeating: 9, count: 64), credentialID: Data([1]), relyingPartyIDHash: Data(count: 32))
+        let both = Approvers(cards: [k1, r1], passkeys: [passkey])
+        #expect(try CardMembershipClient.removalApprovers(both, card: k1, signer: .theCardItself) == Approvers(cards: [k1]))
+        #expect(try CardMembershipClient.removalApprovers(both, card: k1, signer: .anotherCard) == Approvers(cards: [r1], passkeys: [passkey]))
+        #expect(try CardMembershipClient.removalApprovers(Approvers(cards: [k1], passkeys: [passkey]), card: k1, signer: .anotherCard)
+            == Approvers(cards: [], passkeys: [passkey]), "Dernière carte, une passkey reste : retirable")
         #expect(throws: CardMembershipClient.MembershipError.lastCard) {
-            try CardMembershipClient.removalSigners(members: [k1], card: k1, signer: .anotherCard)
+            try CardMembershipClient.removalApprovers(Approvers(cards: [k1]), card: k1, signer: .anotherCard)
         }
         #expect(throws: CardMembershipClient.MembershipError.notInAccount) {
-            try CardMembershipClient.removalSigners(members: [r1], card: k1, signer: .theCardItself)
+            try CardMembershipClient.removalApprovers(Approvers(cards: [r1]), card: k1, signer: .theCardItself)
         }
     }
 

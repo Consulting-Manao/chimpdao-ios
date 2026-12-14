@@ -20,7 +20,7 @@ protocol PasskeyChangeService {
     func passkeys(of account: String) async throws -> [PasskeySigner]
     func prepare(account: String, change: CardMembershipClient.PasskeyChange) async throws -> CardMembershipClient.PreparedPasskeyChange
     func needsRefresh(_ prepared: CardMembershipClient.PreparedPasskeyChange) async throws -> Bool
-    func submit(_ prepared: CardMembershipClient.PreparedPasskeyChange, signed: MainSignature) async throws -> String
+    func submit(_ prepared: CardMembershipClient.PreparedPasskeyChange, signed: Approval) async throws -> String
 }
 
 struct ChainPasskeyChangeService: PasskeyChangeService {
@@ -44,7 +44,7 @@ struct ChainPasskeyChangeService: PasskeyChangeService {
         try await membership.needsRefresh(prepared)
     }
 
-    func submit(_ prepared: CardMembershipClient.PreparedPasskeyChange, signed: MainSignature) async throws -> String {
+    func submit(_ prepared: CardMembershipClient.PreparedPasskeyChange, signed: Approval) async throws -> String {
         try await membership.submitPasskeyChange(prepared, signed: signed, feeSigner: feeSigner)
     }
 }
@@ -118,7 +118,7 @@ final class PasskeyChangeModel {
     var isShowingPINSheet = false
     var isShowingTapSheet = false
     /// Le compte a des cartes et des passkeys : laquelle approuve.
-    var isShowingSignerChoice = false
+    var isChoosingApprover = false
     private(set) var isBusy = false
     private(set) var isGettingReady = false
     private(set) var scanAttempts = 0
@@ -130,7 +130,7 @@ final class PasskeyChangeModel {
     private let service: PasskeyChangeService
     private var change: CardMembershipClient.PasskeyChange?
     private var prepared: CardMembershipClient.PreparedPasskeyChange?
-    private var signature: MainSignature?
+    private var signature: Approval?
     private var isRunning = false
 
     init(mode: Mode, account: String, session: AppSession, signer: ChipSigner, authenticator: any PasskeyAuthenticator, service: PasskeyChangeService) {
@@ -160,10 +160,10 @@ final class PasskeyChangeModel {
             return
         }
         guard let prepared = await getReady() else { return }
-        switch (prepared.acceptedKeys.isEmpty, prepared.passkeys.isEmpty) {
-        case (false, false): isShowingSignerChoice = true
-        case (true, false): await signWithPasskey()
-        default: signWithCard()
+        switch prepared.approvers.route {
+        case .choice: isChoosingApprover = true
+        case .passkey: await signWithPasskey()
+        case .card: signWithCard()
         }
     }
 
@@ -202,7 +202,7 @@ final class PasskeyChangeModel {
     }
 
     func signWithCard() {
-        isShowingSignerChoice = false
+        isChoosingApprover = false
         if usesPIN, pin.count != Self.pinLength {
             pin = ""
             isShowingPINSheet = true
@@ -214,14 +214,13 @@ final class PasskeyChangeModel {
     /// La feuille du système, limitée aux passkeys que le compte liste ; la passkey qu'on ajoute n'en est pas encore.
     func signWithPasskey() async {
         guard !isBusy else { return }
-        isShowingSignerChoice = false
+        isChoosingApprover = false
         isBusy = true
         problem = nil
         defer { isBusy = false }
         guard let prepared = await prepared() else { return }
         do {
-            let signed = try await PasskeyMainSigning.sign(digest: prepared.digest, passkeys: prepared.passkeys, authenticator: authenticator)
-            signature = .passkey(signed)
+            signature = try await PasskeyMainSigning.sign(digest: prepared.digest, approvers: prepared.approvers, authenticator: authenticator)
         } catch let error as PasskeyError {
             problem = error.fault == .cancelled ? nil : .passkey(Self.message(for: error, signing: true))
             return
@@ -276,7 +275,7 @@ final class PasskeyChangeModel {
         pinState = .entering
         isShowingPINSheet = false
         isShowingTapSheet = false
-        isShowingSignerChoice = false
+        isChoosingApprover = false
     }
 
     // MARK: Tap
@@ -294,7 +293,7 @@ final class PasskeyChangeModel {
         guard let prepared = await prepared() else { return }
         isGettingReady = false
         do {
-            signature = .card(try await signer.sign(digests: [prepared.digest], acceptedKeys: prepared.acceptedKeys, pin: pin.isEmpty ? nil : pin))
+            signature = .card(try await signer.sign(digests: [prepared.digest], acceptedKeys: prepared.approvers.cards, pin: pin.isEmpty ? nil : pin))
             pin = ""
             pinState = .entering
             isShowingTapSheet = false
@@ -457,14 +456,13 @@ final class MockPasskeyChangeService: PasskeyChangeService, @unchecked Sendable 
             authorization: AuthorizedCall.AccountEntry(
                 entry: declared.entry, digest: declared.digest, expirationLedger: declared.expirationLedger, simulatedLedger: ledger
             ),
-            acceptedKeys: cards.isEmpty ? [try ChipPublicKey(Data([0x04]) + Data(repeating: 0x07, count: 64))] : cards,
-            passkeys: listed
+            approvers: Approvers(cards: cards.isEmpty ? [try ChipPublicKey(Data([0x04]) + Data(repeating: 0x07, count: 64))] : cards, passkeys: listed)
         )
     }
 
     func needsRefresh(_ prepared: CardMembershipClient.PreparedPasskeyChange) async throws -> Bool { false }
 
-    func submit(_ prepared: CardMembershipClient.PreparedPasskeyChange, signed: MainSignature) async throws -> String {
+    func submit(_ prepared: CardMembershipClient.PreparedPasskeyChange, signed: Approval) async throws -> String {
         try await Task.sleep(for: .milliseconds(600))
         switch prepared.change {
         case .add(let signer): listed.append(signer)

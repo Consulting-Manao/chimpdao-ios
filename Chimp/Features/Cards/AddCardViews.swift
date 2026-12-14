@@ -67,7 +67,7 @@ struct AddCardFlowView: View {
     static func sound(for problem: AddCardProblem.Kind) -> ChimpSound {
         switch problem {
         case .isTheNewCard, .notTheChosenCard, .notAMember, .alreadyInAccount, .otherAccount, .notAChimpCard: .hurt
-        case .card, .network: .error
+        case .card, .network, .passkey: .error
         }
     }
 
@@ -100,6 +100,7 @@ struct AddCardFlowView: View {
         case .isTheNewCard: "That's the new card. A card can't invite itself: tap one of the account's cards."
         case .notTheChosenCard(let name): "That's another card of your account. Tap \(name), the one you picked, or pick this one instead."
         case .network: "I couldn't check this online. Check your connection and try again."
+        case .passkey(let message): "\(message)"
         }
     }
 }
@@ -314,14 +315,25 @@ struct AddCardMemberView: View {
                 .padding(.horizontal, ChimpSpacing.fullScreenMargin)
                 .padding(.bottom, ChimpSpacing.m)
 
-            ChimpButton("Scan my card", size: .large, isLoading: model.isBusy, action: model.startMemberStep)
-                .disabled(model.needsMemberChoice)
-                .padding(.horizontal, ChimpSpacing.fullScreenMargin)
+            // Cartes et passkeys sont des pairs : deux boutons du même poids quand le compte a les deux.
+            ChimpButton(
+                "Scan my card", kind: model.memberCanUsePasskey ? .onHeader : .primary, size: .large,
+                isLoading: model.isBusy, action: model.startMemberStep
+            )
+            .disabled(model.needsMemberChoice)
+            .padding(.horizontal, ChimpSpacing.fullScreenMargin)
+            if model.memberCanUsePasskey {
+                ChimpButton("Use a passkey", kind: .onHeader, size: .large) { Task { await model.approveMemberWithPasskey() } }
+                    .disabled(model.isBusy)
+                    .padding(.horizontal, ChimpSpacing.fullScreenMargin)
+                    .padding(.top, ChimpSpacing.xs)
+            }
             ChimpButton("Not now", kind: .linkOnHeader, action: onCancel)
                 .disabled(model.isBusy)
                 .padding(.bottom, ChimpSpacing.l)
         }
         .chimpFullScreenBackground(patternOpacity: 0.12)
+        .task { await model.prepareMemberStep() }
         .chimpSheet(
             isPresented: Binding(
                 get: { model.isShowingMemberPINSheet || model.isShowingMemberTapSheet },

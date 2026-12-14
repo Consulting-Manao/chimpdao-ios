@@ -131,13 +131,19 @@ struct UpdateFlowView: View {
         .blocksSwipeBack(model.blocksLeaving || model.screen != .review)
         .chimpSheet(
             isPresented: Binding(
-                get: { model.isShowingPINSheet || model.isShowingTapSheet },
+                get: { model.isShowingPINSheet || model.isShowingTapSheet || model.isChoosingApprover },
                 set: { if !$0 { model.cancelSigning() } }
             ),
             height: model.isShowingPINSheet ? ChimpSize.sheetHeight : ChimpSize.cardTapSheetHeight,
+            fitsContent: model.isChoosingApprover,
             isDismissDisabled: model.isBusy
         ) {
-            if model.isShowingPINSheet {
+            if model.isChoosingApprover {
+                ApproveWithSheet(
+                    what: "Updating \(Self.subject(model.row))",
+                    onPasskey: { Task { await model.choosePasskey() } }, onCard: model.chooseCard, onCancel: model.cancelSigning
+                )
+            } else if model.isShowingPINSheet {
                 PinSheet(
                     stepLabel: "PIN",
                     title: model.row.isAccount ? "PIN of the card you'll tap" : "\(Self.cardName(model.row))'s PIN",
@@ -195,6 +201,7 @@ struct UpdateFlowView: View {
         case .network: "I couldn't reach Stellar. Check your connection and try again. Nothing was sent."
         case .pendingPayment: "A payment is still being checked. Open Send to see how it ended, then try again."
         case .refused(let error): LocalizedStringKey(error.localizedDescription)
+        case .passkey(let message): "\(message)"
         }
     }
 }

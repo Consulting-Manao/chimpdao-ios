@@ -193,7 +193,6 @@ final class ChainSwapService: SwapService {
         async let heldRead = SACClient(client: client).balance(token: request.assetIn.contract, holder: draft.drawer.address, source: source)
         // Devis redemandé juste avant de signer (`runSwap` : « Price moved »).
         async let freshQuote = adapter.quote(request)
-        async let accountCards = mainAccountCards(of: draft.drawer, source: source)
 
         try await frozenCheck
         try PaymentClient.checkBalance(try await heldRead, units: UInt64(request.amountIn))
@@ -212,19 +211,18 @@ final class ChainSwapService: SwapService {
         try BoundsCheck.verify(shown: shown, signed: try adapter.terms(of: call), quotedOut: draft.quote.expectedOutUnits, now: now)
 
         let authorizer: CallAuthorizer
-        let acceptedKeys: [ChipPublicKey]
+        var pocketCard: ChipPublicKey?
         switch draft.drawer.kind {
         case .main:
             authorizer = .account(draft.drawer.address)
-            acceptedKeys = try await accountCards
         case .card:
             guard let key = drawers.cardKey(drawerID: draft.drawer.id) else { throw SwapServiceError.unknownDrawer(draft.drawer.id) }
             authorizer = .pocket(draft.drawer.address)
-            acceptedKeys = [key]
+            pocketCard = key
         }
         do {
             let integration = try await integrations.prepare(
-                call: call, authorizer: authorizer, shape: adapter.authShape(for: fresh), acceptedKeys: acceptedKeys
+                call: call, authorizer: authorizer, shape: adapter.authShape(for: fresh), pocketCard: pocketCard
             )
             return PreparedSwap(draft: draft, integration: integration, firstHopVenue: fresh.firstHopVenue, contract: call.contract)
         } catch {
@@ -259,11 +257,6 @@ final class ChainSwapService: SwapService {
         registry.swapAdapter(id: protocolID)?.swapError(for: error)
     }
 
-    /// Les cartes du Main account (relues sur la chaîne) ; aucune pour le wallet d'une carte.
-    private func mainAccountCards(of drawer: SendDrawer, source: Account) async throws -> [ChipPublicKey] {
-        guard case .main = drawer.kind else { return [] }
-        return try await ChimpAccountClient(client: client, config: config).cards(account: drawer.address, source: source).map(\.publicKey)
-    }
 
     func refreshedIfNeeded(_ prepared: PreparedSwap) async throws -> PreparedSwap {
         guard let integration = prepared.integration else { return try await self.prepare(prepared.draft) }
@@ -279,7 +272,7 @@ final class ChainSwapService: SwapService {
 
     func readCard(for prepared: PreparedSwap) async throws -> SwapCardRead {
         guard let integration = prepared.integration else { throw SwapServiceError.unknownDrawer(prepared.draft.drawer.id) }
-        switch try await signer.readOrSign(digests: [integration.digest], acceptedKeys: integration.acceptedKeys) {
+        switch try await signer.readOrSign(digests: [integration.digest], acceptedKeys: integration.approvers.cards) {
         case .needsPIN(let card):
             let local = drawers.localCard(card.publicKey)
             return SwapCardRead(check: CardCheck(cardName: local.name, cardColor: local.color, usesPin: true, publicKey: card.publicKey), signed: nil)
@@ -287,16 +280,22 @@ final class ChainSwapService: SwapService {
             let local = drawers.localCard(signed.card.publicKey)
             return SwapCardRead(
                 check: CardCheck(cardName: local.name, cardColor: local.color, usesPin: false, publicKey: signed.card.publicKey),
-                signed: SignedSwap(prepared: prepared, cardName: local.name, card: signed)
+                signed: SignedSwap(prepared: prepared, cardName: local.name, approval: .card(signed))
             )
         }
     }
 
     func sign(_ prepared: PreparedSwap, pin: String?, onlyCard: ChipPublicKey?) async throws -> SignedSwap {
         guard let integration = prepared.integration else { throw SwapServiceError.unknownDrawer(prepared.draft.drawer.id) }
-        let keys = onlyCard.map { only in integration.acceptedKeys.filter { $0 == only } } ?? integration.acceptedKeys
+        let keys = onlyCard.map { only in integration.approvers.cards.filter { $0 == only } } ?? integration.approvers.cards
         let signed = try await signer.sign(digests: [integration.digest], acceptedKeys: keys, pin: pin)
-        return SignedSwap(prepared: prepared, cardName: drawers.localCard(signed.card.publicKey).name, card: signed)
+        return SignedSwap(prepared: prepared, cardName: drawers.localCard(signed.card.publicKey).name, approval: .card(signed))
+    }
+
+    func signWithPasskey(_ prepared: PreparedSwap) async throws -> SignedSwap {
+        guard let integration = prepared.integration else { throw SwapServiceError.unknownDrawer(prepared.draft.drawer.id) }
+        let approval = try await drawers.approveWithPasskey(digest: integration.digest, approvers: integration.approvers)
+        return SignedSwap(prepared: prepared, cardName: drawers.approverName(approval), approval: approval)
     }
 
     func knownCard(_ key: ChipPublicKey) -> KnownCard? {
@@ -317,11 +316,11 @@ final class ChainSwapService: SwapService {
 
     func submit(_ signed: SignedSwap, onProgress: @escaping (PaymentProgress) -> Void) async throws -> SwapReceipt {
         let prepared = signed.prepared
-        guard let integration = prepared.integration, let card = signed.card else {
+        guard let integration = prepared.integration, let approval = signed.approval else {
             throw SwapServiceError.unknownDrawer(prepared.draft.drawer.id)
         }
         let trace = try trace(for: signed)
-        let hash = try await integrations.submit(integration, signed: card, trace: trace, feeSigner: feeSigner, onProgress: onProgress)
+        let hash = try await integrations.submit(integration, signed: approval, trace: trace, feeSigner: feeSigner, onProgress: onProgress)
         let receipt = SwapReceipt(
             summary: SwapSummary(prepared.draft), transactionHash: hash, sentAt: .now,
             explorerURL: explorerURL(transactionHash: hash), receivedAmount: await receivedAmount(hash, protocolID: prepared.draft.quote.protocolID, asset: prepared.draft.received)

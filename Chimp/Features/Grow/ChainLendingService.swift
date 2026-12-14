@@ -172,8 +172,6 @@ final class ChainLendingService: VaultService {
     func prepare(_ draft: VaultDraft) async throws -> PreparedVault {
         let (adapter, asset) = try lending()
         let source = try Account(accountId: config.feePayer, sequenceNumber: 0)
-        // Lu pendant les autres lectures (2026-11-05, vitesse).
-        async let accountCards = mainAccountCards(of: draft.drawer, source: source)
         let call: ContractCall
         let shown: SignedTerms
         var allValue: TokenAmount?
@@ -212,18 +210,17 @@ final class ChainLendingService: VaultService {
         try BoundsCheck.verify(shown: shown, signed: try adapter.terms(of: call, allValue: allValue), quotedOut: draft.quote.expectedOut?.units, now: now)
 
         let authorizer: CallAuthorizer
-        let acceptedKeys: [ChipPublicKey]
+        var pocketCard: ChipPublicKey?
         switch draft.drawer.kind {
         case .main:
             authorizer = .account(draft.drawer.address)
-            acceptedKeys = try await accountCards
         case .card:
             guard let key = drawers.cardKey(drawerID: draft.drawer.id) else { throw VaultServiceError.unknownDrawer(draft.drawer.id) }
             authorizer = .pocket(draft.drawer.address)
-            acceptedKeys = [key]
+            pocketCard = key
         }
         do {
-            let integration = try await integrations.prepare(call: call, authorizer: authorizer, shape: adapter.authShape(), acceptedKeys: acceptedKeys)
+            let integration = try await integrations.prepare(call: call, authorizer: authorizer, shape: adapter.authShape(), pocketCard: pocketCard)
             return PreparedVault(draft: draft, integration: integration)
         } catch {
             // La simulation du Main account exécute l'appel : un refus de XOXNO a un nom (liquidité, pause, plafond).
@@ -231,11 +228,6 @@ final class ChainLendingService: VaultService {
         }
     }
 
-    /// Les cartes du Main account (relues sur la chaîne) ; aucune pour le wallet d'une carte.
-    private func mainAccountCards(of drawer: SendDrawer, source: Account) async throws -> [ChipPublicKey] {
-        guard case .main = drawer.kind else { return [] }
-        return try await ChimpAccountClient(client: client, config: config).cards(account: drawer.address, source: source).map(\.publicKey)
-    }
 
     func refreshedIfNeeded(_ prepared: PreparedVault) async throws -> PreparedVault {
         guard let integration = prepared.integration else { return try await self.prepare(prepared.draft) }
@@ -251,7 +243,7 @@ final class ChainLendingService: VaultService {
 
     func readCard(for prepared: PreparedVault) async throws -> VaultCardRead {
         guard let integration = prepared.integration else { throw VaultServiceError.unknownDrawer(prepared.draft.drawer.id) }
-        switch try await signer.readOrSign(digests: [integration.digest], acceptedKeys: integration.acceptedKeys) {
+        switch try await signer.readOrSign(digests: [integration.digest], acceptedKeys: integration.approvers.cards) {
         case .needsPIN(let card):
             let local = drawers.localCard(card.publicKey)
             return VaultCardRead(check: CardCheck(cardName: local.name, cardColor: local.color, usesPin: true, publicKey: card.publicKey), signed: nil)
@@ -259,16 +251,22 @@ final class ChainLendingService: VaultService {
             let local = drawers.localCard(signed.card.publicKey)
             return VaultCardRead(
                 check: CardCheck(cardName: local.name, cardColor: local.color, usesPin: false, publicKey: signed.card.publicKey),
-                signed: SignedVault(prepared: prepared, cardName: local.name, card: signed)
+                signed: SignedVault(prepared: prepared, cardName: local.name, approval: .card(signed))
             )
         }
     }
 
     func sign(_ prepared: PreparedVault, pin: String?, onlyCard: ChipPublicKey?) async throws -> SignedVault {
         guard let integration = prepared.integration else { throw VaultServiceError.unknownDrawer(prepared.draft.drawer.id) }
-        let keys = onlyCard.map { only in integration.acceptedKeys.filter { $0 == only } } ?? integration.acceptedKeys
+        let keys = onlyCard.map { only in integration.approvers.cards.filter { $0 == only } } ?? integration.approvers.cards
         let signed = try await signer.sign(digests: [integration.digest], acceptedKeys: keys, pin: pin)
-        return SignedVault(prepared: prepared, cardName: drawers.localCard(signed.card.publicKey).name, card: signed)
+        return SignedVault(prepared: prepared, cardName: drawers.localCard(signed.card.publicKey).name, approval: .card(signed))
+    }
+
+    func signWithPasskey(_ prepared: PreparedVault) async throws -> SignedVault {
+        guard let integration = prepared.integration else { throw VaultServiceError.unknownDrawer(prepared.draft.drawer.id) }
+        let approval = try await drawers.approveWithPasskey(digest: integration.digest, approvers: integration.approvers)
+        return SignedVault(prepared: prepared, cardName: drawers.approverName(approval), approval: approval)
     }
 
     func knownCard(_ key: ChipPublicKey) -> KnownCard? {
@@ -284,12 +282,12 @@ final class ChainLendingService: VaultService {
 
     func submit(_ signed: SignedVault, onProgress: @escaping (PaymentProgress) -> Void) async throws -> VaultReceipt {
         let prepared = signed.prepared
-        guard let integration = prepared.integration, let card = signed.card else {
+        guard let integration = prepared.integration, let approval = signed.approval else {
             throw VaultServiceError.unknownDrawer(prepared.draft.drawer.id)
         }
         let (adapter, _) = try lending()
         let trace = try Self.trace(of: prepared, integration: integration, asset: adapter.asset.contract)
-        let hash = try await integrations.submit(integration, signed: card, trace: trace, feeSigner: feeSigner, onProgress: onProgress)
+        let hash = try await integrations.submit(integration, signed: approval, trace: trace, feeSigner: feeSigner, onProgress: onProgress)
         let value = try? await client.transactionReturnValue(hash)
         let receipt = VaultReceipt(
             summary: VaultSummary(prepared.draft), transactionHash: hash, sentAt: .now, explorerURL: explorerURL(transactionHash: hash),

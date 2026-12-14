@@ -9,11 +9,11 @@ protocol UpdatesService {
     /// Relu sur la chaîne juste avant la vérification : déjà à jour (rien à signer), ou à faire.
     func check(_ target: UpdateTarget) async throws -> UpdateRun.Preflight
     /// Route lue sur la chaîne et autorisation préparée, avant le tap.
-    func prepare(_ target: UpdateTarget, acceptedKeys: [ChipPublicKey]) async throws -> PreparedUpdate
+    func prepare(_ target: UpdateTarget, pocketCard: ChipPublicKey?) async throws -> PreparedUpdate
     /// L'autorisation préparée expire-t-elle bientôt ? Alors on la prépare de nouveau avant le tap.
     func needsRefresh(_ prepared: PreparedUpdate) async throws -> Bool
     /// Envoi, puis relecture du contrat.
-    func send(_ prepared: PreparedUpdate, signed: CardSignatures) async throws -> UpdateOutcome
+    func send(_ prepared: PreparedUpdate, signed: Approval) async throws -> UpdateOutcome
 }
 
 /// Branché sur `Core/` : lectures et simulations sur le réseau de la session, envoi **uniquement** via le serveur de frais.
@@ -41,15 +41,15 @@ struct ChainUpdatesService: UpdatesService {
         try await updates.check(target)
     }
 
-    func prepare(_ target: UpdateTarget, acceptedKeys: [ChipPublicKey]) async throws -> PreparedUpdate {
-        try await updates.prepare(target, acceptedKeys: acceptedKeys)
+    func prepare(_ target: UpdateTarget, pocketCard: ChipPublicKey?) async throws -> PreparedUpdate {
+        try await updates.prepare(target, pocketCard: pocketCard)
     }
 
     func needsRefresh(_ prepared: PreparedUpdate) async throws -> Bool {
         SorobanAuth.needsRefresh(expirationLedger: prepared.call.expirationLedger, currentLedger: try await client.latestLedger())
     }
 
-    func send(_ prepared: PreparedUpdate, signed: CardSignatures) async throws -> UpdateOutcome {
+    func send(_ prepared: PreparedUpdate, signed: Approval) async throws -> UpdateOutcome {
         try await updates.send(prepared, signed: signed, feeSigner: feeSigner)
     }
 }
@@ -86,12 +86,19 @@ final class MockUpdatesService: UpdatesService, @unchecked Sendable {
     private(set) var code: [String: ContractExecutable] = [:]
     /// Wallets de cartes `Manual` (les autres suivent la flotte).
     private let manualPockets: Set<String>
+    /// Qui approuve pour le Main account, comme `cards()` et `passkeys()` sur la chaîne.
+    private let mainApprovers: Approvers
     private(set) var sendCount = 0
 
-    init(scenario: Scenario = .accountUpdate, manualPockets: Set<String> = [], delay: Duration = .milliseconds(500)) {
+    init(
+        scenario: Scenario = .accountUpdate, manualPockets: Set<String> = [],
+        mainApprovers: Approvers = Approvers(cards: [MockChipReader.secp256k1Key, MockChipReader.p256Key]),
+        delay: Duration = .milliseconds(500)
+    ) {
         self.scenario = scenario
         self.delay = delay
         self.manualPockets = manualPockets
+        self.mainApprovers = mainApprovers
     }
 
     private var fleet: Fleet {
@@ -135,7 +142,7 @@ final class MockUpdatesService: UpdatesService, @unchecked Sendable {
         }
     }
 
-    func prepare(_ target: UpdateTarget, acceptedKeys: [ChipPublicKey]) async throws -> PreparedUpdate {
+    func prepare(_ target: UpdateTarget, pocketCard: ChipPublicKey?) async throws -> PreparedUpdate {
         try await Task.sleep(for: delay)
         let route: PreparedUpdate.Route = target.kind == .pocket ? .pocketUpgrade : .accountHop
         let (root, legs) = try ContractUpdateClient.calls(
@@ -152,17 +159,20 @@ final class MockUpdatesService: UpdatesService, @unchecked Sendable {
         )
         let call = PreparedIntegrationCall(
             authorizer: authorizer, call: root, entry: declared.entry, digest: declared.digest,
-            expirationLedger: declared.expirationLedger, preparedAtLedger: 1_000, acceptedKeys: acceptedKeys
+            expirationLedger: declared.expirationLedger, preparedAtLedger: 1_000,
+            approvers: pocketCard.map { Approvers(cards: [$0]) } ?? mainApprovers
         )
         return PreparedUpdate(target: target, route: route, factory: Self.fleetFactory, call: call)
     }
 
     func needsRefresh(_ prepared: PreparedUpdate) async throws -> Bool { false }
 
-    func send(_ prepared: PreparedUpdate, signed: CardSignatures) async throws -> UpdateOutcome {
+    func send(_ prepared: PreparedUpdate, signed: Approval) async throws -> UpdateOutcome {
         try await Task.sleep(for: delay)
         sendCount += 1
-        guard prepared.call.acceptedKeys.contains(signed.card.publicKey) else { throw ChipError.cardNotAccepted(tapped: signed.card.publicKey) }
+        if case .card(let tapped) = signed, !prepared.call.approvers.cards.contains(tapped.card.publicKey) {
+            throw ChipError.cardNotAccepted(tapped: tapped.card.publicKey)
+        }
         if scenario == .notConfirmedYet {
             throw UpdateError.unverified(hash: prepared.target.wasmHash, transactionHash: String(repeating: "e", count: 64))
         }

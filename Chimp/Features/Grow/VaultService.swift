@@ -171,13 +171,15 @@ struct PreparedVault: Equatable {
 
 struct SignedVault: Equatable {
     let prepared: PreparedVault
+    /// Qui a signé : nom local de la carte, ou « your passkey ».
     let cardName: String
-    let card: CardSignatures?
+    /// Qui a approuvé, carte ou passkey (vrai service) ; `nil` dans le service factice.
+    let approval: Approval?
 
-    init(prepared: PreparedVault, cardName: String, card: CardSignatures? = nil) {
+    init(prepared: PreparedVault, cardName: String, approval: Approval? = nil) {
         self.prepared = prepared
         self.cardName = cardName
-        self.card = card
+        self.approval = approval
     }
 }
 
@@ -310,6 +312,8 @@ protocol VaultService {
     func refreshedIfNeeded(_ prepared: PreparedVault) async throws -> PreparedVault
     func readCard(for prepared: PreparedVault) async throws -> VaultCardRead
     func sign(_ prepared: PreparedVault, pin: String?, onlyCard: ChipPublicKey?) async throws -> SignedVault
+    /// Main : une de ses passkeys approuve (feuille du système).
+    func signWithPasskey(_ prepared: PreparedVault) async throws -> SignedVault
     func knownCard(_ key: ChipPublicKey) -> KnownCard?
     /// Après le tap. Toute erreur est un `PaymentFailure` : l'issue se vérifie avec `check`.
     /// La trace que l'envoi suivra, connue **avant** l'envoi : gardée sur le téléphone dès le retour de la carte (revue

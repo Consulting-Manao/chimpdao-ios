@@ -236,7 +236,7 @@ struct SendErrorTests {
         )
         let payment = PreparedPayment(
             authorizer: .account(account), token: token, destination: MockSendService.mayaAddress, units: 10_000_000,
-            entry: declared.entry, digest: declared.digest, expirationLedger: 1120, preparedAtLedger: 1000, acceptedKeys: acceptedKeys
+            entry: declared.entry, digest: declared.digest, expirationLedger: 1120, preparedAtLedger: 1000, approvers: Approvers(cards: acceptedKeys)
         )
         let drawer = SendDrawer(id: "main", kind: .main, address: account, balances: [.xlm: 10], usesPin: true)
         let draft = SendDraft(

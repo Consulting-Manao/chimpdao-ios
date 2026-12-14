@@ -67,6 +67,7 @@ struct SwapReviewView: View {
                 set: { isPresented in if !isPresented { model.cancelSigning() } }
             ),
             height: model.currentSigningStep == .pin ? ChimpSize.sheetHeight : ChimpSize.cardTapSheetHeight,
+            fitsContent: model.stage == .choosingApprover,
             isDismissDisabled: model.isSigningLocked
         ) {
             signingSheet
@@ -211,7 +212,11 @@ struct SwapReviewView: View {
         case let .card(name, color):
             ChimpNoticeBanner(text: "Only your \(name) card can sign. The \(draft.given.code) is in its own wallet.", marker: .card(color))
         case .main:
-            ChimpNoticeBanner(text: "Any of your cards can sign. The \(draft.given.code) is in Main.", marker: .card(.banana))
+            switch draft.drawer.approval {
+            case .card: ChimpNoticeBanner(text: "Any of your cards can sign. The \(draft.given.code) is in Main.", marker: .card(.banana))
+            case .passkey: ChimpNoticeBanner(text: "Your passkey signs. The \(draft.given.code) is in Main.")
+            case .choice: ChimpNoticeBanner(text: "Any of your cards or passkeys can sign. The \(draft.given.code) is in Main.")
+            }
         }
     }
 
@@ -223,6 +228,7 @@ struct SwapReviewView: View {
         case .priceMoved: "The price moved. Nothing was signed."
         case .implausibleQuote: "The new price doesn't look right, so I won't sign it. Nothing was signed. Try again in a minute."
         case .frozen(let asset): "\(asset.issuerName ?? String(localized: "The issuer")) froze the \(asset.code) in \(draft.drawer.title). Nothing was signed."
+        case .passkey(let message): "\(message)"
         case .other: "Couldn't get ready to swap. Nothing was signed. Check your connection and try again."
         }
     }
@@ -250,7 +256,9 @@ struct SwapReviewView: View {
 
     @ViewBuilder
     private var signingSheet: some View {
-        if let draft = model.draft, let step = model.currentSigningStep {
+        if model.stage == .choosingApprover, let draft = model.draft {
+            ApproveWithSheet(what: whatIsSigned(draft), onPasskey: model.choosePasskey, onCard: model.chooseCard, onCancel: model.cancelSigning)
+        } else if let draft = model.draft, let step = model.currentSigningStep {
             switch step {
             case .pin:
                 PinSheet(

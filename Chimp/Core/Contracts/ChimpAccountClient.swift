@@ -211,6 +211,14 @@ struct ChimpAccountClient {
         }
     }
 
+    /// Qui peut approuver pour le Main : ses cartes et celles de ses passkeys que cette app peut faire signer, lues
+    /// ensemble. La seule lecture de « qui signe » ; rien de local ne fait foi.
+    func approvers(account: String, source: Account) async throws -> Approvers {
+        async let cards = self.cards(account: account, source: try PocketClient.copy(source))
+        async let passkeys = self.passkeys(account: account, source: try PocketClient.copy(source))
+        return Approvers(cards: try await cards.map(\.publicKey), passkeys: PasskeyMainSigning.usable(try await passkeys))
+    }
+
     /// `Vec<PasskeySigner { credential_id, key, rp_id_hash }>`. Une forme inattendue est une erreur,
     /// jamais une liste raccourcie : une passkey qu'on n'aurait pas su lire ferait refuser à tort une
     /// connexion légitime.

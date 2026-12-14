@@ -296,7 +296,7 @@ struct SendOutcomeTests {
         #expect(context.drawers[0].kind == .main)
         #expect(context.drawers[0].balance(of: .xlm) == 999)
         #expect(context.drawers[0].usesPin)
-        #expect(context.drawers[0].signers == .cards, "Sans passkey : les cartes, comme avant")
+        #expect(context.drawers[0].approval == .card, "Sans passkey : une carte, comme avant")
         #expect(context.drawers[1].usesPin, "Infineon : PIN")
         #expect(!context.drawers[2].usesPin, "DUOX : jamais de PIN")
         #expect(context.drawers[1].title == "Banana's wallet")

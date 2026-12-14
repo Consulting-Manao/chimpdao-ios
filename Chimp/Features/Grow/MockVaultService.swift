@@ -131,6 +131,11 @@ final class MockVaultService: VaultService {
         return VaultCardRead(check: read.check, signed: read.signed.map { SignedVault(prepared: prepared, cardName: $0.cardName) })
     }
 
+    func signWithPasskey(_ prepared: PreparedVault) async throws -> SignedVault {
+        try await Task.sleep(for: .milliseconds(600))
+        return SignedVault(prepared: prepared, cardName: String(localized: "your passkey"))
+    }
+
     func sign(_ prepared: PreparedVault, pin: String?, onlyCard: ChipPublicKey?) async throws -> SignedVault {
         signCount += 1
         if let error = nextSignError {

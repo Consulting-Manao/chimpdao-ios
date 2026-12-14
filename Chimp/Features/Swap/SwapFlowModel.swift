@@ -65,6 +65,8 @@ final class SwapFlowModel {
         case protocolUnavailable
         /// L'émetteur a gelé cet actif dans ce tiroir (relu juste avant de signer).
         case frozen(SendAsset)
+        /// La passkey n'a pas approuvé : la phrase à montrer.
+        case passkey(String)
         /// Réseau, serveur, refus inattendu.
         case other
     }
@@ -104,6 +106,8 @@ final class SwapFlowModel {
     private(set) var cardCheck: CardCheck?
     private var prepared: PreparedSwap?
     /// Préparation lancée par « Looks good », encore en cours (le PIN se tape pendant ce temps).
+    /// Une passkey du Main approuve, pas une carte (choisie, ou le Main n'a que des passkeys).
+    private var approvesWithPasskey = false
     private var preparation: Task<PreparedSwap, Error>?
     private(set) var signed: SignedSwap?
     private(set) var preparationIssue: PreparationIssue?
@@ -424,13 +428,13 @@ final class SwapFlowModel {
     var isSigningLocked: Bool {
         switch stage {
         case .preparing, .scanning, .sending, .checking, .finished: true
-        case .idle, .enteringPin, .waitingForTap, .wrongCard: false
+        case .idle, .choosingApprover, .enteringPin, .waitingForTap, .wrongCard: false
         }
     }
 
     var isSigningSheetPresented: Bool {
         switch stage {
-        case .enteringPin, .waitingForTap, .scanning: true
+        case .choosingApprover, .enteringPin, .waitingForTap, .scanning: true
         default: false
         }
     }
@@ -469,10 +473,11 @@ final class SwapFlowModel {
         // Si le PIN vient d'abord, son pavé s'ouvre tout de suite : la préparation se fait pendant la saisie.
         let task = Task { try await service.prepare(draft) }
         preparation = task
-        if signingSteps.first == .pin {
-            beginSigning()
-        } else {
-            stage = .preparing
+        approvesWithPasskey = draft.drawer.approval == .passkey
+        switch draft.drawer.approval {
+        case .choice: stage = .choosingApprover
+        case .card where signingSteps.first == .pin: beginSigning()
+        case .card, .passkey: stage = .preparing
         }
         Task {
             do {
@@ -480,7 +485,7 @@ final class SwapFlowModel {
                 guard preparation == task else { return }
                 prepared = ready
                 preparation = nil
-                if stage == .preparing { beginSigning() }
+                if stage == .preparing { approvesWithPasskey ? approveWithPasskey() : beginSigning() }
             } catch {
                 // Annulée par « Cancel » : `cancelSigning` a déjà tout remis à zéro.
                 guard preparation == task else { return }
@@ -547,6 +552,54 @@ final class SwapFlowModel {
     func changeAmount() {
         guard stage == .idle else { return }
         isReviewPresented = false
+    }
+
+    /// « A card » : la suite habituelle (PIN, tap), la préparation continue derrière.
+    func chooseCard() {
+        guard stage == .choosingApprover else { return }
+        if prepared != nil || signingSteps.first == .pin {
+            beginSigning()
+        } else {
+            stage = .preparing
+        }
+    }
+
+    /// « A passkey » : la feuille du système dès que l'appel est prêt.
+    func choosePasskey() {
+        guard stage == .choosingApprover else { return }
+        approvesWithPasskey = true
+        if prepared != nil {
+            approveWithPasskey()
+        } else {
+            stage = .preparing
+        }
+    }
+
+    /// Autorisation refaite si elle arrive à expiration, puis la feuille des passkeys, puis l'envoi. Annulée : retour à
+    /// la vérification, sans message ; rien n'est parti.
+    private func approveWithPasskey() {
+        guard let current = prepared else { return }
+        stage = .preparing
+        Task {
+            do {
+                let fresh = try await service.refreshedIfNeeded(current)
+                prepared = fresh
+                let signed = try await service.signWithPasskey(fresh)
+                self.signed = signed
+                await send(signed)
+            } catch {
+                resetSigning()
+                if let error = error as? PasskeyError {
+                    guard error.fault != .cancelled else { return }
+                    preparationIssue = .passkey(PasskeyChangeModel.message(for: error, signing: true))
+                } else if Self.preparationIssue(for: error) == .priceMoved {
+                    await priceDidMove()
+                } else {
+                    preparationIssue = Self.preparationIssue(for: error)
+                }
+                technicalDetails = SendFlowModel.details(error)
+            }
+        }
     }
 
     private func beginSigning() {
@@ -684,7 +737,7 @@ final class SwapFlowModel {
     /// « Cancel » ou feuille fermée : retour à la vérification, rien n'a été signé. Impossible pendant un scan.
     func cancelSigning() {
         switch stage {
-        case .enteringPin, .waitingForTap, .wrongCard:
+        case .choosingApprover, .enteringPin, .waitingForTap, .wrongCard:
             resetSigning()
         default:
             break
@@ -890,6 +943,8 @@ enum SwapOutcome: Equatable {
 enum SwapStage: Equatable {
     case idle
     case preparing
+    /// Main avec cartes et passkeys : laquelle approuve.
+    case choosingApprover
     case enteringPin
     case waitingForTap(SigningStep)
     case scanning(SigningStep)

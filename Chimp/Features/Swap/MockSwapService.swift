@@ -136,6 +136,11 @@ final class MockSwapService: SwapService {
         return SwapCardRead(check: read.check, signed: read.signed.map { SignedSwap(prepared: prepared, cardName: $0.cardName) })
     }
 
+    func signWithPasskey(_ prepared: PreparedSwap) async throws -> SignedSwap {
+        try await Task.sleep(for: .milliseconds(600))
+        return SignedSwap(prepared: prepared, cardName: String(localized: "your passkey"))
+    }
+
     func sign(_ prepared: PreparedSwap, pin: String?, onlyCard: ChipPublicKey?) async throws -> SignedSwap {
         signCount += 1
         if let error = nextSignError {

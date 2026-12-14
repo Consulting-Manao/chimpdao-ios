@@ -88,10 +88,10 @@ enum AuthorizedCall {
         return only
     }
 
-    /// Après le tap : la signature de la carte va dans l'entrée (`envelope` : `ChipAuth` tel quel pour une Pocket,
-    /// `AccountAuth { auth, key }` pour un compte), une transaction neuve (source = payeur de frais) porte l'entrée signée,
-    /// elle est simulée (`enforce`) et assemblée (`prepareTransaction`). Infineon : `recovery_id` cherché par simulation
-    /// (refus = `rejectionCodes`). Rien n'est envoyé : suivre avec `refitAndSubmit`.
+    /// Après l'approbation : sa signature va dans l'entrée (`Approval.signature`, refusée si elle ne vient pas de
+    /// `approvers`), une transaction neuve (source = payeur de frais) porte l'entrée signée, elle est simulée (`enforce`,
+    /// `prepareTransaction` du terminal) et assemblée. Carte secp256k1 : `recovery_id` cherché par simulation (refus
+    /// `#201` Pocket, `#301` compte). Rien n'est envoyé : suivre avec `refitAndSubmit`.
     static func assembled(
         client: SorobanClient,
         source: Account,
@@ -99,63 +99,21 @@ enum AuthorizedCall {
         function: String,
         arguments: [SCValXDR],
         entry: SorobanAuthorizationEntryXDR,
-        curve: ChipCurve,
-        signature: ChipSignedDigest,
-        rejectionCodes: Set<Int>,
-        envelope: @escaping (SCValXDR) -> SCValXDR
+        approval: Approval,
+        approvers: Approvers,
+        pocket: Bool = false
     ) async throws -> Transaction {
-        let build = { (chipAuth: SCValXDR) async throws -> Transaction in
-            try await assembled(
-                client: client, source: source, contract: contract, function: function, arguments: arguments,
-                entry: entry, signature: envelope(chipAuth)
+        let build = { (recoveryID: UInt32) async throws -> Transaction in
+            let signature = try approval.signature(approvers: approvers, pocket: pocket, recoveryID: recoveryID)
+            let transaction = try client.contractCall(
+                source: try PocketClient.copy(source), contract: contract, function: function,
+                arguments: arguments, auth: [try SorobanAuth.restamped(entry, signature: signature)]
             )
+            try client.assemble(transaction, with: try await client.simulate(transaction))
+            return transaction
         }
-        switch (curve, signature) {
-        case (.secp256k1, .secp256k1(let bytes)):
-            return try await RecoveryIDSearch.first(rejectionCodes: rejectionCodes) { recoveryID in
-                try await build(try ChipAuthEncoding.chipAuthSecp256k1(signature: bytes, recoveryID: recoveryID))
-            }.result
-        case (.p256, .p256(let bytes, let rndB)):
-            return try await build(try ChipAuthEncoding.chipAuthSecp256r1(signature: bytes, rndB: rndB))
-        default:
-            throw ChipError.malformedResponse("the signature doesn't match the card's curve")
-        }
-    }
-
-    /// Même chose pour une **passkey** du compte : `AccountAuth { key, Webauthn {…} }` dans l'entrée (CLIENT-INTEGRATION
-    /// §4), sans recherche de `recovery_id` (P-256, signature déjà en low-S).
-    static func assembled(
-        client: SorobanClient,
-        source: Account,
-        contract: String,
-        function: String,
-        arguments: [SCValXDR],
-        entry: SorobanAuthorizationEntryXDR,
-        passkey: PasskeySignature
-    ) async throws -> Transaction {
-        try await assembled(
-            client: client, source: source, contract: contract, function: function, arguments: arguments,
-            entry: entry, signature: try passkey.accountAuth()
-        )
-    }
-
-    /// L'entrée porte sa signature ; une transaction neuve (source = payeur de frais) la porte, simulée en mode `enforce`
-    /// (une entrée signée est jointe, `prepareTransaction` du terminal) et assemblée.
-    private static func assembled(
-        client: SorobanClient,
-        source: Account,
-        contract: String,
-        function: String,
-        arguments: [SCValXDR],
-        entry: SorobanAuthorizationEntryXDR,
-        signature: SCValXDR
-    ) async throws -> Transaction {
-        let signed = try SorobanAuth.restamped(entry, signature: signature)
-        let transaction = try client.contractCall(
-            source: try PocketClient.copy(source), contract: contract, function: function,
-            arguments: arguments, auth: [signed]
-        )
-        try client.assemble(transaction, with: try await client.simulate(transaction))
-        return transaction
+        guard approval.needsRecoveryID else { return try await build(0) }
+        let codes = pocket ? RecoveryIDSearch.RejectionCode.pocket : RecoveryIDSearch.RejectionCode.account
+        return try await RecoveryIDSearch.first(rejectionCodes: codes, attempt: build).result
     }
 }

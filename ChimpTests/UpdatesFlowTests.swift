@@ -138,9 +138,10 @@ struct UpdatesFlowTests {
     func accountUpdate() async throws {
         let service = MockUpdatesService(scenario: .accountUpdate, delay: .milliseconds(10))
         let model = try #require(await flow(service))
-        #expect(Set(model.acceptedKeys.map(\.hex)) == [k1, r1])
+        #expect(model.pocketCard == nil)
         #expect(model.usesPIN)
         await model.start()
+        #expect(Set(model.prepared?.call.approvers.cards.map(\.hex) ?? []) == [k1, r1])
         #expect(model.isShowingPINSheet)
         #expect(model.prepared?.route == .accountHop)
         model.pinEntered("1234")
@@ -196,7 +197,7 @@ struct UpdatesFlowTests {
     func pocketUpdate() async throws {
         let service = MockUpdatesService(scenario: .accountAndCard, manualPockets: [Self.bananaPocket], delay: .zero)
         let model = try #require(await flow(service, row: 1))
-        #expect(model.acceptedKeys.map(\.hex) == [k1])
+        #expect(model.pocketCard?.hex == k1)
         #expect(model.usesPIN)
         await model.start()
         #expect(model.prepared?.route == .pocketUpgrade)

@@ -29,70 +29,41 @@ extension CardMembershipClient {
         let account: String
         let change: PasskeyChange
         let authorization: AuthorizedCall.AccountEntry
-        /// Les cartes du compte (`cards()`) : chacune peut signer.
-        let acceptedKeys: [ChipPublicKey]
-        /// Les passkeys du compte que cette app peut faire signer.
-        let passkeys: [PasskeySigner]
+        /// Cartes et passkeys du compte : chacun peut approuver.
+        let approvers: Approvers
 
         var digest: Data { authorization.digest }
     }
 
-    /// Avant la signature : `cards()` et `passkeys()` du compte, puis simulation de l'appel (ordre 2). Rien n'est signé
-    /// ni envoyé.
+    /// Avant l'approbation : cartes et passkeys du compte, puis simulation de l'appel (ordre 2). Rien n'est signé ni
+    /// envoyé.
     func preparePasskeyChange(account: String, change: PasskeyChange) async throws -> PreparedPasskeyChange {
         let source = try await client.account(config.feePayer)
-        let accounts = ChimpAccountClient(client: client, config: config)
-        let members = try await accounts.cards(account: account, source: try PocketClient.copy(source)).map(\.publicKey)
-        let passkeys = try await accounts.passkeys(account: account, source: try PocketClient.copy(source))
+        async let approvers = accounts.approvers(account: account, source: source)
         let authorization = try await AuthorizedCall.prepareAccountEntry(
             client: client, source: source, account: account, contract: account, function: change.function,
             arguments: try change.arguments(), passphrase: config.passphrase
         )
-        return PreparedPasskeyChange(
-            account: account, change: change, authorization: authorization, acceptedKeys: members,
-            passkeys: PasskeyMainSigning.usable(passkeys)
-        )
+        return PreparedPasskeyChange(account: account, change: change, authorization: authorization, approvers: try await approvers)
     }
 
     func needsRefresh(_ prepared: PreparedPasskeyChange) async throws -> Bool {
         SorobanAuth.needsRefresh(expirationLedger: prepared.authorization.expirationLedger, currentLedger: try await client.latestLedger())
     }
 
-    /// Après la signature : `AccountAuth` dans l'entrée (carte : `recovery_id` cherché par simulation ; passkey :
-    /// `Webauthn`), frais par le serveur de frais, envoi. Renvoie le hash. Un signataire que le compte ne liste pas est
-    /// refusé sans rien envoyer.
-    func submitPasskeyChange(_ prepared: PreparedPasskeyChange, signed: MainSignature, feeSigner: FeeSigner) async throws -> String {
-        let source = try await client.account(config.feePayer)
-        let arguments = try prepared.change.arguments()
-        let transaction: Transaction
-        switch signed {
-        case .card(let signed):
-            guard prepared.acceptedKeys.contains(signed.card.publicKey) else {
-                throw ChipError.cardNotAccepted(tapped: signed.card.publicKey)
-            }
-            guard signed.signatures.count == 1, let signature = signed.signatures.first else {
-                throw ChipError.malformedResponse("expected 1 signature, got \(signed.signatures.count)")
-            }
-            transaction = try await AuthorizedCall.assembled(
-                client: client, source: source, contract: prepared.account, function: prepared.change.function,
-                arguments: arguments, entry: prepared.authorization.entry, curve: signed.card.curve, signature: signature,
-                rejectionCodes: RecoveryIDSearch.RejectionCode.account,
-                envelope: { ChipAuthEncoding.accountAuth(publicKey: signed.card.publicKey, chipAuth: $0) }
-            )
-        case .passkey(let signed):
-            guard prepared.passkeys.contains(where: { $0.publicKey == signed.key }) else {
-                throw PasskeyError.invalid("that passkey isn't on this account")
-            }
-            transaction = try await AuthorizedCall.assembled(
-                client: client, source: source, contract: prepared.account, function: prepared.change.function,
-                arguments: arguments, entry: prepared.authorization.entry, passkey: signed
-            )
-        }
+    /// Après l'approbation : elle va dans l'entrée (`AuthorizedCall.assembled`), frais par le serveur de frais, envoi.
+    /// Renvoie le hash.
+    func submitPasskeyChange(_ prepared: PreparedPasskeyChange, signed: Approval, feeSigner: FeeSigner) async throws -> String {
+        let transaction = try await AuthorizedCall.assembled(
+            client: client, source: try await client.account(config.feePayer), contract: prepared.account,
+            function: prepared.change.function, arguments: try prepared.change.arguments(),
+            entry: prepared.authorization.entry, approval: signed, approvers: prepared.approvers
+        )
         return try await client.refitAndSubmit(transaction, feeSigner: feeSigner)
     }
 
     /// `passkeys()` du compte, la seule source de vérité.
     func passkeys(account: String) async throws -> [PasskeySigner] {
-        try await ChimpAccountClient(client: client, config: config).passkeys(account: account, source: try await client.account(config.feePayer))
+        try await accounts.passkeys(account: account, source: try await client.account(config.feePayer))
     }
 }

@@ -30,7 +30,7 @@ struct IntegrationSigningTests {
         let call = try pocketSwap()
         let invocation = try IntegrationCallClient.declaredInvocation(call: call, authorizer: .pocket(pocket), shape: shape)
         return try IntegrationCallClient.declaredPocketCall(
-            call, pocket: pocket, invocation: invocation, passphrase: passphrase, currentLedger: 1000, nonce: nonce, acceptedKeys: [card]
+            call, pocket: pocket, invocation: invocation, passphrase: passphrase, currentLedger: 1000, nonce: nonce, card: card
         )
     }
 
@@ -41,22 +41,34 @@ struct IntegrationSigningTests {
         #expect(prepared.digest.hexString == "0e3176cd23b3e619a3ad7cd9ed4a2606c832457b68916ede9596443c17a2c89a")
         #expect(prepared.expirationLedger == 1120)
         #expect(prepared.preparedAtLedger == 1000)
-        #expect(prepared.acceptedKeys == [card])
+        #expect(prepared.approvers == Approvers(cards: [card]))
         #expect(prepared.nonce == 1_234_567_890_123_456_789)
     }
 
-    @Test("Enveloppe et code de refus : ChipAuth et #201 pour une Pocket, AccountAuth et #301 pour le Main account")
+    @Test("Enveloppe : ChipAuth pour une Pocket, AccountAuth pour le Main ; une passkey ou une carte étrangère ne signent rien")
     func envelopes() throws {
         let chipAuth = try ChipAuthEncoding.chipAuthSecp256k1(signature: Data(repeating: 0x11, count: 64), recoveryID: 1)
-        let pocketCall = try prepared()
-        #expect(try base64(pocketCall.envelope(chipAuth, card: card)) == base64(chipAuth))
-        #expect(pocketCall.rejectionCodes == RecoveryIDSearch.RejectionCode.pocket)
-        let accountCall = PreparedIntegrationCall(
-            authorizer: .account(account), call: pocketCall.call, entry: pocketCall.entry, digest: pocketCall.digest,
-            expirationLedger: 1120, preparedAtLedger: 1000, acceptedKeys: [card]
-        )
-        #expect(try base64(accountCall.envelope(chipAuth, card: card)) == base64(ChipAuthEncoding.accountAuth(publicKey: card, chipAuth: chipAuth)))
-        #expect(accountCall.rejectionCodes == RecoveryIDSearch.RejectionCode.account)
+        let tapped = Approval.card(CardSignatures(
+            card: ChipKeyInfo(kind: .infineon2Go, publicKey: card, pinActive: true), signatures: [.secp256k1(signature: Data(repeating: 0x11, count: 64))]
+        ))
+        let only = Approvers(cards: [card])
+        #expect(try base64(tapped.signature(approvers: only, pocket: true, recoveryID: 1)) == base64(chipAuth))
+        #expect(try base64(tapped.signature(approvers: only, pocket: false, recoveryID: 1))
+            == base64(ChipAuthEncoding.accountAuth(publicKey: card, chipAuth: chipAuth)))
+        #expect(throws: ChipError.cardNotAccepted(tapped: card)) {
+            try tapped.signature(approvers: Approvers(cards: [MockChipReader.p256Key]), pocket: false, recoveryID: 1)
+        }
+        let key = Data([0x04]) + Data(repeating: 9, count: 64)
+        let passkey = Approval.passkey(PasskeySignature(
+            key: key, assertion: PasskeyAssertion(credentialID: Data([1]), authenticatorData: Data(count: 37), clientDataJSON: Data("{}".utf8), signature: Data(count: 64), userHandle: nil)
+        ))
+        let main = Approvers(cards: [card], passkeys: [PasskeySigner(publicKey: key, credentialID: Data([1]), relyingPartyIDHash: Data(count: 32))])
+        #expect(throws: PasskeyError.self, "Une Pocket ne prend jamais de passkey") {
+            try passkey.signature(approvers: main, pocket: true, recoveryID: 0)
+        }
+        #expect(throws: PasskeyError.self, "Une passkey que le compte ne liste pas") {
+            try passkey.signature(approvers: only, pocket: false, recoveryID: 0)
+        }
     }
 
     @Test("Nonce neuf à chaque préparation : deux préparations du même swap n'ont ni le même nonce ni le même digest")

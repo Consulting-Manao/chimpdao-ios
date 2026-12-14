@@ -56,10 +56,10 @@ struct PasskeyMainSigningStory {
         let payments = PaymentClient(client: client, config: config)
         let xlm = try #require(try SACClient.stellarAssets(config: config).first { $0.code == "XLM" }?.contract)
         let payment = try await payments.prepareFromAccount(account: born.account, token: xlm, destination: config.feePayer, units: 0)
-        #expect(payment.acceptedKeys.isEmpty && payment.passkeys.map(\.publicKey) == [second])
-        let signed = try await PasskeyMainSigning.sign(digest: payment.digest, passkeys: payment.passkeys, authenticator: authenticator)
+        #expect(payment.approvers.route == .passkey && payment.approvers.passkeys.map(\.publicKey) == [second])
+        let approval = try await PasskeyMainSigning.sign(digest: payment.digest, approvers: payment.approvers, authenticator: authenticator)
         // `submit` attend la confirmation : un hash rendu est une transaction incluse et réussie.
-        let hash = try await payments.submit(payment, signed: .passkey(signed), feeSigner: WorkerFeeSigner(url: config.feeSignerURL))
+        let hash = try await payments.submit(payment, signed: approval, feeSigner: WorkerFeeSigner(url: config.feeSignerURL))
         #expect(hash.count == 64)
         #expect(authenticator.signedWith == [first, second, second])
     }

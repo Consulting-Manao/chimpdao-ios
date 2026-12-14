@@ -21,6 +21,8 @@ struct AddCardProblem: Equatable {
         case notTheChosenCard(String)
         /// Réseau (avant toute signature) : réessayer.
         case network
+        /// La passkey n'a pas approuvé : la phrase à montrer.
+        case passkey(String)
     }
 
     let kind: Kind
@@ -156,10 +158,10 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
     private var linkSignature: ChipSignedDigest?
     private var linkTask: Task<Void, Never>?
     private var prepared: CardMembershipClient.PreparedAddCard?
-    private var memberSignature: CardSignatures?
+    private var memberSignature: Approval?
     /// `add_card` envoyé depuis ce téléphone (hash, carte qui a dit oui), gardé pour l'historique jusqu'à la confirmation,
     /// même à travers un « Try again ». Une cérémonie reprise sans ce hash : l'historique le relira sur la chaîne.
-    private var admission: (hash: String, approvedBy: String)?
+    private var admission: (hash: String, approvedBy: String?)?
     private var isRunning = false
     /// Nombre de cartes du compte une fois la nouvelle entrée (G3), s'il est connu.
     private(set) var cardCount: Int?
@@ -167,15 +169,18 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
     private let session: AppSession
     private let reader: ChipReader
     private let signer: ChipSigner
+    private let authenticator: any PasskeyAuthenticator
     private let service: AddCardService
 
     /// Wallet (G1) : `account` connu. Rejoindre (A8) : `newCard` lue en A2, avec son numéro.
-    init(entry: Entry, session: AppSession, reader: ChipReader, signer: ChipSigner, service: AddCardService,
+    init(entry: Entry, session: AppSession, reader: ChipReader, signer: ChipSigner,
+         authenticator: any PasskeyAuthenticator = SystemPasskeyAuthenticator(), service: AddCardService,
          newCard: ChipKeyInfo? = nil, tokenID: UInt32? = nil) {
         self.entry = entry
         self.session = session
         self.reader = reader
         self.signer = signer
+        self.authenticator = authenticator
         self.service = service
         let used = Set(session.wallet.account?.cards.compactMap(\.color) ?? [])
         cardColor = ChimpCardColor.allCases.first { !used.contains($0.rawValue) } ?? .jungle
@@ -674,30 +679,21 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
             isBusy = false
             isGettingReady = false
         }
-        do {
-            if let current = prepared, try await !service.needsRefresh(current) {
-                // Encore valable.
-            } else {
-                prepared = try await service.prepareAddCard(account: account, newCard: newCard.publicKey, curve: newCard.curve)
-            }
-        } catch {
-            problem = AddCardProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
-            return
-        }
-        guard let prepared else { return }
+        guard let prepared = await readyPrepared(account: account, newCard: newCard) else { return }
         isGettingReady = false
+        let cards = prepared.approvers.cards
         let accepted: [ChipPublicKey] = if let member {
-            prepared.acceptedKeys.filter { $0 == member.publicKey }
+            cards.filter { $0 == member.publicKey }
         } else if let chosenMember {
-            prepared.acceptedKeys.filter { $0.hex == chosenMember.publicKey }
+            cards.filter { $0.hex == chosenMember.publicKey }
         } else {
-            prepared.acceptedKeys
+            cards
         }
         do {
             let signed = try await signer.sign(digests: [prepared.digest], acceptedKeys: accepted, pin: memberPIN.isEmpty ? nil : memberPIN)
-            memberSignature = signed
+            memberSignature = .card(signed)
             memberName = session.wallet.account?.cards.first { $0.publicKey == signed.card.publicKey.hex }?.name
-            cardCount = prepared.acceptedKeys.count + 1
+            cardCount = cards.count + 1
             memberPIN = ""
             memberPINState = .entering
             isShowingMemberTapSheet = false
@@ -715,7 +711,7 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
             // Rien n'a été envoyé à cette carte après la lecture de sa clé (ni PIN, ni signature).
             let kind: AddCardProblem.Kind = if tapped == newCard.publicKey {
                 .isTheNewCard
-            } else if let chosen = chosenMember, prepared.acceptedKeys.contains(tapped) {
+            } else if let chosen = chosenMember, cards.contains(tapped) {
                 .notTheChosenCard(chosen.name ?? String(localized: "the card you picked"))
             } else {
                 .notAMember
@@ -725,6 +721,52 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
             problem = AddCardProblem(kind: .card(AccountSetupModel.problemKind(for: error)), technicalDetails: OnboardingModel.details(error))
         } catch {
             problem = AddCardProblem(kind: .card(.readFailed), technicalDetails: OnboardingModel.details(error))
+        }
+    }
+
+    /// G2 : `add_card` préparé dès l'écran, ce qui dit aussi si une passkey du compte peut dire oui.
+    func prepareMemberStep() async {
+        guard let account, let newCard, prepared == nil else { return }
+        prepared = try? await service.prepareAddCard(account: account, newCard: newCard.publicKey, curve: newCard.curve)
+    }
+
+    /// Le compte a des passkeys : l'une d'elles peut dire oui, comme une carte.
+    var memberCanUsePasskey: Bool { prepared?.approvers.passkeys.isEmpty == false }
+
+    /// « Use a passkey » : la feuille du système, limitée aux passkeys du compte, puis les envois.
+    func approveMemberWithPasskey() async {
+        guard let account, let newCard, !isBusy else { return }
+        isBusy = true
+        problem = nil
+        defer { isBusy = false }
+        guard let prepared = await readyPrepared(account: account, newCard: newCard) else { return }
+        do {
+            memberSignature = try await PasskeyMainSigning.sign(digest: prepared.digest, approvers: prepared.approvers, authenticator: authenticator)
+        } catch let error as PasskeyError {
+            if error.fault != .cancelled {
+                problem = AddCardProblem(kind: .passkey(PasskeyChangeModel.message(for: error, signing: true)), technicalDetails: error.reason)
+            }
+            return
+        } catch {
+            problem = AddCardProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
+            return
+        }
+        memberName = String(localized: "your passkey")
+        cardCount = prepared.approvers.cards.count + 1
+        screen = .adding
+        isBusy = false
+        await runAdding()
+    }
+
+    /// `add_card` préparé (réseau, avant toute signature ; refait s'il arrive à expiration). `nil` : le problème est dit.
+    private func readyPrepared(account: String, newCard: ChipKeyInfo) async -> CardMembershipClient.PreparedAddCard? {
+        do {
+            if let current = prepared, try await !service.needsRefresh(current) { return current }
+            prepared = try await service.prepareAddCard(account: account, newCard: newCard.publicKey, curve: newCard.curve)
+            return prepared
+        } catch {
+            problem = AddCardProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
+            return nil
         }
     }
 
@@ -768,7 +810,7 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
                 guard let prepared, let memberSignature else { throw AddCardError.memberSignatureExpired }
                 if try await service.needsRefresh(prepared) { throw AddCardError.memberSignatureExpired }
                 let hash = try await service.submitAddCard(prepared, signed: memberSignature)
-                admission = (hash, memberSignature.card.publicKey.hex)
+                admission = if case .card(let card) = memberSignature { (hash, card.card.publicKey.hex) } else { (hash, nil) }
             }
 
             step = .confirming

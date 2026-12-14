@@ -88,8 +88,8 @@ final class SendFlowModel {
     private var prepared: PreparedSend?
     /// Préparation lancée par « Looks good », encore en cours (le PIN se tape pendant ce temps).
     private var preparation: Task<PreparedSend, Error>?
-    /// Une passkey du Main signe, pas une carte (choisi, ou le Main n'a que des passkeys).
-    private var signsWithPasskey = false
+    /// Une passkey du Main approuve, pas une carte (choisie, ou le Main n'a que des passkeys).
+    private var approvesWithPasskey = false
     private(set) var signed: SignedSend?
     /// Message si la préparation a échoué (rien n'a été envoyé), sous « Looks good ».
     private(set) var signingErrorMessage: String?
@@ -441,14 +441,14 @@ final class SendFlowModel {
     var isSigningLocked: Bool {
         switch signingStage {
         case .preparing, .scanning, .sending, .checking, .finished: true
-        case .idle, .choosingSigner, .enteringPin, .waitingForTap, .wrongCard: false
+        case .idle, .choosingApprover, .enteringPin, .waitingForTap, .wrongCard: false
         }
     }
 
     /// Feuille de signature (PIN ou tap) affichée.
     var isSigningSheetPresented: Bool {
         switch signingStage {
-        case .choosingSigner, .enteringPin, .waitingForTap, .scanning: true
+        case .choosingApprover, .enteringPin, .waitingForTap, .scanning: true
         case .idle, .preparing, .sending, .checking, .finished, .wrongCard: false
         }
     }
@@ -457,7 +457,7 @@ final class SendFlowModel {
     var showsStatus: Bool {
         switch signingStage {
         case .sending, .checking, .finished: true
-        case .idle, .preparing, .choosingSigner, .enteringPin, .waitingForTap, .scanning, .wrongCard: false
+        case .idle, .preparing, .choosingApprover, .enteringPin, .waitingForTap, .scanning, .wrongCard: false
         }
     }
 
@@ -480,7 +480,7 @@ final class SendFlowModel {
         switch signingStage {
         case .enteringPin: .pin
         case .waitingForTap(let step), .scanning(let step): step
-        case .idle, .preparing, .choosingSigner, .sending, .checking, .finished, .wrongCard: nil
+        case .idle, .preparing, .choosingApprover, .sending, .checking, .finished, .wrongCard: nil
         }
     }
 
@@ -495,13 +495,11 @@ final class SendFlowModel {
         technicalDetails = nil
         let task = Task { try await service.prepare(draft) }
         preparation = task
-        signsWithPasskey = draft.drawer.signers == .passkeys
-        if draft.drawer.signers == .both {
-            signingStage = .choosingSigner
-        } else if !signsWithPasskey, signingSteps.first == .pin {
-            beginSigning()
-        } else {
-            signingStage = .preparing
+        approvesWithPasskey = draft.drawer.approval == .passkey
+        switch draft.drawer.approval {
+        case .choice: signingStage = .choosingApprover
+        case .card where signingSteps.first == .pin: beginSigning()
+        case .card, .passkey: signingStage = .preparing
         }
         Task {
             do {
@@ -509,7 +507,7 @@ final class SendFlowModel {
                 guard preparation == task else { return }
                 prepared = ready
                 preparation = nil
-                if signingStage == .preparing { signsWithPasskey ? signWithPasskey() : beginSigning() }
+                if signingStage == .preparing { approvesWithPasskey ? approveWithPasskey() : beginSigning() }
             } catch {
                 // Annulée par « Cancel » : `cancelSigning` a déjà tout remis à zéro.
                 guard preparation == task else { return }
@@ -530,7 +528,7 @@ final class SendFlowModel {
 
     /// « A card » : la suite habituelle (PIN, tap), la préparation continue derrière.
     func chooseCard() {
-        guard signingStage == .choosingSigner else { return }
+        guard signingStage == .choosingApprover else { return }
         if prepared != nil || signingSteps.first == .pin {
             beginSigning()
         } else {
@@ -540,10 +538,10 @@ final class SendFlowModel {
 
     /// « A passkey » : la feuille du système dès que l'envoi est prêt.
     func choosePasskey() {
-        guard signingStage == .choosingSigner else { return }
-        signsWithPasskey = true
+        guard signingStage == .choosingApprover else { return }
+        approvesWithPasskey = true
         if prepared != nil {
-            signWithPasskey()
+            approveWithPasskey()
         } else {
             signingStage = .preparing
         }
@@ -551,7 +549,7 @@ final class SendFlowModel {
 
     /// Autorisation refaite si elle arrive à expiration, puis la feuille des passkeys, puis l'envoi. Annulée : retour à
     /// la vérification, sans message ; rien n'est parti.
-    private func signWithPasskey() {
+    private func approveWithPasskey() {
         guard let current = prepared, let draft else { return }
         signingStage = .preparing
         Task {
@@ -718,7 +716,7 @@ final class SendFlowModel {
     /// « Cancel » ou feuille fermée : retour à la vérification, rien n'a été signé. Impossible pendant un scan.
     func cancelSigning() {
         switch signingStage {
-        case .choosingSigner, .enteringPin, .waitingForTap, .wrongCard:
+        case .choosingApprover, .enteringPin, .waitingForTap, .wrongCard:
             preparation?.cancel()
             preparation = nil
             pin = ""
@@ -1046,7 +1044,7 @@ enum SigningStage: Equatable {
     /// Appels réseau avant la session NFC, ou la feuille des passkeys.
     case preparing
     /// Main avec cartes et passkeys : laquelle approuve.
-    case choosingSigner
+    case choosingApprover
     /// Feuille du PIN.
     case enteringPin
     /// Feuille « approchez la carte », en attente de « Scan my card ».

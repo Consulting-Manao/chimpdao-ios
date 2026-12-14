@@ -3,13 +3,11 @@ import Foundation
 /// Ce dont le retrait d'une carte (G6) et la carte perdue (G7) ont besoin sur la chaîne. `ChainRemoveCardService`
 /// (testnet, `CardMembershipClient` de `Core/`) dans l'app ; `MockRemoveCardService` pour le simulateur et les tests.
 protocol RemoveCardService {
-    /// `cards()` du compte, relu juste avant la revue (la dernière carte ne peut pas partir).
-    func members(of account: String) async throws -> [ChipPublicKey]
-    /// `remove_card` simulé (ordre 2), prêt pour le tap.
+    /// `remove_card` simulé (ordre 2), avec qui peut l'approuver ; refusé s'il ne resterait aucun signataire.
     func prepareRemoveCard(account: String, card: ChipPublicKey, signer: CardMembershipClient.RemovalSigner) async throws -> CardMembershipClient.PreparedRemoveCard
     func needsRefresh(_ prepared: CardMembershipClient.PreparedRemoveCard) async throws -> Bool
     /// Envoie `remove_card` ; renvoie le hash.
-    func submitRemoveCard(_ prepared: CardMembershipClient.PreparedRemoveCard, signed: CardSignatures) async throws -> String
+    func submitRemoveCard(_ prepared: CardMembershipClient.PreparedRemoveCard, signed: Approval) async throws -> String
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool
 }
 
@@ -26,12 +24,6 @@ struct ChainRemoveCardService: RemoveCardService {
     private var client: SorobanClient { SorobanClient(config: config) }
     private var membership: CardMembershipClient { CardMembershipClient(client: client, config: config) }
 
-    func members(of account: String) async throws -> [ChipPublicKey] {
-        try await ChimpAccountClient(client: client, config: config)
-            .cards(account: account, source: try await client.account(config.feePayer))
-            .map(\.publicKey)
-    }
-
     func prepareRemoveCard(account: String, card: ChipPublicKey, signer: CardMembershipClient.RemovalSigner) async throws -> CardMembershipClient.PreparedRemoveCard {
         try await membership.prepareRemoveCard(account: account, card: card, signer: signer)
     }
@@ -40,7 +32,7 @@ struct ChainRemoveCardService: RemoveCardService {
         try await membership.needsRefresh(prepared)
     }
 
-    func submitRemoveCard(_ prepared: CardMembershipClient.PreparedRemoveCard, signed: CardSignatures) async throws -> String {
+    func submitRemoveCard(_ prepared: CardMembershipClient.PreparedRemoveCard, signed: Approval) async throws -> String {
         try await membership.submitRemoveCard(prepared, signed: signed, feeSigner: feeSigner)
     }
 
@@ -69,22 +61,22 @@ final class MockRemoveCardService: RemoveCardService, @unchecked Sendable {
     let scenario: Scenario
     var delay: Duration
     private(set) var memberKeys: [ChipPublicKey]
+    let passkeys: [PasskeySigner]
     private(set) var submitCount = 0
     private var failuresLeft = 1
     private let ledger: UInt32 = 1000
 
-    init(members: [ChipPublicKey], scenario: Scenario = .success, delay: Duration = .milliseconds(600)) {
+    init(members: [ChipPublicKey], passkeys: [PasskeySigner] = [], scenario: Scenario = .success, delay: Duration = .milliseconds(600)) {
         self.memberKeys = members
+        self.passkeys = passkeys
         self.scenario = scenario
         self.delay = delay
     }
 
-    func members(of account: String) async throws -> [ChipPublicKey] { memberKeys }
-
     func prepareRemoveCard(account: String, card: ChipPublicKey, signer: CardMembershipClient.RemovalSigner) async throws -> CardMembershipClient.PreparedRemoveCard {
         try await Task.sleep(for: delay)
         if scenario == .networkBeforeTap { throw StellarError.rpc("The request timed out.") }
-        let accepted = try CardMembershipClient.removalSigners(members: memberKeys, card: card, signer: signer)
+        let approvers = try CardMembershipClient.removalApprovers(Approvers(cards: memberKeys, passkeys: passkeys), card: card, signer: signer)
         let declared = try DeclaredAuthorization(
             authorizer: account,
             invocation: try SorobanAuth.contractInvocation(
@@ -97,7 +89,7 @@ final class MockRemoveCardService: RemoveCardService, @unchecked Sendable {
             authorization: AuthorizedCall.AccountEntry(
                 entry: declared.entry, digest: declared.digest, expirationLedger: declared.expirationLedger, simulatedLedger: ledger
             ),
-            acceptedKeys: accepted
+            approvers: approvers
         )
     }
 
@@ -105,10 +97,12 @@ final class MockRemoveCardService: RemoveCardService, @unchecked Sendable {
         SorobanAuth.needsRefresh(expirationLedger: prepared.authorization.expirationLedger, currentLedger: ledger)
     }
 
-    func submitRemoveCard(_ prepared: CardMembershipClient.PreparedRemoveCard, signed: CardSignatures) async throws -> String {
+    func submitRemoveCard(_ prepared: CardMembershipClient.PreparedRemoveCard, signed: Approval) async throws -> String {
         try await Task.sleep(for: delay)
         submitCount += 1
-        guard prepared.acceptedKeys.contains(signed.card.publicKey) else { throw ChipError.cardNotAccepted(tapped: signed.card.publicKey) }
+        if case .card(let tapped) = signed, !prepared.approvers.cards.contains(tapped.card.publicKey) {
+            throw ChipError.cardNotAccepted(tapped: tapped.card.publicKey)
+        }
         switch scenario {
         case .networkWhileRemoving where failuresLeft > 0:
             failuresLeft -= 1

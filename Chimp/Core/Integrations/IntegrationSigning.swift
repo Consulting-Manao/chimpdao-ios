@@ -24,12 +24,15 @@ struct IntegrationCallClient {
         case authorizationExpiring(expirationLedger: UInt32, currentLedger: UInt32)
         /// Plus d'un arbre à signer (lot avec cosignataire) : pas pris en charge.
         case cosignersNotSupported
+        /// Un appel d'une Pocket sans la carte qui la signe : erreur de programmation, rien n'est préparé.
+        case noPocketCard(String)
 
         var errorDescription: String? {
             switch self {
             case .authorizationExpiring(let expiration, let current):
                 "The authorization expires at ledger \(expiration) (now \(current)): prepare it again before signing."
             case .cosignersNotSupported: "A call signed by more than one balance isn't supported."
+            case .noPocketCard(let pocket): "No card given for the wallet \(pocket)."
             }
         }
     }
@@ -49,32 +52,35 @@ struct IntegrationCallClient {
         return only.invocation
     }
 
-    /// Prépare l'autorisation de `call`. Main account : simulation, entrée vérifiée contre l'arbre déclaré, expiration =
-    /// ledger de la simulation + 120. Pocket : entrée déclarée, nonce aléatoire, expiration = dernier ledger + 120.
-    /// `acceptedKeys` : les cartes qui peuvent signer (toutes celles du compte, ou la seule carte de la Pocket).
+    /// Prépare l'autorisation de `call`. Main account : ses cartes et passkeys (`approvers`), simulation, entrée vérifiée
+    /// contre l'arbre déclaré, expiration = ledger de la simulation + 120. Pocket : entrée déclarée, nonce aléatoire,
+    /// expiration = dernier ledger + 120, et `pocketCard` seule approuve.
     func prepare(
         call: ContractCall,
         legs: [ContractCall]? = nil,
         authorizer: CallAuthorizer,
         shape: any AuthShape,
-        acceptedKeys: [ChipPublicKey]
+        pocketCard: ChipPublicKey? = nil
     ) async throws -> PreparedIntegrationCall {
         let invocation = try Self.declaredInvocation(call: call, legs: legs, authorizer: authorizer, shape: shape)
         switch authorizer {
         case .account(let account):
+            let source = try await client.account(config.feePayer)
+            async let approvers = ChimpAccountClient(client: client, config: config).approvers(account: account, source: source)
             let prepared = try await AuthorizedCall.prepareAccountEntry(
-                client: client, source: try await client.account(config.feePayer), account: account,
+                client: client, source: source, account: account,
                 contract: call.contract, function: call.function, arguments: call.arguments,
                 passphrase: config.passphrase, expectedInvocation: invocation
             )
             return PreparedIntegrationCall(
                 authorizer: authorizer, call: call, entry: prepared.entry, digest: prepared.digest,
-                expirationLedger: prepared.expirationLedger, preparedAtLedger: prepared.simulatedLedger, acceptedKeys: acceptedKeys
+                expirationLedger: prepared.expirationLedger, preparedAtLedger: prepared.simulatedLedger, approvers: try await approvers
             )
         case .pocket(let pocket):
+            guard let pocketCard else { throw SigningError.noPocketCard(pocket) }
             return try Self.declaredPocketCall(
                 call, pocket: pocket, invocation: invocation, passphrase: config.passphrase,
-                currentLedger: try await client.latestLedger(), nonce: try SorobanAuth.randomNonce(), acceptedKeys: acceptedKeys
+                currentLedger: try await client.latestLedger(), nonce: try SorobanAuth.randomNonce(), card: pocketCard
             )
         }
     }
@@ -88,7 +94,7 @@ struct IntegrationCallClient {
         passphrase: String,
         currentLedger: UInt32,
         nonce: Int64,
-        acceptedKeys: [ChipPublicKey]
+        card: ChipPublicKey
     ) throws -> PreparedIntegrationCall {
         let declared = try DeclaredAuthorization(
             authorizer: pocket, invocation: invocation, passphrase: passphrase,
@@ -96,7 +102,7 @@ struct IntegrationCallClient {
         )
         return PreparedIntegrationCall(
             authorizer: .pocket(pocket), call: call, entry: declared.entry, digest: declared.digest,
-            expirationLedger: declared.expirationLedger, preparedAtLedger: currentLedger, acceptedKeys: acceptedKeys
+            expirationLedger: declared.expirationLedger, preparedAtLedger: currentLedger, approvers: Approvers(cards: [card])
         )
     }
 
@@ -113,17 +119,16 @@ struct IntegrationCallClient {
 
     // MARK: Après le tap
 
-    /// Met la signature de la carte dans l'entrée (`ChipAuth` pour une Pocket, `AccountAuth` pour le Main account),
-    /// construit la transaction (source = payeur de frais), la simule et l'assemble ; Infineon : `recovery_id` cherché par
-    /// simulation (`#201` Pocket, `#301` compte). Puis frais par le serveur de frais, envoi, attente. Renvoie le hash.
-    /// Refus si la carte n'est pas acceptée ou si l'autorisation a déjà expiré.
+    /// Met l'approbation dans l'entrée (`AuthorizedCall.assembled` : carte ou passkey, refus si elle ne vient pas de
+    /// `approvers`), puis frais par le serveur de frais, envoi, attente. Renvoie le hash. Refus si l'autorisation a déjà
+    /// expiré.
     ///
     /// Comme `PaymentClient.submit` : toute erreur est rendue dans un `PaymentFailure` qui porte `trace` (complétée de la
     /// limite de temps et du hash de la transaction) ; l'entrée signée a pu sortir du téléphone, l'issue se vérifie avec
     /// `PaymentClient.check` (le nonce de l'entrée identifie notre autorisation dans n'importe quelle transaction).
     func submit(
         _ prepared: PreparedIntegrationCall,
-        signed: CardSignatures,
+        signed: Approval,
         trace: PaymentTrace,
         feeSigner: FeeSigner,
         onProgress: ((PaymentProgress) -> Void)? = nil
@@ -139,23 +144,17 @@ struct IntegrationCallClient {
         }
     }
 
-    /// Le cœur de `submit`, sans trace de paiement : carte acceptée, une signature, autorisation pas expirée, transaction
-    /// assemblée (`recovery_id` cherché par simulation), frais, envoi, attente. Les erreurs remontent telles quelles.
+    /// Le cœur de `submit`, sans trace de paiement : autorisation pas expirée, transaction assemblée, frais, envoi,
+    /// attente. Les erreurs remontent telles quelles.
     /// Sert aussi aux mises à jour du code (`ContractUpdateClient`), qui se vérifient en relisant le contrat.
     func sendSigned(
         _ prepared: PreparedIntegrationCall,
-        signed: CardSignatures,
+        signed: Approval,
         feeSigner: FeeSigner,
         onProgress: ((PaymentProgress) -> Void)? = nil,
         onAssembled: (UInt64?) -> Void = { _ in }
     ) async throws -> String {
         onProgress?(.checking)
-        guard prepared.acceptedKeys.contains(signed.card.publicKey) else {
-            throw ChipError.cardNotAccepted(tapped: signed.card.publicKey)
-        }
-        guard signed.signatures.count == 1, let signature = signed.signatures.first else {
-            throw ChipError.malformedResponse("expected 1 signature, got \(signed.signatures.count)")
-        }
         let current = try await client.latestLedger()
         guard current < prepared.expirationLedger else {
             throw SigningError.authorizationExpiring(expirationLedger: prepared.expirationLedger, currentLedger: current)
@@ -163,8 +162,7 @@ struct IntegrationCallClient {
         let transaction = try await AuthorizedCall.assembled(
             client: client, source: try await client.account(config.feePayer),
             contract: prepared.call.contract, function: prepared.call.function, arguments: prepared.call.arguments,
-            entry: prepared.entry, curve: signed.card.curve, signature: signature, rejectionCodes: prepared.rejectionCodes,
-            envelope: { prepared.envelope($0, card: signed.card.publicKey) }
+            entry: prepared.entry, approval: signed, approvers: prepared.approvers, pocket: prepared.authorizer.isPocket
         )
         onAssembled(transaction.preconditions?.timeBounds?.maxTime)
         onProgress?(.sending)
@@ -184,18 +182,8 @@ struct PreparedIntegrationCall {
     let expirationLedger: UInt32
     /// Ledger connu à la préparation : l'autorisation n'a pas pu servir avant.
     let preparedAtLedger: UInt32
-    /// Clés des cartes qui peuvent signer, vérifiées **avant** tout PIN.
-    let acceptedKeys: [ChipPublicKey]
-
-    /// Codes d'erreur du contrat quand le `recovery_id` essayé n'est pas le bon.
-    var rejectionCodes: Set<Int> {
-        authorizer.isPocket ? RecoveryIDSearch.RejectionCode.pocket : RecoveryIDSearch.RejectionCode.account
-    }
-
-    /// La signature placée dans l'entrée : `ChipAuth` tel quel pour une Pocket, `AccountAuth { auth, key }` pour un compte.
-    func envelope(_ chipAuth: SCValXDR, card: ChipPublicKey) -> SCValXDR {
-        authorizer.isPocket ? chipAuth : ChipAuthEncoding.accountAuth(publicKey: card, chipAuth: chipAuth)
-    }
+    /// Qui peut approuver : les cartes et passkeys du Main, ou la carte de la Pocket.
+    let approvers: Approvers
 
     var nonce: Int64 {
         (try? SorobanAuth.addressCredentials(entry))?.nonce ?? 0

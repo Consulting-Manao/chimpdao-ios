@@ -284,9 +284,9 @@ struct ContractUpdateClient: UpdateChainReading {
     }
 
     /// Prépare la mise à jour, avant le tap : route lue sur la chaîne, autorisation préparée comme pour les intégrations
-    /// (Main account : simulation et arbre vérifié ; Pocket : arbre déclaré). `acceptedKeys` : les cartes du compte, ou
-    /// la seule carte de la Pocket. À appeler après `check` (`.needed`).
-    func prepare(_ target: UpdateTarget, acceptedKeys: [ChipPublicKey]) async throws -> PreparedUpdate {
+    /// (Main account : simulation et arbre vérifié, ses cartes et passkeys approuvent ; Pocket : arbre déclaré, `pocketCard`
+    /// approuve). À appeler après `check` (`.needed`).
+    func prepare(_ target: UpdateTarget, pocketCard: ChipPublicKey?) async throws -> PreparedUpdate {
         let route = try await route(for: target)
         let factory = config.contracts.factory
         let (root, legs) = try Self.calls(for: route, target: target, factory: factory, router: config.contracts.router)
@@ -295,7 +295,7 @@ struct ContractUpdateClient: UpdateChainReading {
             ? CardLifecycleShape(pocket: target.address, account: nil)
             : CardLifecycleShape(pocket: nil, account: target.address)
         let call = try await IntegrationCallClient(client: client, config: config).prepare(
-            call: root, legs: legs, authorizer: authorizer, shape: shape, acceptedKeys: acceptedKeys
+            call: root, legs: legs, authorizer: authorizer, shape: shape, pocketCard: pocketCard
         )
         return PreparedUpdate(target: target, route: route, factory: factory, call: call)
     }
@@ -305,7 +305,7 @@ struct ContractUpdateClient: UpdateChainReading {
     /// Envoie l'autorisation signée, puis relit le contrat jusqu'à ce qu'il fasse tourner la version (`runUpdate`).
     func send(
         _ prepared: PreparedUpdate,
-        signed: CardSignatures,
+        signed: Approval,
         feeSigner: FeeSigner,
         onProgress: ((PaymentProgress) -> Void)? = nil
     ) async throws -> UpdateOutcome {

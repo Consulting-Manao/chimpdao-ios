@@ -49,7 +49,7 @@ struct CardMembershipClient {
         let isMember: Bool
     }
 
-    private var accounts: ChimpAccountClient { ChimpAccountClient(client: client, config: config) }
+    var accounts: ChimpAccountClient { ChimpAccountClient(client: client, config: config) }
 
     // MARK: Avant le premier tap de la nouvelle carte
 
@@ -109,29 +109,29 @@ struct CardMembershipClient {
         [ChipAuthEncoding.cardSigner(publicKey: publicKey, curve: curve)]
     }
 
-    /// `add_card` prêt pour la carte membre : l'entrée du compte (simulée, vérifiée) et les cartes qui peuvent la signer.
+    /// `add_card` prêt pour l'approbation : l'entrée du compte (simulée, vérifiée) et qui peut l'approuver.
     struct PreparedAddCard {
         let account: String
         let newCard: ChipPublicKey
         let newCurve: ChipCurve
         let authorization: AuthorizedCall.AccountEntry
-        /// Cartes du compte (`cards()`), la nouvelle exclue : une carte ne peut pas s'inviter elle-même.
-        let acceptedKeys: [ChipPublicKey]
+        /// Cartes et passkeys du compte, la nouvelle carte exclue : une carte ne peut pas s'inviter elle-même.
+        let approvers: Approvers
 
         var digest: Data { authorization.digest }
     }
 
-    /// Avant le tap de la carte membre : `cards()` du compte, puis simulation de `add_card` (ordre 2).
+    /// Avant l'approbation : cartes et passkeys du compte, puis simulation de `add_card` (ordre 2).
     func prepareAddCard(account: String, newCard: ChipPublicKey, curve: ChipCurve) async throws -> PreparedAddCard {
         let source = try await client.account(config.feePayer)
-        let members = try await accounts.cards(account: account, source: try PocketClient.copy(source)).map(\.publicKey)
+        var approvers = try await accounts.approvers(account: account, source: source)
+        approvers.cards.removeAll { $0 == newCard }
         let authorization = try await AuthorizedCall.prepareAccountEntry(
             client: client, source: source, account: account, contract: account, function: "add_card",
             arguments: Self.addCardArguments(publicKey: newCard, curve: curve), passphrase: config.passphrase
         )
         return PreparedAddCard(
-            account: account, newCard: newCard, newCurve: curve, authorization: authorization,
-            acceptedKeys: members.filter { $0 != newCard }
+            account: account, newCard: newCard, newCurve: curve, authorization: authorization, approvers: approvers
         )
     }
 
@@ -140,31 +140,23 @@ struct CardMembershipClient {
         SorobanAuth.needsRefresh(expirationLedger: prepared.authorization.expirationLedger, currentLedger: try await client.latestLedger())
     }
 
-    /// Après le tap : `AccountAuth { auth, key: carte membre }` dans l'entrée, simulation (`recovery_id`, refus `#301`),
-    /// frais par le serveur de frais, envoi. Renvoie le hash.
-    func submitAddCard(_ prepared: PreparedAddCard, signed: CardSignatures, feeSigner: FeeSigner) async throws -> String {
-        guard prepared.acceptedKeys.contains(signed.card.publicKey) else {
-            throw ChipError.cardNotAccepted(tapped: signed.card.publicKey)
-        }
-        guard signed.signatures.count == 1, let signature = signed.signatures.first else {
-            throw ChipError.malformedResponse("expected 1 signature, got \(signed.signatures.count)")
-        }
+    /// Après l'approbation : elle va dans l'entrée (`AuthorizedCall.assembled`), frais par le serveur de frais, envoi.
+    /// Renvoie le hash.
+    func submitAddCard(_ prepared: PreparedAddCard, signed: Approval, feeSigner: FeeSigner) async throws -> String {
         let transaction = try await AuthorizedCall.assembled(
             client: client, source: try await client.account(config.feePayer),
             contract: prepared.account, function: "add_card",
             arguments: Self.addCardArguments(publicKey: prepared.newCard, curve: prepared.newCurve),
-            entry: prepared.authorization.entry, curve: signed.card.curve, signature: signature,
-            rejectionCodes: RecoveryIDSearch.RejectionCode.account,
-            envelope: { ChipAuthEncoding.accountAuth(publicKey: signed.card.publicKey, chipAuth: $0) }
+            entry: prepared.authorization.entry, approval: signed, approvers: prepared.approvers
         )
         return try await client.refitAndSubmit(transaction, feeSigner: feeSigner)
     }
 
     // MARK: remove_card (ordre 2)
 
-    /// Qui signe `remove_card` : la carte retirée elle-même (terminal, `removeCard` : « it signs its own departure »), ou,
-    /// pour une carte **perdue**, une autre carte du compte (le contrat accepte n'importe laquelle de ses cartes ; absent du
-    /// terminal, DESIGN_NOTES §13).
+    /// Qui approuve `remove_card` : la carte retirée elle-même (terminal, `removeCard` : « it signs its own departure »),
+    /// ou, pour une carte **perdue**, n'importe quel autre signataire du compte, carte ou passkey (le contrat accepte
+    /// n'importe lequel ; absent du terminal, DESIGN_NOTES §13).
     enum RemovalSigner: Equatable, Sendable {
         case theCardItself
         case anotherCard
@@ -175,24 +167,23 @@ struct CardMembershipClient {
         [.bytes(publicKey.bytes)]
     }
 
-    /// `remove_card` prêt pour le tap : l'entrée du compte (simulée, vérifiée) et les cartes qui peuvent la signer.
+    /// `remove_card` prêt pour l'approbation : l'entrée du compte (simulée, vérifiée) et qui peut l'approuver.
     struct PreparedRemoveCard {
         let account: String
         let removedCard: ChipPublicKey
         let signer: RemovalSigner
         let authorization: AuthorizedCall.AccountEntry
-        /// La carte retirée seule (elle-même), ou toutes les autres cartes du compte (carte perdue).
-        let acceptedKeys: [ChipPublicKey]
+        /// La carte retirée seule (elle-même), ou tous les autres signataires du compte (carte perdue).
+        let approvers: Approvers
 
         var digest: Data { authorization.digest }
     }
 
-    /// Avant le tap : `cards()` du compte (la carte doit y être, et ne pas être la dernière : `LastCard`), puis simulation
-    /// de `remove_card` (ordre 2, « simuler, puis signer »). Rien n'est signé ni envoyé.
+    /// Avant l'approbation : cartes et passkeys du compte (la carte doit y être, et ne pas être le dernier signataire :
+    /// `LastSigner`), puis simulation de `remove_card` (ordre 2, « simuler, puis signer »). Rien n'est signé ni envoyé.
     func prepareRemoveCard(account: String, card: ChipPublicKey, signer: RemovalSigner) async throws -> PreparedRemoveCard {
         let source = try await client.account(config.feePayer)
-        let members = try await accounts.cards(account: account, source: try PocketClient.copy(source)).map(\.publicKey)
-        let accepted = try Self.removalSigners(members: members, card: card, signer: signer)
+        let accepted = try Self.removalApprovers(try await accounts.approvers(account: account, source: source), card: card, signer: signer)
         let authorization: AuthorizedCall.AccountEntry
         do {
             authorization = try await AuthorizedCall.prepareAccountEntry(
@@ -202,17 +193,18 @@ struct CardMembershipClient {
         } catch let error as StellarError where Self.isLastCardRefusal(error) {
             throw MembershipError.lastCard
         }
-        return PreparedRemoveCard(account: account, removedCard: card, signer: signer, authorization: authorization, acceptedKeys: accepted)
+        return PreparedRemoveCard(account: account, removedCard: card, signer: signer, authorization: authorization, approvers: accepted)
     }
 
-    /// Cartes qui peuvent signer `remove_card(card)` : la carte elle-même (G6), ou toutes les autres (G7). Refus avant tout
-    /// réseau ou tap : carte absente du compte, ou dernière carte (`LastCard`, comme `canUnlink` du terminal).
-    static func removalSigners(members: [ChipPublicKey], card: ChipPublicKey, signer: RemovalSigner) throws -> [ChipPublicKey] {
-        guard members.contains(card) else { throw MembershipError.notInAccount }
-        guard members.count > 1 else { throw MembershipError.lastCard }
+    /// Qui peut approuver `remove_card(card)` : la carte elle-même (G6), ou tous les autres signataires (G7). Refus avant
+    /// tout réseau ou tap : carte absente du compte, ou dernier signataire (une passkey compte, comme `LastSigner`).
+    static func removalApprovers(_ members: Approvers, card: ChipPublicKey, signer: RemovalSigner) throws -> Approvers {
+        guard members.cards.contains(card) else { throw MembershipError.notInAccount }
+        let others = Approvers(cards: members.cards.filter { $0 != card }, passkeys: members.passkeys)
+        guard !others.cards.isEmpty || !others.passkeys.isEmpty else { throw MembershipError.lastCard }
         switch signer {
-        case .theCardItself: return [card]
-        case .anotherCard: return members.filter { $0 != card }
+        case .theCardItself: return Approvers(cards: [card])
+        case .anotherCard: return others
         }
     }
 
@@ -221,23 +213,15 @@ struct CardMembershipClient {
         SorobanAuth.needsRefresh(expirationLedger: prepared.authorization.expirationLedger, currentLedger: try await client.latestLedger())
     }
 
-    /// Après le tap : `AccountAuth { auth, key: carte qui a signé }` dans l'entrée, simulation (`recovery_id`, refus `#301`),
-    /// frais par le serveur de frais, envoi. Renvoie le hash. Une carte hors de `acceptedKeys` est refusée sans rien envoyer.
-    func submitRemoveCard(_ prepared: PreparedRemoveCard, signed: CardSignatures, feeSigner: FeeSigner) async throws -> String {
-        guard prepared.acceptedKeys.contains(signed.card.publicKey) else {
-            throw ChipError.cardNotAccepted(tapped: signed.card.publicKey)
-        }
-        guard signed.signatures.count == 1, let signature = signed.signatures.first else {
-            throw ChipError.malformedResponse("expected 1 signature, got \(signed.signatures.count)")
-        }
+    /// Après l'approbation : elle va dans l'entrée (`AuthorizedCall.assembled`, refusée sans rien envoyer si elle ne vient
+    /// pas de `approvers`), frais par le serveur de frais, envoi. Renvoie le hash.
+    func submitRemoveCard(_ prepared: PreparedRemoveCard, signed: Approval, feeSigner: FeeSigner) async throws -> String {
         do {
             let transaction = try await AuthorizedCall.assembled(
                 client: client, source: try await client.account(config.feePayer),
                 contract: prepared.account, function: "remove_card",
                 arguments: Self.removeCardArguments(publicKey: prepared.removedCard),
-                entry: prepared.authorization.entry, curve: signed.card.curve, signature: signature,
-                rejectionCodes: RecoveryIDSearch.RejectionCode.account,
-                envelope: { ChipAuthEncoding.accountAuth(publicKey: signed.card.publicKey, chipAuth: $0) }
+                entry: prepared.authorization.entry, approval: signed, approvers: prepared.approvers
             )
             return try await client.refitAndSubmit(transaction, feeSigner: feeSigner)
         } catch let error as StellarError where Self.isLastCardRefusal(error) {

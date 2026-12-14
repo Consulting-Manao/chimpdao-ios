@@ -68,6 +68,7 @@ struct VaultReviewView: View {
                 set: { isPresented in if !isPresented { model.cancelSigning() } }
             ),
             height: model.currentSigningStep == .pin ? ChimpSize.sheetHeight : ChimpSize.cardTapSheetHeight,
+            fitsContent: model.stage == .choosingApprover,
             isDismissDisabled: model.isSigningLocked
         ) {
             signingSheet
@@ -294,6 +295,7 @@ struct VaultReviewView: View {
         case .capReached: return "\(draft.vault.mark.name) isn't taking more deposits right now. Nothing was signed."
         case .implausible: return "The vault's numbers don't look right, so I won't sign. Nothing was signed."
         case .priceMoved: return "The vault moved. Nothing was signed."
+        case .passkey(let message): return "\(message)"
         case .other: return "Couldn't get ready. Nothing was signed. Check your connection and try again."
         }
     }
@@ -302,7 +304,9 @@ struct VaultReviewView: View {
 
     @ViewBuilder
     private var signingSheet: some View {
-        if let draft = model.draft, let step = model.currentSigningStep {
+        if model.stage == .choosingApprover, let draft = model.draft {
+            ApproveWithSheet(what: whatIsSigned(draft), onPasskey: model.choosePasskey, onCard: model.chooseCard, onCancel: model.cancelSigning)
+        } else if let draft = model.draft, let step = model.currentSigningStep {
             switch step {
             case .pin:
                 PinSheet(

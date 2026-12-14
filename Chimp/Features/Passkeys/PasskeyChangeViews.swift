@@ -26,15 +26,18 @@ struct PasskeyChangeFlowView: View {
         .blocksSwipeBack(model.blocksLeaving || model.screen != .review)
         .chimpSheet(
             isPresented: Binding(
-                get: { model.isShowingPINSheet || model.isShowingTapSheet || model.isShowingSignerChoice },
+                get: { model.isShowingPINSheet || model.isShowingTapSheet || model.isChoosingApprover },
                 set: { if !$0 { model.cancelSigning() } }
             ),
             height: model.isShowingPINSheet ? ChimpSize.sheetHeight : ChimpSize.cardTapSheetHeight,
-            fitsContent: model.isShowingSignerChoice,
+            fitsContent: model.isChoosingApprover,
             isDismissDisabled: model.isBusy
         ) {
-            if model.isShowingSignerChoice {
-                signerChoice
+            if model.isChoosingApprover {
+                ApproveWithSheet(
+                    what: isAdding ? "Adding a passkey to Main." : "Removing a passkey from Main.",
+                    onPasskey: { Task { await model.signWithPasskey() } }, onCard: model.signWithCard, onCancel: model.cancelSigning
+                )
             } else if model.isShowingPINSheet {
                 PinSheet(
                     stepLabel: "PIN",
@@ -61,25 +64,6 @@ struct PasskeyChangeFlowView: View {
                 )
             }
         }
-    }
-
-    /// Cartes et passkeys sont des pairs (§5.11) : deux boutons du même poids, aucun mis en avant.
-    private var signerChoice: some View {
-        VStack(alignment: .leading, spacing: ChimpSpacing.sm) {
-            Text("Approve with")
-                .chimpFont(.displayS)
-                .foregroundStyle(.chimpTextPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text(isAdding ? "Adding a passkey to Main." : "Removing a passkey from Main.")
-                .chimpFont(.bodyS)
-                .foregroundStyle(.chimpTextSecondary)
-            ChimpButton("A passkey", kind: .secondary) { Task { await model.signWithPasskey() } }
-                .padding(.top, ChimpSpacing.sm)
-            ChimpButton("A card", kind: .secondary, action: model.signWithCard)
-            ChimpButton("Cancel", kind: .link) { model.cancelSigning() }
-        }
-        .padding(.horizontal, ChimpSpacing.xxl)
-        .padding(.vertical, ChimpSpacing.l)
     }
 
     // MARK: Revue
