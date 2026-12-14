@@ -228,27 +228,29 @@ struct WalletView: View {
         Button {
             openURL(ChimpNetworkConfig.cardShopURL)
         } label: {
-            VStack(spacing: ChimpSpacing.xs) {
-                Image(systemName: "cart.fill")
-                    .font(.system(size: 20))
-                    .foregroundStyle(.chimpAccent)
-                Text("Buy a card")
-                    .chimpFont(.buttonSecondary)
-                    .foregroundStyle(.chimpTextPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            // Une carte fait 1,58 de large pour 1 de haut : à la moitié de la largeur, la place
-            // est basse. Deux éléments y tiennent à l'aise, trois s'y écrasaient contre les
-            // pointillés. Le pointillé dit déjà qu'il n'y a pas de carte.
-            .padding(.horizontal, ChimpSpacing.m)
-            .padding(.vertical, ChimpSpacing.s)
-            .frame(maxWidth: .infinity)
-            .aspectRatio(ChimpSize.cardAspectRatio, contentMode: .fit)
-            .background {
-                RoundedRectangle(cornerRadius: ChimpRadius.chimpCard)
-                    .strokeBorder(Color(.chimpOutline), style: StrokeStyle(lineWidth: ChimpBorder.regular, dash: [8, 6]))
-            }
+            // Même gabarit que `ChimpCard` : la case prend sa taille de la grille, pas de son
+            // contenu, sinon elle ne s'aligne pas sur la carte voisine. Deux éléments y tiennent,
+            // trois s'y écrasaient contre les pointillés ; le pointillé dit déjà qu'il n'y a pas de carte.
+            Color.clear
+                .aspectRatio(ChimpSize.cardAspectRatio, contentMode: .fit)
+                .overlay {
+                    VStack(spacing: ChimpSpacing.xs) {
+                        Image(systemName: "cart.fill")
+                            .font(.system(size: 20))
+                            .foregroundStyle(.chimpAccent)
+                        Text("Buy a card")
+                            .chimpFont(.buttonSecondary)
+                            .foregroundStyle(.chimpTextPrimary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .padding(.horizontal, ChimpSpacing.m)
+                }
+                .contentShape(Rectangle())
+                .background {
+                    RoundedRectangle(cornerRadius: ChimpRadius.chimpCard)
+                        .strokeBorder(Color(.chimpOutline), style: StrokeStyle(lineWidth: ChimpBorder.regular, dash: [8, 6]))
+                }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text("Buy a card"))
