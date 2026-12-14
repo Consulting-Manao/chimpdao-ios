@@ -397,6 +397,23 @@ struct OnboardingCoreTests {
         #expect(busy.requests.count == 2)
     }
 
+    @Test("RPC : un 429 est attendu (retry-after) puis la même requête repart ; au-delà du budget d'un appel, il remonte")
+    func rpcRateLimit() async throws {
+        let request = URLRequest(url: URL(string: "https://rpc.lightsail.network")!)
+        let waits = Waits()
+        let throttled = ScriptedHTTP([.init(status: 429, body: [:], retryAfter: "4"), .init(status: 200, body: [:])])
+        let (_, answer) = try await RPCGate(transport: throttled.send, sleep: waits.record).send(request)
+        #expect((answer as? HTTPURLResponse)?.statusCode == 200)
+        #expect(throttled.requests.count == 2)
+        let wait = try #require(waits.durations.first)
+        #expect(waits.durations.count == 1 && wait > .seconds(3) && wait <= .seconds(4))
+
+        let saturated = ScriptedHTTP([.init(status: 429, body: [:], retryAfter: "10"), .init(status: 429, body: [:], retryAfter: "10")])
+        let (_, refused) = try await RPCGate(transport: saturated.send, sleep: { _ in }).send(request)
+        #expect((refused as? HTTPURLResponse)?.statusCode == 429)
+        #expect(saturated.requests.count == 2)
+    }
+
     @Test("Délai retry-after : > 0 pris (plafonné à 10 s) ; absent, nul ou illisible → 5 s")
     func retryDelay() {
         #expect(WorkerFeeSigner.retryDelay(retryAfter: "3") == .seconds(3))

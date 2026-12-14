@@ -66,7 +66,7 @@ struct SorobanClient {
     private let server: SorobanServer
 
     /// Délai par appel RPC (`NET_CALL_MS` = 15 s) et délai total d'attente de confirmation (`NET_TOTAL_MS` = 60 s).
-    static let callTimeout: TimeInterval = 15
+    nonisolated static let callTimeout: TimeInterval = 15
     static let confirmationBudget: Duration = .seconds(60)
     /// Durée de validité d'une transaction construite (`TX_TIMEOUT_S` = 60 s dans `chain/env.ts`).
     static let transactionTimeout: UInt64 = 60
@@ -78,10 +78,11 @@ struct SorobanClient {
     static let inclusionFee: UInt32 = 200_200
 
     /// Une seule session pour toute l'app (comme `WorkerFeeSigner`) : les connexions au RPC sont réutilisées d'un appel à
-    /// l'autre au lieu d'être rouvertes (TLS) à chaque client créé.
+    /// l'autre au lieu d'être rouvertes (TLS) à chaque client créé. Un 429 du RPC y est attendu (`RPCGate`).
     static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = callTimeout
+        configuration.protocolClasses = [RPCGateProtocol.self]
         return URLSession(configuration: configuration)
     }()
 

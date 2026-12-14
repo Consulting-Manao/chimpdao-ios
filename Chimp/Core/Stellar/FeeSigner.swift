@@ -88,7 +88,7 @@ struct WorkerFeeSigner: FeeSigner {
     }
 
     /// `retry-after` n'est pris que s'il vaut plus de 0 (plafonné à 10 s) ; absent, nul ou illisible : 5 s.
-    static func retryDelay(retryAfter: String?) -> Duration {
+    nonisolated static func retryDelay(retryAfter: String?) -> Duration {
         guard let value = retryAfter.flatMap({ Double($0.trimmingCharacters(in: .whitespaces)) }), value > 0, value.isFinite else {
             return .seconds(5)
         }
