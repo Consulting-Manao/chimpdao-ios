@@ -397,21 +397,27 @@ struct OnboardingCoreTests {
         #expect(busy.requests.count == 2)
     }
 
-    @Test("RPC : un 429 est attendu (retry-after) puis la même requête repart ; au-delà du budget d'un appel, il remonte")
+    @Test("RPC : la rafale de Grow part par vagues, un 429 est attendu puis repart ; après 10 s d'attente, il remonte")
     func rpcRateLimit() async throws {
         let request = URLRequest(url: URL(string: "https://rpc.lightsail.network")!)
-        let waits = Waits()
-        let throttled = ScriptedHTTP([.init(status: 429, body: [:], retryAfter: "4"), .init(status: 200, body: [:])])
-        let (_, answer) = try await RPCGate(transport: throttled.send, sleep: waits.record).send(request)
-        #expect((answer as? HTTPURLResponse)?.statusCode == 200)
-        #expect(throttled.requests.count == 2)
-        let wait = try #require(waits.durations.first)
-        #expect(waits.durations.count == 1 && wait > .seconds(3) && wait <= .seconds(4))
+        // Grow : quarante lectures d'un coup, la première refusée par le limiteur.
+        let rpc = ThrottledRPC(refusals: 1)
+        let gate = RPCGate(transport: { try await rpc.send($0) })
+        let statuses = try await withThrowingTaskGroup(of: Int.self) { group in
+            for _ in 0..<40 { group.addTask { (try await gate.send(request).1 as? HTTPURLResponse)?.statusCode ?? 0 } }
+            return try await group.reduce(into: []) { $0.append($1) }
+        }
+        #expect(statuses == Array(repeating: 200, count: 40))
+        #expect(await rpc.requests == 41)
+        #expect(await rpc.peak <= RPCGate.inFlightLimit)
 
-        let saturated = ScriptedHTTP([.init(status: 429, body: [:], retryAfter: "10"), .init(status: 429, body: [:], retryAfter: "10")])
-        let (_, refused) = try await RPCGate(transport: saturated.send, sleep: { _ in }).send(request)
+        // Limiteur saturé : 4 s, 4 s, puis la réouverture tomberait après 10 s d'attente : le 429 remonte.
+        let time = FakeTime()
+        let saturated = ScriptedHTTP(Array(repeating: .init(status: 429, body: [:], retryAfter: "4"), count: 3))
+        let (_, refused) = try await RPCGate(transport: saturated.send, sleep: time.sleep, now: time.now).send(request)
         #expect((refused as? HTTPURLResponse)?.statusCode == 429)
-        #expect(saturated.requests.count == 2)
+        #expect(saturated.requests.count == 3)
+        #expect(time.slept == [.seconds(4), .seconds(4)])
     }
 
     @Test("Délai retry-after : > 0 pris (plafonné à 10 s) ; absent, nul ou illisible → 5 s")
@@ -502,6 +508,42 @@ private final class ScriptedHTTP: @unchecked Sendable {
         let response = HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: nil, headerFields: headers)!
         return (try JSONSerialization.data(withJSONObject: reply.body), response)
     }
+}
+
+/// Un RPC derrière un limiteur : refuse les `refusals` premières requêtes (429, `retry-after: 0.2`), relève le
+/// nombre de requêtes et le plus grand nombre en vol à la fois.
+private actor ThrottledRPC {
+    private var refusals: Int
+    private var inFlight = 0
+    private(set) var requests = 0
+    private(set) var peak = 0
+
+    init(refusals: Int) { self.refusals = refusals }
+
+    func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        requests += 1
+        inFlight += 1
+        peak = max(peak, inFlight)
+        try await Task.sleep(for: .milliseconds(10))
+        inFlight -= 1
+        let refused = refusals > 0
+        refusals -= 1
+        let response = HTTPURLResponse(
+            url: request.url!, statusCode: refused ? 429 : 200, httpVersion: nil, headerFields: refused ? ["retry-after": "0.2"] : [:]
+        )!
+        return (Data(), response)
+    }
+}
+
+/// Une horloge qui n'avance que quand on dort.
+private nonisolated final class FakeTime: @unchecked Sendable {
+    private let lock = NSLock()
+    private let start = ContinuousClock.now
+    private var elapsed: Duration = .zero
+    private(set) var slept: [Duration] = []
+
+    @Sendable func now() -> ContinuousClock.Instant { lock.withLock { start + elapsed } }
+    @Sendable func sleep(_ duration: Duration) async throws { lock.withLock { elapsed += duration; slept.append(duration) } }
 }
 
 /// Garde les attentes demandées au lieu de dormir.

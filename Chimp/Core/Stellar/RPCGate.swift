@@ -2,15 +2,22 @@ import Foundation
 
 /// Le RPC public de mainnet répond 429 (`retry-after: 4`) quand l'adresse IP dépasse son quota, et accepte la même
 /// requête quelques secondes plus tard (relevé le 2026-12-14). Le SDK perd le code HTTP : un 429 devenait une panne
-/// ordinaire, et l'onglet Grow, qui lit tous ses protocoles d'un coup, affichait « isn't answering » jusqu'au Retry.
+/// ordinaire, et l'onglet Grow, qui lit chaque tiroir de chaque protocole d'un coup (quelques dizaines de lectures),
+/// affichait « isn't answering » jusqu'au Retry.
 ///
-/// Une seule porte pour tout le RPC : après un 429, chaque requête attend sa réouverture, sinon elles repartiraient
-/// ensemble et seraient refusées de nouveau. Le délai est celui du serveur de frais (`WorkerFeeSigner.retryDelay`), dans
-/// le budget d'un appel (`SorobanClient.callTimeout`) ; au-delà, le 429 remonte tel quel. Seul un 429 est renvoyé :
-/// il vient du limiteur, avant le RPC, donc renvoyer `sendTransaction` ne soumet rien deux fois.
+/// Une seule porte pour tout le RPC. Au plus `inFlightLimit` requêtes en vol : une rafale part par vagues au lieu de
+/// partir d'un bloc, à la première lecture comme à la réouverture. Après un 429, la porte reste fermée le délai demandé (celui
+/// du serveur de frais, `WorkerFeeSigner.retryDelay`) puis la même requête repart. Le délai de la session (15 s sans
+/// octet reçu) court dès l'entrée dans la porte : une requête n'attend que `waitBudget` après son entrée, le reste est
+/// pour l'aller-retour ; au-delà, le 429 remonte tel quel. Seul un 429 est renvoyé : il vient du limiteur, avant le
+/// RPC, donc renvoyer `sendTransaction` ne soumet rien deux fois.
 actor RPCGate {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
     typealias Sleep = @Sendable (Duration) async throws -> Void
+    typealias Now = @Sendable () -> ContinuousClock.Instant
+
+    static let inFlightLimit = 6
+    static let waitBudget: Duration = .seconds(10)
 
     static let shared: RPCGate = {
         let configuration = URLSessionConfiguration.ephemeral
@@ -21,24 +28,29 @@ actor RPCGate {
 
     private let transport: Transport
     private let sleep: Sleep
-    private let clock = ContinuousClock()
+    private let now: Now
     private var opensAt: ContinuousClock.Instant?
+    private var inFlight = 0
+    private var queue: [CheckedContinuation<Void, Never>] = []
 
-    init(transport: @escaping Transport, sleep: @escaping Sleep = { try await Task.sleep(for: $0) }) {
+    init(transport: @escaping Transport, sleep: @escaping Sleep = { try await Task.sleep(for: $0) }, now: @escaping Now = { .now }) {
         self.transport = transport
         self.sleep = sleep
+        self.now = now
     }
 
     func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
-        var waited: Duration = .zero
+        let deadline = now() + Self.waitBudget
+        // Une place libérée passe directement à la requête suivante (`inFlight` ne bouge pas).
+        if inFlight < Self.inFlightLimit { inFlight += 1 } else { await withCheckedContinuation { queue.append($0) } }
+        defer { if queue.isEmpty { inFlight -= 1 } else { queue.removeFirst().resume() } }
         while true {
-            if let opensAt, opensAt > clock.now { try await sleep(opensAt - clock.now) }
+            if let opensAt, opensAt > now() { try await sleep(opensAt - now()) }
             let (data, response) = try await transport(request)
             guard let http = response as? HTTPURLResponse, http.statusCode == 429 else { return (data, response) }
-            let delay = WorkerFeeSigner.retryDelay(retryAfter: http.value(forHTTPHeaderField: "retry-after"))
-            waited += delay
-            guard waited <= .seconds(SorobanClient.callTimeout) else { return (data, response) }
-            opensAt = max(opensAt ?? clock.now, clock.now + delay)
+            let reopen = max(opensAt ?? now(), now() + WorkerFeeSigner.retryDelay(retryAfter: http.value(forHTTPHeaderField: "retry-after")))
+            guard reopen <= deadline else { return (data, response) }
+            opensAt = reopen
         }
     }
 }
