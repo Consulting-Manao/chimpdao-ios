@@ -14,7 +14,8 @@ import stellarsdk
 /// Refus, avant toute carte :
 /// - une entrée **V1** : son préimage ne nomme pas l'adresse, et la même carte signe aussi sa Pocket ; une signature
 ///   pourrait servir aux deux pour un appel qui ne nomme ni l'un ni l'autre (AUTH.md, « Digest / replay matrix »).
-///   Une simulation rend des entrées V2 (relevé sur testnet le 2026-12-12) ;
+///   Une simulation ne rend des entrées V2 que si la requête porte `useUpgradedAuth: true` (le SDK Swift le met par
+///   défaut, la CLI `stellar` non : elle rend du V1, relevé sur testnet et mainnet le 2026-12-14) ;
 /// - un appel du compte lui-même, à n'importe quel niveau de l'arbre (cartes, passkeys, code, politique de mise à jour) :
 ///   ces gestes ont leurs propres écrans, une signature brute peut déplacer de l'argent, pas changer qui contrôle le compte ;
 /// - un déploiement de contrat ; une entrée « avec délégués » ; plus d'un Main à signer ; un autre réseau.
