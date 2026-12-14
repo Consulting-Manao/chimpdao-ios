@@ -52,13 +52,28 @@ struct NetworkConfigTests {
         #expect(config.feePayer != ChimpNetworkConfig.testnet.feePayer)
     }
 
-    @Test("Mainnet : aucun robinet, et aucune création sans carte")
-    func mainnetHasNoFaucetAndNoPasskeys() throws {
+    @Test("Mainnet : aucun robinet ; la création sans carte suit la tête publiée par la factory")
+    func mainnetHasNoFaucetAndPasskeysFollowTheFleet() throws {
         let config = try ChimpNetworkConfig.mainnetDraft.complete()
         #expect(config.endpoints.friendbot == nil && config.usdcFaucet == nil, "Ni friendbot ni robinet sur le mainnet")
-        // Le compte mainnet tourne sur le premier wasm, celui d'avant les passkeys : sa factory ne publie
-        // pas de tête de compte, donc `readFleet` retombe sur le hash livré en le marquant `legacy`, et la
-        // barrière refuse la naissance. Le lien « I don't have a card yet » reste caché.
+        // `fleet()` de la factory mainnet, relu le 2026-12-14 : la tête du compte gère les passkeys, donc
+        // tout compte naît dessus et le lien « I don't have a card yet » est montré.
+        let mainnet = Fleet(
+            epoch: 3,
+            pocket: FleetTarget(
+                head: "179618217c8207f5ea5c9d38fddb2223e0d754d93ae8ee24d74bcd86b058fbb7",
+                history: ["30713fde5d918d02fbaf75cb05a72cc8f922704d73ea86333915c3ba8690fd5b", "179618217c8207f5ea5c9d38fddb2223e0d754d93ae8ee24d74bcd86b058fbb7"],
+                legacy: false
+            ),
+            account: FleetTarget(
+                head: "99e5e4a50921aaa13032e80b2089a0063dc83b0db56c89a8c566cf0f6d284aaa",
+                history: [config.contracts.accountWasmHash, "99e5e4a50921aaa13032e80b2089a0063dc83b0db56c89a8c566cf0f6d284aaa"],
+                legacy: false
+            )
+        )
+        #expect(PasskeyAvailability.canCreate(fleet: mainnet))
+        #expect(try PasskeyAccountBirth.birthWasmHash(fleet: mainnet) == "99e5e4a50921aaa13032e80b2089a0063dc83b0db56c89a8c566cf0f6d284aaa")
+        // Une factory sans `fleet()` : repli sur le hash livré, d'avant les passkeys, et la naissance est refusée.
         let legacy = Fleet(
             epoch: nil,
             pocket: FleetTarget(head: nil, history: [], legacy: true),

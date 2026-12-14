@@ -189,9 +189,10 @@ extension ChimpNetworkConfig {
         // `og` (« Chimp OG »), celle qui est câblée au factory — même choix que sur le testnet. `chi1`
         // (« Palta Chimpy », 14 jetons migrés) reste trouvée par le registre.
         nfcNft: "CD6TCEK4DUGLZJ77YGOIVLNHTQ2HDVBULNAX7MOKPMHCPB6LKSDNMEWA",
-        // Le **premier** wasm du compte, celui d'avant les passkeys : son historique n'a qu'une entrée et la
-        // factory mainnet ne publie pas de tête de compte. La création sans carte reste donc cachée sur ce
-        // réseau, par la barrière de `PasskeyAvailability` — rien à éteindre à la main.
+        // Le **premier** wasm du compte, celui d'avant les passkeys : seulement le repli d'une factory sans
+        // `fleet()`. Depuis le 2026-12-11, la factory mainnet publie la tête `99e5e4a5…` (passkeys, trois au plus ;
+        // `fleet()` relu le 2026-12-14) : les comptes naissent dessus, carte ou passkey, et la création sans carte
+        // est ouverte par la barrière de `PasskeyAvailability`. Les Main sur ce wasm se voient proposer la mise à jour.
         accountWasmHash: "51ab668924feb73e1c875cc769f293a8573d9126fa050d4ad4bcee7f7fdf90ce",
         router: "CAQZ4SWXVCSWMXP42TGMAFVMOPWSIBI27AUL3VHEOOEIEW6L4RXX2Y7W",
         // Admin mainnet actuel (ARCHITECTURE §2.4) ; seulement pour l'avertissement du mode admin, absent de la Release.
