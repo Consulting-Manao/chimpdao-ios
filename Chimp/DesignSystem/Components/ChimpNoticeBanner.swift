@@ -8,8 +8,8 @@ enum ChimpNoticeMarker {
     case error
     /// Réussite (vérifications passées).
     case success
-    /// Pastille à la couleur d'une carte (« qui peut signer »).
-    case card(ChimpCardColor)
+    /// Le tiroir qui signe (« qui peut signer ») : la carte, avec son dessin, ou le logo de Main.
+    case drawer(ChimpDrawerIcon)
 }
 
 /// Bandeau d'information (fond `chimpSurfaceSecondary`, contour 3, rayon 16) : repère, texte,
@@ -52,11 +52,8 @@ struct ChimpNoticeBanner<Accessory: View>: View {
             Image(systemName: "checkmark.circle.fill")
                 .fontWeight(.heavy)
                 .foregroundStyle(.chimpPositive)
-        case .card(let color):
-            RoundedRectangle(cornerRadius: 4)
-                .fill(color.fill)
-                .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Color(.chimpOutline), lineWidth: ChimpBorder.thin) }
-                .frame(width: ChimpSize.signerSwatch, height: ChimpSize.signerSwatch)
+        case .drawer(let icon):
+            ChimpDrawerIconView(icon: icon, size: ChimpSize.inlineDrawerIcon, border: 2.5, cornerRadius: 6)
         }
     }
 }
@@ -70,7 +67,7 @@ extension ChimpNoticeBanner where Accessory == EmptyView {
 private struct ChimpNoticeBannerPreview: View {
     var body: some View {
         VStack(spacing: ChimpSpacing.l) {
-            ChimpNoticeBanner(text: "It's from Jungle's wallet, so only that card works.", marker: .card(.jungle))
+            ChimpNoticeBanner(text: "It's from Jungle's wallet, so only that card works.", marker: .drawer(.card(.jungle)))
             ChimpNoticeBanner(text: "Couldn't refresh. Balances from 10:42.", marker: .error) {
                 ChimpPillButton("Retry") {}
             }

@@ -37,6 +37,17 @@ struct CatalogSendPartsPage: View {
                 ChimpDrawerPicker(label: "From", icon: .card(.banana), title: "Banana's wallet", balance: "1,250.1234567", balanceAfter: "1,000.1234567 XLM") {}
             }
 
+            section("Review details (C4)") {
+                ChimpDetailList(items: [
+                    ChimpDetailItem(id: "to", label: "To", value: "GDHE LAJ7 5F3F W5QO DT46 E7EM ZI3H FLB3 OKIX 7GUA ASF2 UZV6 NNBX RG6R", isMonospaced: true),
+                    ChimpDetailItem(id: "from", label: "From", value: "Jungle's wallet", icon: .card(.jungle)),
+                    ChimpDetailItem(id: "network", label: "Network", value: "Stellar"),
+                ])
+                ChimpDetailList(items: [
+                    ChimpDetailItem(id: "from", label: "From", value: "Main account", icon: .main),
+                ])
+            }
+
             section("Amount, asset, quick amounts") {
                 VStack(spacing: ChimpSpacing.m) {
                     Text(verbatim: "25").chimpFont(.amountEntry)

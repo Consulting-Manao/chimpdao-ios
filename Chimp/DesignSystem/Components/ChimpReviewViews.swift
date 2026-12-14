@@ -48,6 +48,8 @@ struct ChimpDetailItem: Identifiable {
     let value: String
     /// Valeur technique (adresse) : Space Mono, et sélectionnable.
     var isMonospaced = false
+    /// Tiroir nommé par la valeur (« From Jungle's wallet ») : sa carte, avec son dessin, ou le logo de Main.
+    var icon: ChimpDrawerIcon?
 }
 
 /// Liste groupée de détails (C4 « ce qui sera signé ») : fond `chimpSurface`, contour 3, rayon 16,
@@ -71,11 +73,16 @@ struct ChimpDetailList: View {
                         .chimpFont(.label)
                         .textCase(.uppercase)
                         .foregroundStyle(.chimpTextSecondary)
-                    Text(verbatim: item.value)
-                        .chimpFont(item.isMonospaced ? .monoValue : .rowTitle)
-                        .foregroundStyle(.chimpTextPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                    HStack(spacing: ChimpSpacing.sm) {
+                        if let icon = item.icon {
+                            ChimpDrawerIconView(icon: icon, size: ChimpSize.inlineDrawerIcon, border: 2.5, cornerRadius: 6)
+                        }
+                        Text(verbatim: item.value)
+                            .chimpFont(item.isMonospaced ? .monoValue : .rowTitle)
+                            .foregroundStyle(.chimpTextPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, ChimpSpacing.sm)
@@ -100,7 +107,7 @@ private struct ChimpReviewViewsPreview: View {
                 ])
                 ChimpDetailList(items: [
                     ChimpDetailItem(id: "to", label: "To", value: "GCQF 355R QFN7 7CHM 5DHE GK75 FWVF 26PU ES6J 6EMQ 4U7B AD3E 7ORD GXPO", isMonospaced: true),
-                    ChimpDetailItem(id: "from", label: "From", value: "Jungle's wallet"),
+                    ChimpDetailItem(id: "from", label: "From", value: "Jungle's wallet", icon: .card(.jungle)),
                     ChimpDetailItem(id: "network", label: "Network", value: "Stellar Testnet"),
                 ])
             }

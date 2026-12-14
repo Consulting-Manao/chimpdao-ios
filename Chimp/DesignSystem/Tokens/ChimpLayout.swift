@@ -159,8 +159,8 @@ enum ChimpSize {
     static let cardThumbnail = CGSize(width: 126, height: 84)
     /// Logo dans la vignette de carte.
     static let cardThumbnailLogo: CGFloat = 40
-    /// Pastille de couleur du bandeau « qui peut signer », contour compris (14 + 2 × 2).
-    static let signerSwatch: CGFloat = 18
+    /// Petite icône d'un tiroir dans une ligne de texte (bandeau « qui peut signer », ligne « From »), contour compris.
+    static let inlineDrawerIcon = CGSize(width: 30, height: 20)
     /// Icône carrée d'une carte « tiroir », contour compris (48 + 3 × 2).
     static let drawerIcon: CGFloat = 54
     /// Logo dans l'icône d'une carte « tiroir ».

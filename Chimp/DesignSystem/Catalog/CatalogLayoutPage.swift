@@ -44,7 +44,7 @@ struct CatalogLayoutPage: View {
         ("nfcRingArea", "\(ChimpSize.nfcRingArea)"),
         ("cardThumbnail", "\(ChimpSize.cardThumbnail.width) × \(ChimpSize.cardThumbnail.height)"),
         ("cardThumbnailLogo", "\(ChimpSize.cardThumbnailLogo)"),
-        ("signerSwatch", "\(ChimpSize.signerSwatch)"),
+        ("inlineDrawerIcon", "\(ChimpSize.inlineDrawerIcon.width) × \(ChimpSize.inlineDrawerIcon.height)"),
         ("chimpyThumbnailMaxHeight", "\(ChimpSize.chimpyThumbnailMaxHeight)"),
         ("sheetHandle", "\(ChimpSize.sheetHandle.width) × \(ChimpSize.sheetHandle.height)"),
         ("patternTile", "\(ChimpSize.patternTile)"),

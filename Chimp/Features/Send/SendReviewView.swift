@@ -83,8 +83,10 @@ struct SendReviewView: View {
     // MARK: Vérification
 
     /// Un seul résumé (retour du call avec Pamphile, 2026-10-01 : la même information apparaissait trois fois) :
-    /// le montant exact, puis la liste de ce que la carte signe (destinataire complet, memo ID, tiroir source, réseau,
-    /// frais offerts), puis qui peut signer. Move garde ses étapes : elles disent que rien ne quitte le compte.
+    /// le montant exact, puis la liste de ce que la carte signe (destinataire complet, memo ID, tiroir source avec sa
+    /// carte, réseau, frais offerts). Pas de bandeau « qui peut signer » (2026-12-14) : la ligne « From » montre la carte,
+    /// et la feuille suivante dit laquelle poser. Move garde ses étapes et son bandeau : elles disent que rien ne quitte
+    /// le compte, et n'ont pas de ligne « From ».
     private func content(_ draft: SendDraft) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if draft.isMove {
@@ -99,8 +101,6 @@ struct SendReviewView: View {
                 amountHeader(draft)
                 ChimpDetailList(items: details(draft))
                     .padding(.top, ChimpSpacing.l)
-                signerBanner(draft)
-                    .padding(.top, ChimpSpacing.m)
             }
 
             if let message = model.signingErrorMessage {
@@ -162,7 +162,7 @@ struct SendReviewView: View {
         if let memoID = draft.recipient.memoID {
             items.append(ChimpDetailItem(id: "memo", label: "Memo ID", value: String(memoID), isMonospaced: true))
         }
-        items.append(ChimpDetailItem(id: "from", label: "From", value: draft.drawer.title))
+        items.append(ChimpDetailItem(id: "from", label: "From", value: draft.drawer.title, icon: draft.drawer.icon))
         items.append(ChimpDetailItem(id: "network", label: "Network", value: draft.network.displayName))
         items.append(ChimpDetailItem(id: "fees", label: "Fees", value: String(localized: "Paid by ChimpDAO")))
         return items
@@ -181,8 +181,8 @@ struct SendReviewView: View {
     @ViewBuilder
     private func signerBanner(_ draft: SendDraft) -> some View {
         switch draft.drawer.kind {
-        case let .card(name, color):
-            ChimpNoticeBanner(text: "Grab your \(name) card. The money is in its own wallet, so no other card can sign.", marker: .card(color))
+        case .card(let name, _):
+            ChimpNoticeBanner(text: "Grab your \(name) card. The money is in its own wallet, so no other card can sign.", marker: .drawer(draft.drawer.icon))
         case .main:
             switch draft.drawer.approval {
             case .card: ChimpNoticeBanner(text: "Grab any of your cards. The money is in Main, so any of them can sign.")

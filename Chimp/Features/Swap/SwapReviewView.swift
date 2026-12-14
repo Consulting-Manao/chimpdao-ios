@@ -209,11 +209,11 @@ struct SwapReviewView: View {
     @ViewBuilder
     private func signerBanner(_ draft: SwapDraft) -> some View {
         switch draft.drawer.kind {
-        case let .card(name, color):
-            ChimpNoticeBanner(text: "Only your \(name) card can sign. The \(draft.given.code) is in its own wallet.", marker: .card(color))
+        case .card(let name, _):
+            ChimpNoticeBanner(text: "Only your \(name) card can sign. The \(draft.given.code) is in its own wallet.", marker: .drawer(draft.drawer.icon))
         case .main:
             switch draft.drawer.approval {
-            case .card: ChimpNoticeBanner(text: "Any of your cards can sign. The \(draft.given.code) is in Main.", marker: .card(.banana))
+            case .card: ChimpNoticeBanner(text: "Any of your cards can sign. The \(draft.given.code) is in Main.", marker: .drawer(.main))
             case .passkey: ChimpNoticeBanner(text: "Your passkey signs. The \(draft.given.code) is in Main.")
             case .choice: ChimpNoticeBanner(text: "Any of your cards or passkeys can sign. The \(draft.given.code) is in Main.")
             }
