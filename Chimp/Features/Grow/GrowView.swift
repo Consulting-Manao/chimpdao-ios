@@ -32,8 +32,6 @@ struct GrowView: View {
     @Environment(\.locale) private var locale
     @Environment(\.chimpHidesAmounts) private var hidesAmounts
     @Environment(\.chimpScreenInsets) private var screenInsets
-    /// Le tiroir choisi ; `nil` = « All drawers ».
-    @State private var selectedDrawerID: String?
     @State private var plantChoice: PlantChoice?
 
     /// Les protocoles à proposer dans un tiroir (feuille « Plant something else »).
@@ -89,9 +87,9 @@ struct GrowView: View {
     private var pills: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ChimpDrawerPill(title: String(localized: "All drawers"), isSelected: selectedDrawerID == nil) { selectedDrawerID = nil }
+                ChimpDrawerPill(title: String(localized: "All drawers"), isSelected: model.selectedDrawerID == nil) { model.selectedDrawerID = nil }
                 ForEach(drawers) { drawer in
-                    ChimpDrawerPill(title: Self.pillTitle(drawer), isSelected: selectedDrawerID == drawer.id) { selectedDrawerID = drawer.id }
+                    ChimpDrawerPill(title: Self.pillTitle(drawer), isSelected: model.selectedDrawerID == drawer.id) { model.selectedDrawerID = drawer.id }
                 }
             }
             .padding(.horizontal, ChimpSpacing.xxl)
@@ -108,7 +106,7 @@ struct GrowView: View {
             problems
             if isLoadingFirst {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, ChimpSpacing.xl)
-            } else if let drawer = drawers.first(where: { $0.id == selectedDrawerID }) {
+            } else if let drawer = drawers.first(where: { $0.id == model.selectedDrawerID }) {
                 drawerSection(drawer, alwaysShow: true)
             } else if pots.isEmpty {
                 Text("Nothing growing yet.").chimpFont(.bodyS).foregroundStyle(.chimpTextSecondary).padding(.horizontal, 2)

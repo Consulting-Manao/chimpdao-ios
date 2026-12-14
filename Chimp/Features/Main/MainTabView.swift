@@ -382,6 +382,13 @@ struct MainTabView: View {
         selection = .grow
     }
 
+    /// La tuile Grow d'un tiroir : l'onglet Grow, ce tiroir choisi (ses pots et « Plant something else »).
+    private func showDrawerInGrow(_ drawerID: String) {
+        growModel.selectedDrawerID = drawerID
+        growPath.removeAll()
+        selection = .grow
+    }
+
     /// G2 ouvert depuis la page d'un tiroir (Wallet) : ses parcours restent dans la pile du Wallet.
     private func walletPot(_ mark: ChimpPotProtocol, address: String) -> some View {
         PotView(
@@ -505,7 +512,7 @@ struct MainTabView: View {
             onChangePIN: { walletPath.append(.changePIN($0)) },
             onRemove: { walletPath.append(.removeCard($0, $1)) },
             onAddCard: { walletPath = [.addCard] },
-            onGrow: { walletPath.append(.vault(.deposit, drawerID: $0)) },
+            onGrow: showDrawerInGrow,
             onPosition: { walletPath.append(.vaultPosition($0)) },
             onSavings: { address, code in walletPath.append(.savings(address, ChimpPotProtocol.savings(code: code) ?? .etherfuse)) },
             onAddPasskey: { walletPath.append(.passkey(.add)) },

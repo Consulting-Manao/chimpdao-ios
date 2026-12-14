@@ -42,6 +42,9 @@ final class GrowModel {
     /// Les valeurs relevées une fois par jour (courbe et « THIS WEEK » de G2).
     let history: PotHistoryStore?
     private var loadTask: Task<Void, Never>?
+    /// Le tiroir choisi dans les pastilles de l'onglet Grow ; `nil` = « All drawers ». Ici, pour que la tuile Grow d'un
+    /// tiroir ouvre l'onglet sur ce tiroir.
+    var selectedDrawerID: String?
 
     init(
         service: VaultService, savingsService: SavingsService? = nil, lendingService: VaultService? = nil,
