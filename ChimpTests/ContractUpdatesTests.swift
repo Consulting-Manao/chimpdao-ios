@@ -12,8 +12,7 @@ struct ContractUpdatesTests {
     static let r3 = String(repeating: "33", count: 32)
     static let stranger = String(repeating: "99", count: 32)
 
-    let published = FleetTarget(head: r3, history: [r1, r2, r3], legacy: false)
-    let legacy = FleetTarget(head: r3, history: [], legacy: true)
+    let published = FleetTarget(head: r3, history: [r1, r2, r3])
     let fleetRef = ContractExecutable.fleet(owner: "CFACTORY", tag: "pocket")
 
     // MARK: updateStatus
@@ -37,7 +36,6 @@ struct ContractUpdatesTests {
     func stranger() {
         let got = ContractUpdates.status(target: published, current: .wasm(hash: Self.stranger))
         #expect(got == .custom(hash: Self.stranger))
-        #expect(!got.wantsUpdate)
     }
 
     @Test("Une mise à jour ne pointe que vers la tête : jamais de retour en arrière")
@@ -48,19 +46,17 @@ struct ContractUpdatesTests {
             }
             #expect(to == Self.r3)
         }
-        #expect(!ContractUpdates.status(target: published, current: .wasm(hash: Self.r3)).wantsUpdate)
     }
 
     @Test("Une Pocket qui suit la flotte est « managed », quelle que soit la cible")
     func managed() {
         #expect(ContractUpdates.status(target: published, current: fleetRef) == .managed)
-        #expect(ContractUpdates.status(target: legacy, current: fleetRef) == .managed)
-        #expect(ContractUpdates.status(target: FleetTarget(head: nil, history: [], legacy: true), current: fleetRef) == .managed)
+        #expect(ContractUpdates.status(target: FleetTarget(head: nil, history: []), current: fleetRef) == .managed)
     }
 
     @Test("Rien de publié : « unknown », pas « en retard »")
     func unknown() {
-        #expect(ContractUpdates.status(target: FleetTarget(head: nil, history: [], legacy: false), current: .wasm(hash: Self.r1)) == .unknown)
+        #expect(ContractUpdates.status(target: FleetTarget(head: nil, history: []), current: .wasm(hash: Self.r1)) == .unknown)
     }
 
     @Test("Un contrat sans wasm est « custom »")
@@ -68,48 +64,28 @@ struct ContractUpdatesTests {
         #expect(ContractUpdates.status(target: published, current: .asset) == .custom(hash: nil))
     }
 
-    @Test("Cible legacy (une tête, pas d'historique) : toute différence est proposée, la tête est à jour")
-    func legacyTarget() {
-        #expect(ContractUpdates.status(target: legacy, current: .wasm(hash: Self.r1)) == .available(from: Self.r1, to: Self.r3))
-        #expect(ContractUpdates.status(target: legacy, current: .wasm(hash: Self.stranger)) == .available(from: Self.stranger, to: Self.r3))
-        #expect(ContractUpdates.status(target: legacy, current: .wasm(hash: Self.r3)) == .upToDate(hash: Self.r3))
-    }
-
     @Test("Hash comparés sans tenir compte de la casse ni du préfixe 0x")
     func caseAndPrefix() {
         #expect(ContractUpdates.status(target: published, current: .wasm(hash: Self.r3.uppercased())) == .upToDate(hash: Self.r3))
-        #expect(ContractUpdates.status(target: published, current: .wasm(hash: "0x" + Self.r2)).wantsUpdate)
+        #expect(ContractUpdates.status(target: published, current: .wasm(hash: "0x" + Self.r2)) == .available(from: Self.r2, to: Self.r3))
         #expect(ContractUpdates.normHash("0xABCD") == "abcd")
     }
 
     @Test("Retour en arrière publié [R1, R2, R3, R2] : R2 est la cible, R3 est en retard")
     func rolledBack() {
-        let rolledBack = FleetTarget(head: Self.r2, history: [Self.r1, Self.r2, Self.r3, Self.r2], legacy: false)
+        let rolledBack = FleetTarget(head: Self.r2, history: [Self.r1, Self.r2, Self.r3, Self.r2])
         #expect(ContractUpdates.status(target: rolledBack, current: .wasm(hash: Self.r3)) == .available(from: Self.r3, to: Self.r2))
         #expect(ContractUpdates.status(target: rolledBack, current: .wasm(hash: Self.r2)) == .upToDate(hash: Self.r2))
     }
 
-    // MARK: birthRecognised, sameFleet
+    // MARK: birthRecognised
 
     @Test("Naissance d'un compte : la tête et ce qu'elle a remplacé, jamais un wasm inconnu")
     func birth() {
         #expect(ContractUpdates.birthRecognised(target: published, hash: Self.r3))
         #expect(ContractUpdates.birthRecognised(target: published, hash: Self.r1))
         #expect(!ContractUpdates.birthRecognised(target: published, hash: Self.stranger))
-        #expect(ContractUpdates.birthRecognised(target: FleetTarget(head: nil, history: [], legacy: false), hash: Self.stranger))
-        #expect(ContractUpdates.birthRecognised(target: FleetTarget(head: Self.r2, history: [], legacy: true), hash: Self.r2))
-    }
-
-    @Test("Même flotte : identique, ou la moindre différence")
-    func sameFleet() {
-        let f = Fleet(epoch: 4, pocket: published, account: legacy)
-        #expect(ContractUpdates.sameFleet(f, f))
-        var epoch = f; epoch.epoch = 5
-        #expect(!ContractUpdates.sameFleet(f, epoch))
-        var account = f; account.account.head = Self.r1
-        #expect(!ContractUpdates.sameFleet(f, account))
-        var pocket = f; pocket.pocket.history = [Self.r2, Self.r3]
-        #expect(!ContractUpdates.sameFleet(f, pocket))
+        #expect(ContractUpdates.birthRecognised(target: FleetTarget(head: nil, history: []), hash: Self.stranger))
     }
 
     // MARK: decodeFleetView
@@ -157,83 +133,33 @@ struct ContractUpdatesTests {
 
     // MARK: readFleet
 
-    final class FakeFleet: FleetReading {
-        let result: Result<FleetView?, Error>
-        let head: String?
-        private(set) var pocketHeadCalls = 0
-
-        init(_ result: Result<FleetView?, Error>, pocketHead: String? = nil) {
-            self.result = result
-            head = pocketHead
-        }
-
-        func view() async throws -> FleetView? { try result.get() }
-        func pocketHead() async throws -> String? {
-            pocketHeadCalls += 1
-            return head
-        }
+    /// Le factory tel que le RPC le rend : une valeur, ou l'échec de la simulation.
+    struct Factory: ContractReading {
+        let result: Result<SCValXDR, Error>
+        func readValue(contract: String, function: String, arguments: [SCValXDR]) async throws -> SCValXDR { try result.get() }
     }
 
-    static let bundled = String(repeating: "aa", count: 32)
-    let view = FleetView(epoch: 5, pocket: r3, account: r2, pocketHistory: [r1, r2, r3], accountHistory: [r1, r2])
-
-    @Test("fleet() d'abord, avec ses historiques ; l'ancien getter n'est même pas appelé")
-    func prefersView() async throws {
-        let reader = FakeFleet(.success(view), pocketHead: Self.r1)
-        let fleet = try await FleetClient.readFleet(reader, bundledAccount: Self.bundled)
-        #expect(fleet == Fleet(
-            epoch: 5,
-            pocket: FleetTarget(head: Self.r3, history: [Self.r1, Self.r2, Self.r3], legacy: false),
-            account: FleetTarget(head: Self.r2, history: [Self.r1, Self.r2], legacy: false)
-        ))
-        #expect(reader.pocketHeadCalls == 0)
+    static func fleet(_ result: Result<SCValXDR, Error>) async throws -> Fleet {
+        try await FleetClient.readFleet(ChainFleetReader(reader: Factory(result: result), factory: "CFACTORY"))
     }
 
-    @Test("Ancien factory : le hash de Pocket publié seul et le compte de Config/, en legacy")
-    func legacyFactory() async throws {
-        let fleet = try await FleetClient.readFleet(FakeFleet(.success(nil), pocketHead: Self.r1), bundledAccount: Self.bundled)
-        #expect(fleet == Fleet(
-            epoch: nil,
-            pocket: FleetTarget(head: Self.r1, history: [], legacy: true),
-            account: FleetTarget(head: Self.bundled, history: [], legacy: true)
+    @Test("fleet() avec ses historiques, tête en dernier")
+    func readsView() async throws {
+        #expect(try await Self.fleet(.success(Self.wire)) == Fleet(
+            epoch: 3,
+            pocket: FleetTarget(head: Self.r3, history: [Self.r1, Self.r2, Self.r3]),
+            account: FleetTarget(head: nil, history: [])
         ))
     }
 
-    @Test("Ancien factory sans rien de publié : pas de tête, pas d'erreur")
-    func legacyUnpinned() async throws {
-        let fleet = try await FleetClient.readFleet(FakeFleet(.success(nil)), bundledAccount: Self.bundled)
-        #expect(fleet.pocket == FleetTarget(head: nil, history: [], legacy: true))
-    }
-
-    @Test("fleet() sans compte publié : Config/ pour le compte seulement")
-    func bundledAccountOnly() async throws {
-        var noAccount = view
-        noAccount.account = nil
-        noAccount.accountHistory = []
-        let fleet = try await FleetClient.readFleet(FakeFleet(.success(noAccount)), bundledAccount: Self.bundled)
-        #expect(!fleet.pocket.legacy)
-        #expect(fleet.account == FleetTarget(head: Self.bundled, history: [], legacy: true))
-    }
-
-    @Test("Aucun hash de compte sur ce réseau : pas de tête de compte")
-    func noBundledAccount() async throws {
-        let fleet = try await FleetClient.readFleet(FakeFleet(.success(nil), pocketHead: Self.r1), bundledAccount: nil)
-        #expect(fleet.account.head == nil)
-    }
-
-    @Test("Une panne de lecture n'est pas « pas de fleet() » : elle remonte")
-    func transportFailure() async {
-        await #expect(throws: StellarError.rpc("fetch failed")) {
-            try await FleetClient.readFleet(FakeFleet(.failure(StellarError.rpc("fetch failed")), pocketHead: Self.r1), bundledAccount: Self.bundled)
-        }
-    }
-
-    @Test("Refus du contrat (fonction absente) = ancien factory ; panne de transport ≠ refus")
-    func contractTrap() {
-        #expect(FleetClient.isContractTrap(StellarError.simulationFailed("HostError: Error(WasmVm, MissingValue)")))
-        #expect(FleetClient.isContractTrap(StellarError.simulationFailed("Error(Contract, #12)")))
-        #expect(!FleetClient.isContractTrap(StellarError.rpc("The request timed out.")))
-        #expect(!FleetClient.isContractTrap(StellarError.simulationFailed("something else")))
+    /// Un refus de `fleet()` ne se lit jamais « ancien factory » : une cible prise ailleurs que sur la chaîne proposerait
+    /// à un compte sur la tête de revenir à un code plus ancien.
+    @Test("Un refus du contrat comme une panne de transport remonte, sans cible de repli", arguments: [
+        StellarError.simulationFailed("HostError: Error(WasmVm, MissingValue)"),
+        StellarError.rpc("fetch failed"),
+    ])
+    func failureSurfaces(_ error: StellarError) async {
+        await #expect(throws: error) { try await Self.fleet(.failure(error)) }
     }
 
     // MARK: readExecutables, wasmState

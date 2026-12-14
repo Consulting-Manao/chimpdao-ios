@@ -15,9 +15,8 @@ struct ContractLifetimeTests {
     @Test("Clés de l'instance et du code : identiques au SDK JS")
     func ledgerKeys() throws {
         let vault = "CCLV4H7WTLJQ7ATLHBBQV2WW3OINF3FOY5XZ7VPHZO7NH3D2ZS4GFSF6"
-        #expect(try ContractLifetime.instanceKey(vault).xdrEncoded == "AAAABgAAAAGXXh/2mtMPgms4Qwrq1tuQ0uyux2+f1efLvtPsesy4YgAAABQAAAAB")
-        let hash = try #require(Data(hex: "f345228dca59c6605789620e9ec62ff4847a0927c33dac7581a955fe746016be"))
-        #expect(try ContractLifetime.codeKey(hash).xdrEncoded == "AAAAB/NFIo3KWcZgV4liDp7GL/SEegknwz2sdYGpVf50YBa+")
+        #expect(try FleetClient.instanceKey(vault).xdrEncoded == "AAAABgAAAAGXXh/2mtMPgms4Qwrq1tuQ0uyux2+f1efLvtPsesy4YgAAABQAAAAB")
+        #expect(try FleetClient.codeKey("f345228dca59c6605789620e9ec62ff4847a0927c33dac7581a955fe746016be").xdrEncoded == "AAAAB/NFIo3KWcZgV4liDp7GL/SEegknwz2sdYGpVf50YBa+")
     }
 
     @Test("Cibles : le vault et sa stratégie, lus dans Config/ ; durée visée sous la limite des frais d'une transaction")

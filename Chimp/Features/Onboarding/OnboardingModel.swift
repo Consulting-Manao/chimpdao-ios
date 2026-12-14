@@ -597,13 +597,12 @@ final class OnboardingModel {
     /// Lit la flotte pour savoir si les comptes sans carte ont un sens sur ce réseau — en créer un
     /// comme en rouvrir un. Silencieux : une lecture ratée laisse simplement le lien caché.
     func refreshPasskeyAvailability() async {
-        guard PasskeyAvailability.isConfigured(session.config) else { return }
         let config = session.config
         let reader = ChainFleetReader(
             reader: SimulationReader(client: SorobanClient(config: config), source: config.feePayer),
             factory: config.contracts.factory
         )
-        guard let fleet = try? await FleetClient.readFleet(reader, bundledAccount: config.contracts.accountWasmHash) else { return }
+        guard let fleet = try? await FleetClient.readFleet(reader) else { return }
         canCreateWithoutCard = PasskeyAvailability.canCreate(fleet: fleet)
     }
 

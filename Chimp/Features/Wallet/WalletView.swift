@@ -7,7 +7,7 @@ import SwiftUI
 struct WalletView: View {
     /// Swap éteint sur ce réseau : pas de tuile.
     @Environment(\.chimpFeatures) private var features
-    /// Testnet : bandeau permanent « TESTNET » (l'app publique sur l'App Store).
+    /// Testnet : bandeau permanent « TESTNET ».
     @Environment(\.chimpNetwork) private var network
     @Environment(\.openURL) private var openURL
     @Environment(AppSession.self) private var session: AppSession?

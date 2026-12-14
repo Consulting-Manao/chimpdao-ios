@@ -302,27 +302,11 @@ struct SettingsTests {
 
 /// « Network » (I2) : la bascule est réelle dans toutes les apps depuis le 2026-12-14.
 struct NetworkRowTests {
-    @Test("Les deux réseaux proposés, aucun grisé puisque les deux sont configurés")
-    func bothNetworks() {
-        let row = SettingsModel.networkRow(current: .testnet)
-        #expect(row.options == [.testnet, .mainnet])
-        #expect(row.current == .testnet)
-        #expect(row.comingSoon.isEmpty, "Le mainnet est configuré : plus de « Coming soon »")
-    }
-
-    /// Un réseau dont la configuration serait incomplète resterait grisé, plutôt que de laisser démarrer
-    /// une app incapable de rien faire. Les deux le sont aujourd'hui.
-    @Test("Un réseau n'est proposé que si sa configuration est complète")
-    func onlyReadyNetworksAreOffered() {
-        #expect(SettingsModel.isReady(.testnet))
-        #expect(SettingsModel.isReady(.mainnet), "Il manque : \(ChimpNetworkConfig.mainnetDraft.missing)")
-    }
-
     @Test("La ligne des réglages suit le réseau de la session, et montre l'autre réseau")
     func rowFollowsSession() {
         let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet)
         let model = SettingsModel(session: session, walletCards: [])
-        #expect(model.networkRow == SettingsModel.networkRow(current: .testnet))
+        #expect(model.network == .testnet)
         #expect(StellarNetwork.testnet.shortName == "Testnet" && StellarNetwork.mainnet.shortName == "Mainnet")
     }
 }

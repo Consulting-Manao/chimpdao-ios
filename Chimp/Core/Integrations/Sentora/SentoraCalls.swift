@@ -78,15 +78,6 @@ enum SentoraCalls {
         return encoded
     }
 
-    /// Clé (base64) de l'instance du vault : son stockage porte `Paused` et `TotalPrincipal`.
-    static func instanceKey(vault: String) throws -> String {
-        let key = LedgerKeyXDR.contractData(LedgerKeyContractDataXDR(
-            contract: try SCAddressXDR(contractId: vault), key: .ledgerKeyContractInstance, durability: .persistent
-        ))
-        guard let encoded = key.xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
-        return encoded
-    }
-
     /// L'état du vault, lu dans le stockage de son instance (`CoreStorageKeys::Paused`, `DepositStorageKey::TotalPrincipal`).
     struct VaultState: Equatable {
         let paused: Bool

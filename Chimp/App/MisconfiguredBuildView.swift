@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Ce build ne peut pas démarrer : sa configuration réseau est incomplète (mainnet pas encore prêt). Un écran pour le
+/// Ce build ne peut pas démarrer : sa configuration réseau est incomplète. Un écran pour le
 /// développeur, jamais pour un utilisateur : un build Release ne doit pas être publié dans cet état.
 struct MisconfiguredBuildView: View {
     let error: NetworkConfigError

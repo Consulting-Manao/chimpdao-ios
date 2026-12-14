@@ -83,9 +83,7 @@ final class ChainSendService: SendService {
         return SendContext(network: session.network, drawers: drawers, recents: [], usdPrices: prices)
     }
 
-    /// Un réseau sans passkeys (mainnet) n'en a aucune : pas de lecture.
     private static func mainPasskeys(_ account: String, config: ChimpNetworkConfig) async throws -> [PasskeySigner] {
-        guard PasskeyAvailability.isConfigured(config) else { return [] }
         let client = SorobanClient(config: config)
         let listed = try await ChimpAccountClient(client: client, config: config)
             .passkeys(account: account, source: try await client.account(config.feePayer))

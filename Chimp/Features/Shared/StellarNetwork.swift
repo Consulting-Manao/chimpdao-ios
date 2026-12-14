@@ -1,8 +1,7 @@
 import Foundation
 
 /// Réseau Stellar sur lequel vivent les adresses et les soldes affichés.
-/// Celui de la configuration de ce build (`ChimpNetworkConfig.forThisBuild` : Debug et Testing → testnet, Release →
-/// mainnet ; décision de Barth du 2026-10-19).
+/// Celui de la session (`ChimpNetworkConfig.forThisBuild`) : Réglages › Network, sinon le réseau de la compilation.
 enum StellarNetwork: String, Equatable, Sendable {
     case testnet
     case mainnet

@@ -331,41 +331,10 @@ final class SettingsModel {
         set { session.preferences.look = newValue }
     }
 
-    // MARK: Network (affichage seulement)
+    // MARK: Network
 
-    /// Ce que montre la ligne « Network » (I2). **Jamais un interrupteur** : le réseau vient de la configuration de build,
-    /// l'app ne le change pas (DESIGN_NOTES §12, 2026-09-30).
-    struct NetworkRow: Equatable {
-        /// Segments affichés, dans l'ordre.
-        let options: [StellarNetwork]
-        /// Réseau réellement utilisé par l'app : le segment choisi.
-        let current: StellarNetwork
-        /// Segments grisés « Coming soon » : un toucher montre la bulle de Chimpy, rien ne change.
-        let comingSoon: Set<StellarNetwork>
-    }
-
-    /// Les deux réseaux, et l'on bascule vraiment. Un réseau dont la configuration est incomplète reste grisé
-    /// « Coming soon » plutôt que de laisser démarrer une app qui ne saurait rien faire.
-    static func networkRow(current: StellarNetwork) -> NetworkRow {
-        let options: [StellarNetwork] = [.testnet, .mainnet]
-        let unavailable = options.filter { $0 != current && !Self.isReady($0) }
-        return NetworkRow(options: options, current: current, comingSoon: Set(unavailable))
-    }
-
-    /// Un réseau est prêt quand sa configuration est complète.
-    static func isReady(_ network: StellarNetwork) -> Bool {
-        switch network {
-        case .testnet: true
-        case .mainnet: ChimpNetworkConfig.mainnetDraft.missing.isEmpty
-        }
-    }
-
-    var networkRow: NetworkRow {
-        Self.networkRow(current: session.network)
-    }
-
-    /// Bulle « Real bananas are coming soon! » après un toucher sur un réseau grisé.
-    var isShowingNetworkBubble = false
+    /// Le réseau de la session : le segment choisi de la ligne « Network ».
+    var network: StellarNetwork { session.network }
 
     // MARK: Visite, version
 

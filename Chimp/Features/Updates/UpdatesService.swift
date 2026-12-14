@@ -33,7 +33,7 @@ struct ChainUpdatesService: UpdatesService {
     func read(addresses: [String]) async throws -> (fleet: Fleet, executables: [String: ContractExecutable]) {
         let client = client
         let fleetReader = ChainFleetReader(reader: SimulationReader(client: client, source: config.feePayer), factory: config.contracts.factory)
-        async let fleet = FleetClient.readFleet(fleetReader, bundledAccount: config.contracts.accountWasmHash)
+        async let fleet = FleetClient.readFleet(fleetReader)
         async let executables = FleetClient.readExecutables(addresses, reader: SorobanLedgerEntryReader(client: client))
         return try await (fleet, executables)
     }
@@ -105,8 +105,8 @@ final class MockUpdatesService: UpdatesService, @unchecked Sendable {
     private var fleet: Fleet {
         Fleet(
             epoch: 9,
-            pocket: FleetTarget(head: Self.headHash, history: [Self.oldHash, Self.headHash], legacy: false),
-            account: FleetTarget(head: Self.headHash, history: [Self.oldHash, Self.headHash], legacy: false)
+            pocket: FleetTarget(head: Self.headHash, history: [Self.oldHash, Self.headHash]),
+            account: FleetTarget(head: Self.headHash, history: [Self.oldHash, Self.headHash])
         )
     }
 

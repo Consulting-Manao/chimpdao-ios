@@ -37,7 +37,6 @@ struct NetworkConfigTests {
         #expect(config.contracts.factory == "CDD4EK5ILEECEZKTON3PC5YWQFMFODMG4X27TTNIZ7WQT3KUR5C7DWYU")
         #expect(config.contracts.collection == "CCWQBP7UOTSHMNEVE2P2DCLNI37CFA4WNPMUBNES5BH7QEEEUBXL7Y5Z")
         #expect(config.contracts.nfcNft == "CD6TCEK4DUGLZJ77YGOIVLNHTQ2HDVBULNAX7MOKPMHCPB6LKSDNMEWA")
-        #expect(config.contracts.accountWasmHash == "51ab668924feb73e1c875cc769f293a8573d9126fa050d4ad4bcee7f7fdf90ce")
         #expect(config.contracts.router == "CAQZ4SWXVCSWMXP42TGMAFVMOPWSIBI27AUL3VHEOOEIEW6L4RXX2Y7W")
         #expect(config.contracts.admin == "GAEUFBE244A4MFUCMGUPMHJ26MPHMDJSY4XX3UMKNVT4QTLSQHDPTN23")
         #expect(config.feePayer == "GATMYDU4FEPGJUGFPAE4ADAWZPDUVLNSIX5A2QJ2JC67BNQV5LPGPCLW")
@@ -58,24 +57,15 @@ struct NetworkConfigTests {
             epoch: 3,
             pocket: FleetTarget(
                 head: "179618217c8207f5ea5c9d38fddb2223e0d754d93ae8ee24d74bcd86b058fbb7",
-                history: ["30713fde5d918d02fbaf75cb05a72cc8f922704d73ea86333915c3ba8690fd5b", "179618217c8207f5ea5c9d38fddb2223e0d754d93ae8ee24d74bcd86b058fbb7"],
-                legacy: false
+                history: ["30713fde5d918d02fbaf75cb05a72cc8f922704d73ea86333915c3ba8690fd5b", "179618217c8207f5ea5c9d38fddb2223e0d754d93ae8ee24d74bcd86b058fbb7"]
             ),
             account: FleetTarget(
                 head: "99e5e4a50921aaa13032e80b2089a0063dc83b0db56c89a8c566cf0f6d284aaa",
-                history: [config.contracts.accountWasmHash, "99e5e4a50921aaa13032e80b2089a0063dc83b0db56c89a8c566cf0f6d284aaa"],
-                legacy: false
+                history: ["51ab668924feb73e1c875cc769f293a8573d9126fa050d4ad4bcee7f7fdf90ce", "99e5e4a50921aaa13032e80b2089a0063dc83b0db56c89a8c566cf0f6d284aaa"]
             )
         )
         #expect(PasskeyAvailability.canCreate(fleet: mainnet))
         #expect(try PasskeyAccountBirth.birthWasmHash(fleet: mainnet) == "99e5e4a50921aaa13032e80b2089a0063dc83b0db56c89a8c566cf0f6d284aaa")
-        // Une factory sans `fleet()` : repli sur le hash livré, d'avant les passkeys, et la naissance est refusée.
-        let legacy = Fleet(
-            epoch: nil,
-            pocket: FleetTarget(head: nil, history: [], legacy: true),
-            account: FleetTarget(head: config.contracts.accountWasmHash, history: [], legacy: true)
-        )
-        #expect(!PasskeyAvailability.canCreate(fleet: legacy))
     }
 
     /// Le même chemin que le mainnet, rempli avec les valeurs du testnet : il rend exactement `.testnet`.
@@ -84,7 +74,7 @@ struct NetworkConfigTests {
         return NetworkConfigDraft(
             network: t.network, passphrase: t.passphrase, rpc: t.endpoints.rpc, horizon: t.endpoints.horizon,
             explorer: t.endpoints.explorer, friendbot: t.endpoints.friendbot, factory: factory,
-            collection: t.contracts.collection, nfcNft: t.contracts.nfcNft, accountWasmHash: t.contracts.accountWasmHash,
+            collection: t.contracts.collection, nfcNft: t.contracts.nfcNft,
             router: t.contracts.router, admin: t.contracts.admin, feeSignerURL: t.feeSignerURL, feePayer: t.feePayer,
             usdcIssuer: t.usdcIssuer, usdcFaucet: t.usdcFaucet, ledgerAnchor: t.ledgerAnchor, features: t.features
         )

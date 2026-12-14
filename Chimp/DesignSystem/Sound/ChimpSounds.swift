@@ -37,11 +37,6 @@ enum ChimpSound: String, CaseIterable {
     var isAmbient: Bool {
         self == .leaves || self == .bird || self == .branch
     }
-
-    /// Absents : pas de son, sans erreur.
-    var urls: [URL] {
-        fileNames.compactMap { Bundle.main.url(forResource: $0, withExtension: "caf") }
-    }
 }
 
 /// Joue les sons de l'app. Leurs volumes relatifs sont dans les fichiers (alignés sur les sons de référence de Barth).

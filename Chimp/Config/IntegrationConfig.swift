@@ -1,9 +1,8 @@
 import Foundation
 import stellarsdk
 
-/// Contrats des intégrations DeFi de la tranche 2. **Seul endroit** où ces adresses sont écrites (CLAUDE.md, « Config/ »).
-/// Relevées et vérifiées sur testnet à l'audit du 2026-10-14 (`docs/TRANCHE2_SPEC.md`, « Adresses testnet »), décisions
-/// de Barth du même jour. Le mainnet n'a que ce que la tranche 3 demande (`mainnet`, plan validé le 2026-12-11).
+/// Contrats des intégrations DeFi. **Seul endroit** où ces adresses sont écrites. Testnet : relevées et vérifiées à
+/// l'audit du 2026-10-14, décisions de Barth du même jour. Le mainnet n'a que ce que la tranche 3 demande (`mainnet`, plan validé le 2026-12-11).
 ///
 /// Le contrat de réclamation (prize) est reporté à la phase D5 et n'apparaît pas ici.
 struct IntegrationConfig: Equatable, Sendable {
@@ -141,7 +140,7 @@ struct IntegrationConfig: Equatable, Sendable {
         /// API de paiement (`…/payment-api`).
         let api: URL
         /// Identifiant d'application exigé dans chaque commande. Testnet : celui de la démo publique (décision du
-        /// 2026-10-16) ; demander le nôtre sur partners.rozo.ai avant le mainnet (ROADMAP).
+        /// 2026-10-16) ; un réseau qui en propose un autre doit demander le sien sur partners.rozo.ai.
         let appId: String
         /// La seule chaîne d'origine proposée, et son nom affiché (« from Base »).
         let sourceChainId: String
@@ -222,8 +221,7 @@ struct IntegrationConfig: Equatable, Sendable {
         ),
         aquarius: Aquarius(router: "CBCFTQSPDBAIZ6R6PJQKSQWKNKWH2QIV3I4J72SHWBIK3ADRRAM5A6GD"),
         // Le seul vault retenu : sa stratégie unique (`CDVLOSPJ…`) passe par le pool Blend `CCEBVDYM…`, actif sur testnet.
-        // Le vault USDC est exclu : son actif est l'USDC factice de Blend, pas celui de Circle. Durée de vie à prolonger
-        // avant la mi-novembre 2026 (expiration relevée vers le ledger 5 705 300, ROADMAP).
+        // Le vault USDC est exclu : son actif est l'USDC factice de Blend, pas celui de Circle.
         defindexVaults: [
             DeFindexVault(
                 vault: "CCLV4H7WTLJQ7ATLHBBQV2WW3OINF3FOY5XZ7VPHZO7NH3D2ZS4GFSF6",

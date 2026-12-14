@@ -12,7 +12,7 @@ import Testing
 struct PasskeyAccountBirthTests {
     private let factory = ChimpNetworkConfig.testnet.contracts.factory
     private let feePayer = ChimpNetworkConfig.testnet.feePayer
-    private let wasmHash = ChimpNetworkConfig.testnet.contracts.accountWasmHash
+    private let wasmHash = "6907d84f6499c168da9f5c52d5bcbde644f1796e168bf14c294ebc6c1412f5a4"
 
     private var signer: PasskeySigner {
         PasskeySigner(

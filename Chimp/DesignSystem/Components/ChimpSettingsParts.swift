@@ -98,38 +98,26 @@ struct ChimpSegment<Value: Hashable>: Identifiable {
     let title: LocalizedStringKey
     /// Titre lu par VoiceOver, s'il doit être plus clair que le titre affiché (« Auto » → « Same as my iPhone »).
     var accessibilityTitle: LocalizedStringKey?
-    /// Segment grisé, qu'on ne peut pas choisir (Mainnet).
-    var isEnabled = true
-    /// Segment pas encore prêt : un petit cadenas après le titre, et ce texte lu par VoiceOver (« Coming soon »). Pas
-    /// d'étiquette écrite : elle doublait la hauteur de la ligne (retour de Barth du 2026-09-30).
-    var lockedHint: LocalizedStringKey?
 
     var id: Value { value }
 }
 
 /// Sélecteur à segments de la maquette (I2 « Look », « Network ») : fond `chimpSurfaceSecondary`, contour 2, rayon 11 ;
-/// segment choisi jaune banane avec son contour, les autres en texte secondaire. Un toucher sur un segment grisé ne change
-/// rien, mais prévient `onDisabledTap` (bulle de Chimpy).
+/// segment choisi jaune banane avec son contour, les autres en texte secondaire.
 struct ChimpSegmentedPicker<Value: Hashable>: View {
     let segments: [ChimpSegment<Value>]
     @Binding var selection: Value
-    var onDisabledTap: ((Value) -> Void)?
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(segments) { segment in
                 Button {
-                    if segment.isEnabled {
-                        selection = segment.value
-                    } else {
-                        onDisabledTap?(segment.value)
-                    }
+                    selection = segment.value
                 } label: {
                     label(segment)
                 }
                 .buttonStyle(ChimpPressableStyle())
                 .accessibilityLabel(Text(segment.accessibilityTitle ?? segment.title))
-                .accessibilityValue(segment.lockedHint.map { Text($0) } ?? Text(verbatim: ""))
                 .accessibilityAddTraits(segment.value == selection ? .isSelected : [])
             }
         }
@@ -143,18 +131,10 @@ struct ChimpSegmentedPicker<Value: Hashable>: View {
     private func label(_ segment: ChimpSegment<Value>) -> some View {
         let isSelected = segment.value == selection
         let shape = RoundedRectangle(cornerRadius: ChimpRadius.segment)
-        return HStack(spacing: 3) {
-            Text(segment.title)
-                .chimpFont(.segment)
-            if segment.lockedHint != nil {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 9, weight: .heavy))
-                    .accessibilityHidden(true)
-            }
-        }
+        return Text(segment.title)
+        .chimpFont(.segment)
         .lineLimit(1)
         .foregroundStyle(isSelected ? Color(.chimpOnAccent) : Color(.chimpTextSecondary))
-        .opacity(segment.isEnabled ? 1 : ChimpOpacity.disabled)
         .padding(.vertical, 4 + ChimpBorder.thin)
         .padding(.horizontal, 9 + ChimpBorder.thin)
         .frame(maxHeight: .infinity)
@@ -183,7 +163,7 @@ struct ChimpSegmentedPicker<Value: Hashable>: View {
             ChimpSettingsControlRow(title: "Network") {
                 ChimpSegmentedPicker(segments: [
                     ChimpSegment(value: "testnet", title: "Testnet"),
-                    ChimpSegment(value: "mainnet", title: "Mainnet", isEnabled: false, lockedHint: "Coming soon"),
+                    ChimpSegment(value: "mainnet", title: "Mainnet"),
                 ], selection: $network)
             }
         }

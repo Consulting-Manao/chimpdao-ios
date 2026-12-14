@@ -78,11 +78,6 @@ struct SettingsView: View {
                         }
                     }
                     .padding(.top, ChimpSpacing.s)
-                    if model.isShowingNetworkBubble {
-                        ChimpySays(text: "Real bananas are coming soon!", pose: .banana)
-                            .padding(.top, ChimpSpacing.m)
-                            .transition(.opacity.combined(with: .move(edge: .top)))
-                    }
 
                     #if DESIGN_CATALOG
                     if let onDeveloper {
@@ -318,38 +313,15 @@ struct SettingsView: View {
 
     // MARK: Network
 
-    /// Affichage seulement : le segment choisi est toujours le réseau de l'app. Un segment grisé ne change rien, il
-    /// montre la bulle de Chimpy quelques secondes.
+    /// Le segment choisi est le réseau de la session ; en choisir un autre rebascule l'app : `ChimpApp` reconstruit la
+    /// session sur l'autre réseau, avec ses propres fichiers.
     private var networkPicker: some View {
-        let row = model.networkRow
-        return ChimpSegmentedPicker(
-            segments: row.options.map { network in
-                ChimpSegment(
-                    value: network,
-                    title: LocalizedStringKey(network.shortName),
-                    isEnabled: !row.comingSoon.contains(network),
-                    lockedHint: row.comingSoon.contains(network) ? "Coming soon" : nil
-                )
-            },
-            selection: Binding(get: { row.current }, set: { switchNetwork($0) }),
-            onDisabledTap: { _ in showNetworkBubble() }
+        ChimpSegmentedPicker(
+            segments: [StellarNetwork.testnet, .mainnet].map { ChimpSegment(value: $0, title: LocalizedStringKey($0.shortName)) },
+            selection: Binding(get: { model.network }, set: { network in
+                if network != model.network { chimpSwitchNetwork(network) }
+            })
         )
-        .task(id: model.isShowingNetworkBubble) {
-            guard model.isShowingNetworkBubble else { return }
-            try? await Task.sleep(for: .seconds(3))
-            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { model.isShowingNetworkBubble = false }
-        }
-    }
-
-    /// Bascule réelle : `ChimpApp` reconstruit la session sur l'autre réseau, avec ses propres fichiers.
-    private func switchNetwork(_ network: StellarNetwork) {
-        guard network != model.networkRow.current else { return }
-        chimpSwitchNetwork(network)
-    }
-
-    private func showNetworkBubble() {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { model.isShowingNetworkBubble = true }
-        AccessibilityNotification.Announcement(String(localized: "Real bananas are coming soon!")).post()
     }
 
     // MARK: Liens (maquette : « Terms Privacy Licenses Help » ; l'aide est la page Support du site, 2026-12-11)

@@ -37,9 +37,8 @@ enum PasskeyBirthError: Error, Equatable, LocalizedError {
     /// La flotte ne reconnaît pas le code sur lequel on allait faire naître le compte : un compte né
     /// sur du code que personne n'a publié ne pourra jamais être mis à jour.
     case wasmNotRecognised(String)
-    /// La flotte ne publie aucune tête de compte. Il n'y a alors pas de code connu qui sache gérer
-    /// les passkeys : le hash livré avec l'app est le tout premier wasm du compte, dont le
-    /// constructeur ne prend que des cartes. On ne propose pas la création par passkey ici.
+    /// La flotte ne publie aucune tête de compte : aucun code connu ne prend le constructeur à trois
+    /// arguments. On ne propose pas la création ici.
     case noAccountHead
     /// Le compte est déployé mais ne liste pas la passkey : quelque chose d'autre occupe l'adresse.
     case passkeyNotOnChain(account: String)
@@ -107,8 +106,8 @@ struct PasskeyAccountBirth {
 
     /// Crée le compte, ou reprend une création interrompue. Sûr à rappeler : il ne déploie jamais deux fois.
     func run() async throws -> PasskeyAccountBirthResult {
-        // La tête de la flotte, pas le hash livré avec l'app : c'est le seul code dont on sait qu'il
-        // gère les passkeys. L'adresse n'en dépend pas (elle ne tient qu'au payeur de frais et au
+        // La tête de la flotte : c'est le seul code dont on sait qu'il gère les passkeys. L'adresse
+        // n'en dépend pas (elle ne tient qu'au payeur de frais et au
         // sel), donc la relire à une reprise est sans danger.
         let wasmHash = try await birthWasmHash()
         let note = try readNote()
@@ -195,7 +194,7 @@ struct PasskeyAccountBirth {
 
     /// Le code sur lequel faire naître : la tête publiée par la flotte.
     private func birthWasmHash() async throws -> String {
-        let fleet = try await FleetClient.readFleet(fleetReader, bundledAccount: config.contracts.accountWasmHash)
+        let fleet = try await FleetClient.readFleet(fleetReader)
         let hash = try Self.birthWasmHash(fleet: fleet)
         try Self.checkWasmRecognised(fleet: fleet, hash: hash)
         return hash
@@ -203,14 +202,10 @@ struct PasskeyAccountBirth {
 
     /// La décision pure : sur quel code faire naître un compte à passkey ?
     ///
-    /// **La tête de la flotte, jamais le hash livré avec l'app.** Le terminal fait pareil
-    /// (« bundles the account head as the wasm new accounts are born on »). Le hash livré est le tout
-    /// premier wasm du compte, celui d'avant les passkeys : son `__constructor` ne prend qu'un
-    /// argument, et l'appeler avec trois le fait « trapper » dès la simulation
-    /// (`Error(Context, InvalidAction)`). Sans tête publiée, il n'y a aucun code connu qui gère les
-    /// passkeys, donc on refuse au lieu de retomber sur le hash livré.
+    /// **La tête de la flotte.** Sans tête publiée, aucun code connu ne prend le constructeur à trois
+    /// arguments : on refuse plutôt que de faire naître un compte qui « trapperait ».
     static func birthWasmHash(fleet: Fleet) throws(PasskeyBirthError) -> String {
-        guard let head = fleet.account.head, !fleet.account.legacy else { throw .noAccountHead }
+        guard let head = fleet.account.head else { throw .noAccountHead }
         return head
     }
 

@@ -36,17 +36,6 @@ struct ChimpAccountClient {
         try predictedAddress(feePayer: feePayer, salt: salt(for: publicKey), network: network)
     }
 
-    /// `createCustomContract{ wasmHash, address = payeur de frais, salt, constructorArgs = [Vec[CardSigner{curve, key}]] }` :
-    /// `__constructor(cards: Vec<CardSigner>)` reçoit la carte fondatrice, et rien d'autre.
-    static func deployOperation(wasmHash: String, feePayer: String, publicKey: ChipPublicKey, curve: ChipCurve, salt: Data? = nil) throws -> InvokeHostFunctionOperation {
-        try InvokeHostFunctionOperation.forCreatingContractWithConstructor(
-            wasmId: wasmHash,
-            address: try SCAddressXDR(accountId: feePayer),
-            constructorArguments: [.vec([ChipAuthEncoding.cardSigner(publicKey: publicKey, curve: curve)])],
-            salt: WrappedData32(salt ?? Self.salt(for: publicKey))
-        )
-    }
-
     /// Arguments du constructeur à **trois** arguments du code actuel du compte :
     /// `__constructor(cards: Vec<CardSigner>, passkeys: Vec<PasskeySigner>, factory: Address)`
     /// (CLIENT-INTEGRATION §5.8). Un compte né d'une passkey n'a aucune carte, un compte né d'une carte
@@ -80,10 +69,7 @@ struct ChimpAccountClient {
 
     /// Naissance sur le constructeur à trois arguments : un compte sans carte (sel **tiré au hasard**, il
     /// n'y a pas de clé de puce d'où le dériver, donc à garder dans la note de reprise avant d'envoyer), ou
-    /// un compte né d'une carte quand la flotte publie la tête du compte (sel de la carte).
-    ///
-    /// L'ancienne ``deployOperation(wasmHash:feePayer:publicKey:curve:salt:)`` reste pour un réseau dont la
-    /// flotte ne publie pas de tête (le mainnet aujourd'hui) : le code livré n'y prend qu'un argument.
+    /// un compte né d'une carte (sel de la carte).
     static func deployOperation(wasmHash: String, feePayer: String, card: ChipKeyInfo? = nil, passkeys: [PasskeySigner], factory: String, salt: Data) throws -> InvokeHostFunctionOperation {
         guard salt.count == 32 else {
             throw PasskeyError.invalid("salt must be 32 bytes, got \(salt.count)")
@@ -107,27 +93,18 @@ struct ChimpAccountClient {
     /// Transaction de déploiement, source = payeur de frais (séquence fraîche). `salt` : `nil` = sel de la carte fondatrice.
     ///
     /// Le compte naît sur la **tête publiée par la flotte**, comme un compte à passkey, pour pouvoir recevoir une
-    /// passkey sans mise à jour d'abord (Pamphile, 2026-12-11). Sans tête publiée, sur le code livré avec l'app. Le sel,
-    /// donc l'adresse, ne dépend pas du code : une reprise retrouve le même compte.
+    /// passkey sans mise à jour d'abord (Pamphile, 2026-12-11). Le sel, donc l'adresse, ne dépend pas du code : une
+    /// reprise retrouve le même compte.
     func deployTransaction(for card: ChipKeyInfo, salt: Data? = nil) async throws -> Transaction {
         let source = try await client.account(config.feePayer)
         let fleet = try await FleetClient.readFleet(
-            ChainFleetReader(reader: SimulationReader(client: client, source: config.feePayer), factory: config.contracts.factory),
-            bundledAccount: config.contracts.accountWasmHash
+            ChainFleetReader(reader: SimulationReader(client: client, source: config.feePayer), factory: config.contracts.factory)
         )
-        let operation: InvokeHostFunctionOperation
-        if PasskeyAvailability.canCreate(fleet: fleet) {
-            let head = try PasskeyAccountBirth.birthWasmHash(fleet: fleet)
-            try PasskeyAccountBirth.checkWasmRecognised(fleet: fleet, hash: head)
-            operation = try Self.deployOperation(
-                wasmHash: head, feePayer: config.feePayer, card: card, passkeys: [], factory: config.contracts.factory,
-                salt: salt ?? Self.salt(for: card.publicKey)
-            )
-        } else {
-            operation = try Self.deployOperation(
-                wasmHash: config.contracts.accountWasmHash, feePayer: config.feePayer, publicKey: card.publicKey, curve: card.curve, salt: salt
-            )
-        }
+        let head = try PasskeyAccountBirth.birthWasmHash(fleet: fleet)
+        let operation = try Self.deployOperation(
+            wasmHash: head, feePayer: config.feePayer, card: card, passkeys: [], factory: config.contracts.factory,
+            salt: salt ?? Self.salt(for: card.publicKey)
+        )
         return try client.singleOperation(source: source, operation: operation)
     }
 
@@ -149,9 +126,7 @@ struct ChimpAccountClient {
 
     /// Transaction de naissance d'un compte **sans carte** : source = payeur de frais, sel tiré au hasard
     /// (il n'y a pas de clé de puce d'où le dériver, donc il est gardé dans la note de reprise).
-    /// `wasmHash` est la **tête du compte publiée par la flotte**, pas le hash livré avec l'app : le
-    /// hash livré est le tout premier wasm du compte, dont le constructeur ne prend qu'un argument
-    /// (`cards`). L'appeler avec trois arguments le fait « trapper » dès la simulation.
+    /// `wasmHash` est la **tête du compte publiée par la flotte**.
     func deployTransaction(passkeys: [PasskeySigner], salt: Data, wasmHash: String) async throws -> Transaction {
         let source = try await client.account(config.feePayer)
         let operation = try Self.deployOperation(

@@ -21,23 +21,17 @@ final class MainPasskeysModel {
     let account: String
     /// Sans carte, la dernière passkey ne peut pas partir (`LastSigner`).
     let hasCards: Bool
-    private let config: ChimpNetworkConfig
     private let updates: UpdatesService
     private let service: PasskeyChangeService
 
-    init(account: String, hasCards: Bool, config: ChimpNetworkConfig, updates: UpdatesService, service: PasskeyChangeService) {
+    init(account: String, hasCards: Bool, updates: UpdatesService, service: PasskeyChangeService) {
         self.account = account
         self.hasCards = hasCards
-        self.config = config
         self.updates = updates
         self.service = service
     }
 
     func load() async {
-        guard PasskeyAvailability.isConfigured(config) else {
-            state = .hidden
-            return
-        }
         do {
             let (fleet, executables) = try await updates.read(addresses: [account])
             guard PasskeyAvailability.canCreate(fleet: fleet), let head = fleet.account.head else {
@@ -59,7 +53,7 @@ extension MainPasskeysModel {
     static func live(account: String, session: AppSession) -> MainPasskeysModel {
         let hasCards = !(session.wallet.account?.cards.isEmpty ?? true)
         return MainPasskeysModel(
-            account: account, hasCards: hasCards, config: session.config,
+            account: account, hasCards: hasCards,
             updates: UpdatesModel.liveService(session.config),
             service: PasskeyChangeModel.liveService(session)
         )

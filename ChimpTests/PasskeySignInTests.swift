@@ -78,29 +78,18 @@ struct PasskeySignInTests {
 
     // MARK: La barrière réseau
 
-    private func fleet(head: String?, legacy: Bool) -> Fleet {
-        Fleet(
-            epoch: legacy ? nil : 1,
-            pocket: FleetTarget(head: nil, history: [], legacy: legacy),
-            account: FleetTarget(head: head, history: [], legacy: legacy)
-        )
+    private func fleet(head: String?) -> Fleet {
+        Fleet(epoch: 1, pocket: FleetTarget(head: nil, history: []), account: FleetTarget(head: head, history: []))
     }
 
     /// Une tête de compte publiée : on peut proposer la création par passkey.
     @Test func creationIsOfferedWhenTheFleetPublishesAHead() {
-        #expect(PasskeyAvailability.canCreate(fleet: fleet(head: "8cbc34c0", legacy: false)))
+        #expect(PasskeyAvailability.canCreate(fleet: fleet(head: "8cbc34c0")))
     }
 
     /// Aucune tête : le lien reste caché, plutôt que montré puis refusé.
     @Test func creationIsNotOfferedWithoutAHead() {
-        #expect(!PasskeyAvailability.canCreate(fleet: fleet(head: nil, legacy: false)))
-        #expect(!PasskeyAvailability.canCreate(fleet: fleet(head: "044275ac", legacy: true)))
-    }
-
-    /// Le testnet est configuré pour ça ; le mainnet n'a même pas de hash de compte, donc rien à
-    /// proposer avant que la flotte y publie quoi que ce soit.
-    @Test func onlyAConfiguredNetworkCanEvenTry() {
-        #expect(PasskeyAvailability.isConfigured(.testnet))
+        #expect(!PasskeyAvailability.canCreate(fleet: fleet(head: nil)))
     }
 
     // MARK: Ce que le téléphone retient d'une passkey

@@ -5,8 +5,7 @@ import stellarsdk
 /// `reference/terminal/src/chain/fleet.ts` (lectures seulement ; `restoreWasm` viendra avec la mise à jour elle-même).
 /// Ici on lit, jamais on ne décide : `ContractUpdates` juge.
 ///
-/// - `FleetClient.readFleet` : la vue `fleet()` du factory quand il l'a ; sinon l'ancien `pocket_wasm_hash()` et le hash
-///   du compte de `Config/`, marqués `legacy`.
+/// - `FleetClient.readFleet` : la vue `fleet()` du factory.
 /// - `FleetClient.readExecutables` : le code de plusieurs contrats en **un** `getLedgerEntries`, sans simulation.
 /// - `FleetClient.wasmState` : le code d'une version est-il installé et vivant ?
 
@@ -30,10 +29,8 @@ struct FleetFormatError: Error, Equatable, LocalizedError {
 
 /// D'où la flotte est lue : la chaîne dans l'app, un faux dans les tests (`FleetReader`).
 protocol FleetReading {
-    /// La vue `fleet()`, ou `nil` si le factory est antérieur à `fleet()`. Une panne de transport remonte.
-    func view() async throws -> FleetView?
-    /// L'ancien getter : le wasm de Pocket publié, ou `nil` s'il n'y en a pas.
-    func pocketHead() async throws -> String?
+    /// La vue `fleet()`. Tout échec remonte, refus du contrat compris.
+    func view() async throws -> FleetView
 }
 
 /// Les entrées du ledger dont ces lectures ont besoin (`LedgerReader`), derrière un protocole pour les tests.
@@ -93,31 +90,16 @@ enum FleetClient {
         }
     }
 
-    /// La flotte telle que l'app doit la juger (`readFleet`). `fleet()` d'abord ; sur un factory sans `fleet()`, la cible
-    /// `pocket` est le hash publié seul et la cible `account` celui de `Config/`, toutes deux `legacy`. Un factory qui a
-    /// `fleet()` mais n'a pas encore publié de compte prend `Config/` pour le compte seulement.
-    static func readFleet(_ reader: FleetReading, bundledAccount: String?) async throws -> Fleet {
-        let bundled = FleetTarget(head: bundledAccount.map(ContractUpdates.normHash), history: [], legacy: true)
-        if let view = try await reader.view() {
-            return Fleet(
-                epoch: view.epoch,
-                pocket: FleetTarget(head: view.pocket, history: view.pocketHistory, legacy: false),
-                account: view.account.map { FleetTarget(head: $0, history: view.accountHistory, legacy: false) } ?? bundled
-            )
-        }
-        let pocketHead = try await reader.pocketHead()
+    /// La flotte telle que l'app doit la juger (`readFleet`). Tout factory déployé répond à `fleet()` (CLIENT-INTEGRATION
+    /// §6.1) : un refus veut dire une mauvaise adresse, jamais « rien n'est publié », et remonte. Aucun hash livré avec
+    /// l'app ne remplace la chaîne : il proposerait de revenir à un code plus ancien que la tête.
+    static func readFleet(_ reader: FleetReading) async throws -> Fleet {
+        let view = try await reader.view()
         return Fleet(
-            epoch: nil,
-            pocket: FleetTarget(head: pocketHead.map(ContractUpdates.normHash), history: [], legacy: true),
-            account: bundled
+            epoch: view.epoch,
+            pocket: FleetTarget(head: view.pocket, history: view.pocketHistory),
+            account: FleetTarget(head: view.account, history: view.accountHistory)
         )
-    }
-
-    /// Le contrat a dit non, par opposition au réseau qui n'a pas pu le lui demander (`isContractTrap`). Seul un refus
-    /// du contrat fait passer au mode `legacy` ; une panne de transport n'en est jamais un.
-    static func isContractTrap(_ error: Error) -> Bool {
-        guard case StellarError.simulationFailed(let message) = error else { return false }
-        return message.range(of: #"Error\(Contract, #\d+\)|HostError|MissingValue|UnreachableCodeReached"#, options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     // MARK: Code des contrats
@@ -192,22 +174,8 @@ struct ChainFleetReader: FleetReading {
     let reader: ContractReading
     let factory: String
 
-    func view() async throws -> FleetView? {
-        do {
-            return try FleetClient.decodeView(try await reader.readValue(contract: factory, function: "fleet", arguments: []))
-        } catch {
-            // Un refus du contrat : un factory plus ancien, sans `fleet()`. Une panne de transport n'est pas une réponse,
-            // et ne doit jamais faire passer une histoire pour une tête seule.
-            if FleetClient.isContractTrap(error) { return nil }
-            throw error
-        }
-    }
-
-    func pocketHead() async throws -> String? {
-        let value = try await reader.readValue(contract: factory, function: "pocket_wasm_hash", arguments: [])
-        if case .void = value { return nil }
-        guard case .bytes(let data) = value, data.count == 32 else { throw FleetFormatError(detail: "pocket_wasm_hash is not a 32-byte hash") }
-        return data.hexString
+    func view() async throws -> FleetView {
+        try FleetClient.decodeView(try await reader.readValue(contract: factory, function: "fleet", arguments: []))
     }
 }
 

@@ -184,7 +184,6 @@ struct EnrolmentTests {
         #expect(config.contracts.factory == "CDWPHF7DRJ37GLFZGQDSO6RTX4QR75WTNKJUMFJRETQLIOAHFBU6RGYR")
         #expect(config.contracts.collection == "CDGFNWFN7ZKU4XDPNXOGDQ4JZ7SZCMXLL3PYFESOCCA2L5DM3ZBCPEKC")
         #expect(config.contracts.router == "CAOL3K7VQTDZELQMKTAJB3WUQGL5JLXJKZ2Y44F77NH4CZNLW5I755XI")
-        #expect(config.contracts.accountWasmHash == "044275ac1be3fd505922fb0c564370331753fe808e31990b7e74ebf395614271")
         #expect(config.explorerURL(transactionHash: "abc").absoluteString == "https://stellar.expert/explorer/testnet/tx/abc")
         #expect(config.feeSignerURL.absoluteString == "https://chimpdao-signer.tansu-964.workers.dev/")
     }

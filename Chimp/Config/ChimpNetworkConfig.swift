@@ -1,7 +1,7 @@
 import Foundation
 
-/// Réseaux, contrats et URLs de ChimpDAO. **Seul endroit** où ces valeurs sont écrites (CLAUDE.md, « Config/ »).
-/// Valeurs testnet transmises par Pamphile le 2026-09-29, identiques à `reference/terminal/src/chain/contracts.ts`.
+/// Réseaux, contrats et URLs de ChimpDAO. **Seul endroit** où ces valeurs sont écrites. Les identifiants des contrats
+/// viennent de `chimpdao-contracts/.config/stellar/`.
 struct ChimpNetworkConfig: Equatable, Sendable {
     let network: StellarNetwork
     let passphrase: String
@@ -14,7 +14,7 @@ struct ChimpNetworkConfig: Equatable, Sendable {
     /// source de toutes les transactions payées par le serveur de frais, et déployeur des Main accounts
     /// (l'adresse d'un Main account en dépend, ARCHITECTURE §3.5). Transmis par Pamphile le 2026-09-29.
     let feePayer: String
-    /// Émetteur de l'USDC du réseau (`USDC_ISSUER` de `chain/assets.ts`, ARCHITECTURE §2.4).
+    /// Émetteur de l'USDC du réseau (Circle).
     let usdcIssuer: String
     /// Testnet seulement : où obtenir de l'USDC de test à la main (`faucet` de l'USDC dans `chain/assets.ts`).
     /// `nil` sur mainnet (« mainnet: USDC must not carry a faucet »).
@@ -43,11 +43,9 @@ struct ChimpNetworkConfig: Equatable, Sendable {
         /// par le registre `collection` (`NfcNftClient.token`), vérifié sur le testnet le 2026-11-16.
         /// Testnet : `og` (« Chimp OG »), comme le terminal depuis le 2026-10-26 ; `chi4` (« Palta Chimpy ») reste lue.
         let nfcNft: String
-        /// Hash du wasm du Chimp account déjà installé.
-        let accountWasmHash: String
         /// Routeur d'appels groupés.
         let router: String
-        /// Admin des contrats (`chimp-agent`, `chimp-contracts/.config/stellar/`, ARCHITECTURE §2.4).
+        /// Admin des contrats (`chimpdao-contracts/.config/stellar/`).
         /// Sert seulement à avertir si la clé saisie dans le mode admin n'est pas celle-ci.
         let admin: String
     }
@@ -80,7 +78,6 @@ struct ChimpNetworkConfig: Equatable, Sendable {
             factory: "CDWPHF7DRJ37GLFZGQDSO6RTX4QR75WTNKJUMFJRETQLIOAHFBU6RGYR",
             collection: "CDGFNWFN7ZKU4XDPNXOGDQ4JZ7SZCMXLL3PYFESOCCA2L5DM3ZBCPEKC",
             nfcNft: "CAHOJMBLANFG7YQGCY4BRWSQ5N5Q5FVM5D3WA4S5ZON3QSNP2OJDRJPT",
-            accountWasmHash: "044275ac1be3fd505922fb0c564370331753fe808e31990b7e74ebf395614271",
             router: "CAOL3K7VQTDZELQMKTAJB3WUQGL5JLXJKZ2Y44F77NH4CZNLW5I755XI",
             admin: "GBLWPGXVH47YGMODIUHZJ7FETRISFU3TB7JGADTRIMU36OLWJ7PYEZ6M"
         ),
@@ -140,19 +137,11 @@ struct NetworkFeatures: Equatable, Sendable {
 // MARK: Configuration de ce build
 
 extension ChimpNetworkConfig {
-    /// La configuration de ce build, la seule de l'app (décision de Barth du 2026-10-19), choisie par la condition de
-    /// compilation `CHIMP_TESTNET` (`project.pbxproj`). Passée partout depuis `AppSession` : aucun service ne choisit
-    /// son réseau lui-même.
+    /// La configuration de la session, passée partout depuis `AppSession` : aucun service ne choisit son réseau lui-même.
     ///
-    /// Depuis le 2026-12-14, deux configurations sont sur le mainnet : « Beta » (schéma « Chimp Test »,
-    /// `com.consulting-manao.chimp.test`), l'app de tous les TestFlight ; et
-    /// « Mainnet » (schéma « Chimp Mainnet », `com.consulting-manao.chimp`), seulement pour la soumission à l'App Store.
-    /// L'app publique (Release) reste sur le testnet.
-    ///
-    /// Depuis le 2026-10-23, **toutes** les autres sont sur le testnet : ChimpDAO 2.0.0 (Release) est l'app
-    /// publique testnet (`CHIMP_TESTNET`). Le mainnet reste prêt pour une version
-    /// future : retirer cette condition de la Release, et il démarre avec `mainnetDraft`. Mainnet incomplet : une
-    /// erreur qui empêche l'app de démarrer, **jamais** un retour au testnet.
+    /// Le réseau choisi dans Réglages › Network l'emporte, dans toutes les apps. Sans choix, celui de la compilation :
+    /// testnet avec `CHIMP_TESTNET` (Debug, Admin, Release), mainnet sinon (Beta pour TestFlight, Mainnet pour l'App
+    /// Store). Une configuration incomplète empêche l'app de démarrer, **jamais** un retour à l'autre réseau.
     static func forThisBuild() throws -> ChimpNetworkConfig {
         // Le réseau choisi dans les réglages l'emporte (`ChimpNetworkChoice`) ; sans choix, celui de la compilation.
         if let chosen = ChimpNetworkChoice.current {
@@ -178,8 +167,7 @@ extension ChimpNetworkConfig {
         horizon: URL(string: "https://horizon.stellar.org")!,
         explorer: URL(string: "https://stellar.expert/explorer/public")!,
         friendbot: nil,
-        // Valeurs relevées le 2026-12-07 dans `reference/chimp-contracts/.config/stellar/*_mainnet*`, après la
-        // migration mainnet que `docs/MAINNET-MIGRATION.md` donne comme « run as written, and verified on chain ».
+        // `chimpdao-contracts/.config/stellar/*_mainnet*`, relevé le 2026-12-07.
         factory: "CDD4EK5ILEECEZKTON3PC5YWQFMFODMG4X27TTNIZ7WQT3KUR5C7DWYU",
         // La collection n'a pas été redéployée : la migration l'a **mise à jour sur place**, donc elle garde son
         // adresse. Son registre `collections()` liste désormais les deux campagnes, `chi1` et `og`.
@@ -187,13 +175,8 @@ extension ChimpNetworkConfig {
         // `og` (« Chimp OG »), celle qui est câblée au factory — même choix que sur le testnet. `chi1`
         // (« Palta Chimpy », 14 jetons migrés) reste trouvée par le registre.
         nfcNft: "CD6TCEK4DUGLZJ77YGOIVLNHTQ2HDVBULNAX7MOKPMHCPB6LKSDNMEWA",
-        // Le **premier** wasm du compte, celui d'avant les passkeys : seulement le repli d'une factory sans
-        // `fleet()`. Depuis le 2026-12-11, la factory mainnet publie la tête `99e5e4a5…` (passkeys, trois au plus ;
-        // `fleet()` relu le 2026-12-14) : les comptes naissent dessus, carte ou passkey, et la création sans carte
-        // est ouverte par la barrière de `PasskeyAvailability`. Les Main sur ce wasm se voient proposer la mise à jour.
-        accountWasmHash: "51ab668924feb73e1c875cc769f293a8573d9126fa050d4ad4bcee7f7fdf90ce",
         router: "CAQZ4SWXVCSWMXP42TGMAFVMOPWSIBI27AUL3VHEOOEIEW6L4RXX2Y7W",
-        // Admin mainnet actuel (ARCHITECTURE §2.4) ; seulement pour l'avertissement du mode admin, absent de la Release.
+        // Admin mainnet ; seulement pour l'avertissement du mode admin.
         admin: "GAEUFBE244A4MFUCMGUPMHJ26MPHMDJSY4XX3UMKNVT4QTLSQHDPTN23",
         // Même Worker que le testnet : c'est le champ `network` de la requête qui choisit le réseau
         // (Pamphile, 2026-12-07). Seul le payeur de frais diffère.
@@ -222,7 +205,6 @@ struct NetworkConfigDraft: Equatable, Sendable {
     let factory: String?
     let collection: String?
     let nfcNft: String?
-    let accountWasmHash: String?
     let router: String?
     let admin: String?
     let feeSignerURL: URL?
@@ -236,7 +218,7 @@ struct NetworkConfigDraft: Equatable, Sendable {
     var missing: [String] {
         let required: [(String, Any?)] = [
             ("contracts.factory", factory), ("contracts.collection", collection), ("contracts.nfcNft", nfcNft),
-            ("contracts.accountWasmHash", accountWasmHash), ("contracts.router", router), ("contracts.admin", admin),
+            ("contracts.router", router), ("contracts.admin", admin),
             ("feeSignerURL", feeSignerURL), ("feePayer", feePayer), ("usdcIssuer", usdcIssuer), ("ledgerAnchor", ledgerAnchor),
         ]
         return required.compactMap { name, value in
@@ -246,14 +228,14 @@ struct NetworkConfigDraft: Equatable, Sendable {
     }
 
     func complete() throws -> ChimpNetworkConfig {
-        guard missing.isEmpty, let factory, let collection, let nfcNft, let accountWasmHash, let router, let admin,
+        guard missing.isEmpty, let factory, let collection, let nfcNft, let router, let admin,
               let feeSignerURL, let feePayer, let usdcIssuer, let ledgerAnchor else {
             throw NetworkConfigError.incomplete(network: network, missing: missing)
         }
         return ChimpNetworkConfig(
             network: network, passphrase: passphrase,
             endpoints: .init(rpc: rpc, horizon: horizon, explorer: explorer, friendbot: friendbot),
-            contracts: .init(factory: factory, collection: collection, nfcNft: nfcNft, accountWasmHash: accountWasmHash, router: router, admin: admin),
+            contracts: .init(factory: factory, collection: collection, nfcNft: nfcNft, router: router, admin: admin),
             feeSignerURL: feeSignerURL, feePayer: feePayer, usdcIssuer: usdcIssuer, usdcFaucet: usdcFaucet, ledgerAnchor: ledgerAnchor,
             features: features
         )

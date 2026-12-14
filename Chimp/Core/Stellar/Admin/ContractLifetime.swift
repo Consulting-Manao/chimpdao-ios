@@ -51,25 +51,17 @@ struct ContractLifetime {
         return targets
     }
 
-    static func instanceKey(_ contract: String) throws -> LedgerKeyXDR {
-        .contractData(LedgerKeyContractDataXDR(contract: try SCAddressXDR(contractId: contract), key: .ledgerKeyContractInstance, durability: .persistent))
-    }
-
-    static func codeKey(_ wasmHash: Data) throws -> LedgerKeyXDR {
-        .contractCode(try LedgerKeyContractCodeXDR(wasmId: wasmHash.map { String(format: "%02x", $0) }.joined()))
-    }
-
     /// Jusqu'à quand vit chaque contrat, et le dernier ledger fermé.
     func read(_ targets: [(label: String, contract: String)]) async throws -> (latest: UInt32, entries: [Entry]) {
         let latest = try await client.latestLedger()
         var entries: [Entry] = []
         for target in targets {
-            let instance = try await ledgerEntry(try Self.instanceKey(target.contract))
+            let instance = try await ledgerEntry(try FleetClient.instanceKey(target.contract))
             guard case .contractData(let data) = try LedgerEntryDataXDR(fromBase64: instance.xdr),
                   let contractInstance = data.val.contractInstance, case .wasm(let hash) = contractInstance.executable else {
                 throw StellarError.invalidResponse("\(target.label) has no Wasm instance")
             }
-            let code = try await ledgerEntry(try Self.codeKey(hash.wrapped))
+            let code = try await ledgerEntry(try FleetClient.codeKey(hash.wrapped.hexString))
             entries.append(Entry(
                 label: target.label, contract: target.contract, wasmHash: hash.wrapped,
                 instanceLiveUntil: UInt32(clamping: instance.liveUntilLedgerSeq ?? 0), codeLiveUntil: UInt32(clamping: code.liveUntilLedgerSeq ?? 0)
@@ -87,7 +79,7 @@ struct ContractLifetime {
             preconditions: TransactionPreconditions(timeBounds: TimeBounds(minTime: 0, maxTime: now + SorobanClient.transactionTimeout)),
             maxOperationFee: SorobanClient.inclusionFee
         )
-        let footprint = LedgerFootprintXDR(readOnly: [try Self.instanceKey(entry.contract), try Self.codeKey(entry.wasmHash)], readWrite: [])
+        let footprint = LedgerFootprintXDR(readOnly: [try FleetClient.instanceKey(entry.contract), try FleetClient.codeKey(entry.wasmHash.hexString)], readWrite: [])
         transaction.setSorobanTransactionData(data: SorobanTransactionDataXDR(
             resources: SorobanResourcesXDR(footprint: footprint, instructions: 0, diskReadBytes: 0, writeBytes: 0)
         ))

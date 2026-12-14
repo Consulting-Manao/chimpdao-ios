@@ -1,7 +1,7 @@
 import Foundation
 
 /// Pages web publiques de l'app, sur chimpdao.xyz (sources dans le dépôt chimpdao-landing). **Seul endroit** où leurs
-/// adresses sont écrites (CLAUDE.md, « Config/ »). Les mêmes pour tous les réseaux ; la barre finale évite une redirection.
+/// adresses sont écrites. Les mêmes pour tous les réseaux ; la barre finale évite une redirection.
 ///
 /// Aide et contact passent par le site (décision de Pamphile du 2026-12-11) : `/support` répond aux questions et donne
 /// l'adresse de contact.

@@ -222,7 +222,7 @@ struct ContractUpdateClient: UpdateChainReading {
             guard case .u32(let version) = value else { throw StellarError.invalidResponse("version returned \(value)") }
             return version
         } catch {
-            if FleetClient.isContractTrap(error) { return 1 }
+            if (error as? StellarError)?.isContractTrap == true { return 1 }
             throw error
         }
     }
@@ -235,7 +235,7 @@ struct ContractUpdateClient: UpdateChainReading {
             guard let address = value.address else { throw StellarError.invalidResponse("factory returned \(value)") }
             return try address.toStrKey()
         } catch {
-            if FleetClient.isContractTrap(error) { return nil }
+            if (error as? StellarError)?.isContractTrap == true { return nil }
             throw error
         }
     }
@@ -249,7 +249,7 @@ struct ContractUpdateClient: UpdateChainReading {
             }
             return name == "Managed"
         } catch {
-            if FleetClient.isContractTrap(error) { return nil }
+            if (error as? StellarError)?.isContractTrap == true { return nil }
             throw error
         }
     }

@@ -84,15 +84,9 @@ struct PasskeySignIn {
 /// La barrière réseau de la création par passkey.
 ///
 /// Un compte à passkey ne peut naître que sur un code que la flotte publie (§5.8). Là où elle ne
-/// publie aucune tête de compte — le mainnet aujourd'hui, dont la configuration n'a même pas de hash
-/// de compte —, il n'y a rien à proposer : le lien reste caché, plutôt que montré puis refusé.
+/// publie aucune tête de compte, il n'y a rien à proposer : le lien reste caché, plutôt que montré
+/// puis refusé.
 enum PasskeyAvailability {
-    /// La configuration permet-elle **d'envisager** les passkeys sur ce réseau ? Lecture locale, sans
-    /// réseau : elle sert à ne pas même tenter la lecture de la flotte là où il n'y a rien.
-    static func isConfigured(_ config: ChimpNetworkConfig) -> Bool {
-        !config.contracts.factory.isEmpty && !config.contracts.accountWasmHash.isEmpty
-    }
-
     /// La flotte publie-t-elle un code de compte sur lequel faire naître ? La vraie barrière.
     static func canCreate(fleet: Fleet) -> Bool {
         (try? PasskeyAccountBirth.birthWasmHash(fleet: fleet)) != nil

@@ -1,8 +1,8 @@
 import Foundation
 import SwiftUI
 
-/// Les taux annuels du moment, pour l'affichage seulement (demande de Barth du 2026-11-10 : ceux du testnet) : jamais un
-/// taux promis, jamais pour signer. Un protocole sans source n'affiche rien.
+/// Les taux annuels du moment, ceux du réseau de la session, pour l'affichage seulement : jamais un taux promis, jamais
+/// pour signer. Un protocole sans source n'affiche rien.
 protocol GrowRateReading: Sendable {
     /// Le taux par protocole, en fraction (0,0115 = 1,15 % par an) ; absent s'il est inconnu.
     func rates() async -> [ChimpPotProtocol: Decimal]

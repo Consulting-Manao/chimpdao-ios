@@ -117,9 +117,6 @@ struct ChimpShadow: Equatable {
     static let card = ChimpShadow(x: 4, y: 4)
     /// Carte du QR code (D1).
     static let qrCard = ChimpShadow(x: 5, y: 5)
-
-    /// Ombre floue des illustrations de Chimpy (couleur `chimpIllustrationShadow`).
-    static let illustrationOffset = CGSize(width: 5, height: 6)
 }
 
 /// Tailles fixes (points).

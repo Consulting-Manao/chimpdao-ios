@@ -130,7 +130,7 @@ struct CCTPMessage: Equatable, Sendable {
     /// L'adresse EVM (« 0x… ») d'un champ de 32 octets, si c'en est une (12 premiers octets nuls).
     static func evmAddress(_ field: Data) -> String? {
         guard field.count == 32, field.prefix(12).allSatisfy({ $0 == 0 }) else { return nil }
-        return "0x" + field.suffix(20).map { String(format: "%02x", $0) }.joined()
+        return "0x" + Data(field.suffix(20)).hexString
     }
 
     /// Montant à 6 décimales du message → quantité USDC sur Stellar (7 décimales, ×10, exacte).

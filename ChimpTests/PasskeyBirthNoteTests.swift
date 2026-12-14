@@ -8,6 +8,9 @@ import Testing
 /// la décision sur le code de naissance, et le fait que la note survive à un redémarrage sans casser
 /// un fichier écrit avant qu'elle existe. Le déploiement lui-même se vérifie sur testnet.
 struct PasskeyBirthNoteTests {
+    /// Un code de compte quelconque, celui que l'app voudrait faire naître.
+    static let build = "6907d84f6499c168da9f5c52d5bcbde644f1796e168bf14c294ebc6c1412f5a4"
+
     private let feePayer = ChimpNetworkConfig.testnet.feePayer
     private let account = "CBNA3SRUIGWIQNXLL644Y7UYGG6RMZWIDBKRSDBMWVKR53SFGK626Y6I"
 
@@ -70,21 +73,21 @@ struct PasskeyBirthNoteTests {
     private func fleet(head: String?, history: [String] = []) -> Fleet {
         Fleet(
             epoch: 1,
-            pocket: FleetTarget(head: nil, history: [], legacy: false),
-            account: FleetTarget(head: head, history: history, legacy: false)
+            pocket: FleetTarget(head: nil, history: []),
+            account: FleetTarget(head: head, history: history)
         )
     }
 
     /// Le code du build est la tête de la flotte : on peut faire naître.
     @Test func birthOnTheFleetHeadIsAllowed() throws {
-        let hash = ChimpNetworkConfig.testnet.contracts.accountWasmHash
+        let hash = Self.build
         try PasskeyAccountBirth.checkWasmRecognised(fleet: fleet(head: hash), hash: hash)
     }
 
     /// Le code du build est une version que la flotte a remplacée mais garde en historique : permis
     /// aussi, le compte pourra être mis à jour.
     @Test func birthOnAHashInTheHistoryIsAllowed() throws {
-        let hash = ChimpNetworkConfig.testnet.contracts.accountWasmHash
+        let hash = Self.build
         try PasskeyAccountBirth.checkWasmRecognised(fleet: fleet(head: "ff00", history: [hash]), hash: hash)
     }
 
@@ -93,44 +96,22 @@ struct PasskeyBirthNoteTests {
         #expect(throws: PasskeyBirthError.self) {
             try PasskeyAccountBirth.checkWasmRecognised(
                 fleet: fleet(head: "ff00", history: ["ee11"]),
-                hash: ChimpNetworkConfig.testnet.contracts.accountWasmHash
+                hash: Self.build
             )
         }
     }
 
     /// Aucune tête publiée : la flotte n'a pas d'avis, le choix du build tient (§5.8).
     @Test func birthIsAllowedWhenTheFleetPinsNothing() throws {
-        let hash = ChimpNetworkConfig.testnet.contracts.accountWasmHash
+        let hash = Self.build
         try PasskeyAccountBirth.checkWasmRecognised(fleet: fleet(head: nil), hash: hash)
     }
 
     // MARK: Sur quel code le compte naît
 
-    /// La naissance se fait sur la **tête** de la flotte, jamais sur le hash livré avec l'app : ce
-    /// dernier est le premier wasm du compte, dont le constructeur ne prend que des cartes. L'appeler
-    /// avec trois arguments donne `Error(Context, InvalidAction)` dès la simulation — c'est l'erreur
-    /// relevée sur testnet le 2026-12-05.
-    @Test func theBirthUsesTheFleetHeadAndNotTheBundledHash() throws {
-        let bundled = ChimpNetworkConfig.testnet.contracts.accountWasmHash
-        let head = "4f2906b5"
-        let chosen = try PasskeyAccountBirth.birthWasmHash(fleet: fleet(head: head, history: [bundled]))
-        #expect(chosen == head)
-        #expect(chosen != bundled)
-    }
-
-    /// Aucune tête publiée : `readFleet` retombe sur le hash livré, marqué `legacy`. Il n'y a alors
-    /// aucun code connu qui gère les passkeys, donc on refuse au lieu de faire naître un compte qui
-    /// « trapperait ».
-    @Test func noAccountHeadMeansNoPasskeyBirth() throws {
-        let bundled = ChimpNetworkConfig.testnet.contracts.accountWasmHash
-        let legacy = Fleet(
-            epoch: nil,
-            pocket: FleetTarget(head: nil, history: [], legacy: true),
-            account: FleetTarget(head: bundled, history: [], legacy: true)
-        )
-        #expect(throws: PasskeyBirthError.noAccountHead) {
-            try PasskeyAccountBirth.birthWasmHash(fleet: legacy)
-        }
+    /// La naissance se fait sur la **tête** de la flotte, jamais sur une version qu'elle a remplacée ; sans tête, refus.
+    @Test func theBirthUsesTheFleetHead() throws {
+        #expect(try PasskeyAccountBirth.birthWasmHash(fleet: fleet(head: "4f2906b5", history: [Self.build])) == "4f2906b5")
         #expect(throws: PasskeyBirthError.noAccountHead) {
             try PasskeyAccountBirth.birthWasmHash(fleet: fleet(head: nil))
         }

@@ -21,7 +21,7 @@ struct PersonalityTests {
     @Test("Tous les sons sont dans l'app (.caf), avec la licence de leurs packs")
     func soundFiles() {
         for sound in ChimpSound.allCases {
-            #expect(sound.urls.count == sound.fileNames.count, "\(sound.rawValue)")
+            for name in sound.fileNames { #expect(Bundle.main.url(forResource: name, withExtension: "caf") != nil, "\(name)") }
         }
         #expect(ChimpSound.tap.fileNames.count == 8)
         #expect(ChimpSound.leaves.fileNames.count == 15, "Au moins 10 à 15 froissements (demande de Barth)")

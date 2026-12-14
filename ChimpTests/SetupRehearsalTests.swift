@@ -53,7 +53,8 @@ struct SetupRehearsalTests {
     func deployWithSalt() throws {
         let salt = try ChimpAccountClient.recoverySalt(publicKey: k1Key, escapedFrom: oldAccount)
         let operation = try ChimpAccountClient.deployOperation(
-            wasmHash: config.contracts.accountWasmHash, feePayer: config.feePayer, publicKey: k1Key, curve: .secp256k1, salt: salt
+            wasmHash: "6907d84f6499c168da9f5c52d5bcbde644f1796e168bf14c294ebc6c1412f5a4", feePayer: config.feePayer, card: ChipKeyInfo(kind: .infineon2Go, publicKey: k1Key, pinActive: true),
+            passkeys: [], factory: config.contracts.factory, salt: salt
         )
         guard case .createContractV2(let args) = operation.hostFunction,
               case .fromAddress(let preimage) = args.contractIDPreimage else {

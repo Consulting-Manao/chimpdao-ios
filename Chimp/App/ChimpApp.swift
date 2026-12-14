@@ -7,7 +7,7 @@ struct ChimpApp: App {
 
     enum Launch {
         case ready(AppSession, AppLock)
-        /// Configuration réseau incomplète (mainnet pas encore prêt) : jamais de repli sur un autre réseau.
+        /// Configuration réseau incomplète : jamais de repli sur un autre réseau.
         case misconfigured(NetworkConfigError)
     }
 

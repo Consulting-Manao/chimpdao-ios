@@ -101,19 +101,3 @@ struct WorkerFeeSigner: FeeSigner {
         return (data, http)
     }
 }
-
-/// Faux serveur de frais : renvoie la transaction telle quelle (non signée) ou une erreur. Aucune requête réseau.
-final class MockFeeSigner: FeeSigner, @unchecked Sendable {
-    var failure: FeeSignerError?
-    private(set) var signedCount = 0
-
-    init(failure: FeeSignerError? = nil) {
-        self.failure = failure
-    }
-
-    func signFees(_ transaction: Transaction, network: Network, passphrase: String) async throws -> Transaction {
-        if let failure { throw failure }
-        signedCount += 1
-        return transaction
-    }
-}

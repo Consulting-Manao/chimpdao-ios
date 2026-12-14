@@ -121,16 +121,6 @@ struct OnboardingCoreTests {
         #expect(try PocketFactoryClient.predictedPocket(factory: config.contracts.factory, publicKey: k1Key, network: .testnet) == pocketK1)
     }
 
-    @Test("Opération de déploiement (createCustomContract + constructeur [Vec[CardSigner]]) : identique au terminal, k1 et r1")
-    func deployOperation() throws {
-        let k1 = try ChimpAccountClient.deployOperation(wasmHash: config.contracts.accountWasmHash, feePayer: config.feePayer, publicKey: k1Key, curve: .secp256k1)
-        #expect(try base64(k1.toXDR())
-            == "AAAAAAAAABgAAAADAAAAAAAAAAAAAAAA8k/SxnbfL0fRR4u7oSu/7GQQo935iDuASfi5bUPHlrJQkpt0waBJVLeLS2A16XpeB4paDyjsltVHv+6azoA6wAAAAAAEQnWsG+P9UFki+wxWQ3AzF1P+gI4xmQt+dOvzlWFCcQAAAAEAAAAQAAAAAQAAAAEAAAARAAAAAQAAAAIAAAAPAAAABWN1cnZlAAAAAAAAEAAAAAEAAAABAAAADwAAAAlTZWNwMjU2azEAAAAAAAAPAAAAA2tleQAAAAANAAAAQQR5vmZ++dy7rFWgYpXOhwsHApv82y3OKNlZ8oFbFvgXmEg62ncmo8RlXaT7/A4RCKj9F7RIpoVUGZxH0I/7ENS4AAAAAAAAAA==")
-        let r1 = try ChimpAccountClient.deployOperation(wasmHash: config.contracts.accountWasmHash, feePayer: config.feePayer, publicKey: r1Key, curve: .p256)
-        #expect(try base64(r1.toXDR())
-            == "AAAAAAAAABgAAAADAAAAAAAAAAAAAAAA8k/SxnbfL0fRR4u7oSu/7GQQo935iDuASfi5bUPHlrJpi+pj3ESjRGY/8UKa6hCELfJ7a5ke8lhmssbALNzFvgAAAAAEQnWsG+P9UFki+wxWQ3AzF1P+gI4xmQt+dOvzlWFCcQAAAAEAAAAQAAAAAQAAAAEAAAARAAAAAQAAAAIAAAAPAAAABWN1cnZlAAAAAAAAEAAAAAEAAAABAAAADwAAAAlTZWNwMjU2cjEAAAAAAAAPAAAAA2tleQAAAAANAAAAQQRrF9Hy4SxCR/i85uVjpEDydwN9gS3rM6D0oTlF2JjClk/jQuL+Gn+bjufrSnwPnhYrzjNXazFezsu2QGg3v1H1AAAAAAAAAA==")
-    }
-
     // MARK: SAC
 
     @Test("Adresse des SAC testnet (XLM natif, USDC) : identique à sacForAsset")

@@ -303,7 +303,7 @@ struct ChainActivityHistory {
         guard case .map(let entries)? = value,
               let entry = entries?.first(where: { if case .symbol("key") = $0.key { true } else { false } }),
               case .bytes(let bytes) = entry.val, bytes.count == 65 else { return nil }
-        return bytes.map { String(format: "%02x", $0) }.joined()
+        return bytes.hexString
     }
 
     private static func closeDate(_ text: String) -> Date? {
