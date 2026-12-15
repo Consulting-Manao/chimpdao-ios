@@ -66,7 +66,7 @@ extension ChipKeyInfo: Hashable {
 }
 
 /// Un problème pendant A2, avec le message de Chimpy et les détails techniques pour le support
-/// (règle d'affichage du 2026-09-29). Les erreurs NFC ne sont jamais avalées (règle 7) : elles arrivent ici.
+/// (règle d'affichage du 2026-09-29). Les erreurs NFC ne sont jamais avalées : elles arrivent ici.
 struct OnboardingProblem: Equatable {
     enum Kind: Equatable {
         /// Ce téléphone ne lit pas le NFC.
@@ -290,6 +290,13 @@ final class OnboardingModel {
     /// H3 « Try another card » : retour à A2 et nouvelle lecture.
     func tryAnotherCard() {
         openReading()
+    }
+
+    /// « Cancel » d'A2, retour d'A3 : rien n'est encore créé, on revient à A1, où la carte et la passkey sont proposées
+    /// côte à côte. Changer d'avis sur la carte ne demande pas de remonter écran par écran.
+    func backToWelcome() {
+        readingState = .idle
+        path = []
     }
 
     private func route(_ inspection: CardInspection) throws {

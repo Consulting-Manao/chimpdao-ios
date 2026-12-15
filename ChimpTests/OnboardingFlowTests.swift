@@ -72,7 +72,7 @@ struct OnboardingFlowTests {
         #expect(try store.load() == LocalWallet())
     }
 
-    @Test("Règle 1 : le fichier ne contient que des champs publics (et prénom, nom de carte) — tout nouveau champ doit être relu")
+    @Test("Aucun secret : le fichier ne contient que des champs publics (et prénom, nom de carte) — tout nouveau champ doit être relu")
     func noSecretFields() throws {
         let data = try FileLocalWalletStore.encoder.encode(sampleWallet())
         let keys = allKeys(in: try JSONSerialization.jsonObject(with: data))
@@ -142,6 +142,16 @@ struct OnboardingFlowTests {
         #expect(model.readingState == .idle)
     }
 
+    @Test("Carte lue, puis changement d'avis : retour à A1 depuis A3, et la création par passkey part d'un parcours propre")
+    func cardThenPasskey() async {
+        let model = await scanned(.fresh)
+        model.backToWelcome()
+        #expect(model.path.isEmpty)
+        #expect(model.readingState == .idle)
+        model.startWithoutCard()
+        #expect(model.path == [.passkeyStart])
+    }
+
     @Test("Carte orpheline → A3 variante « This card is yours »")
     func routesOrphan() async {
         let model = await scanned(.orphan)
@@ -181,7 +191,7 @@ struct OnboardingFlowTests {
         }
     }
 
-    @Test("Règle 7 : les erreurs NFC remontent à l'écran (annulation = retour à l'attente, sans message)")
+    @Test("Aucune erreur avalée : les erreurs NFC remontent à l'écran (annulation = retour à l'attente, sans message)")
     func nfcErrorsSurface() async {
         let cancelled = await scanned(.fresh, reader: .cancelled)
         #expect(cancelled.readingState == .idle)

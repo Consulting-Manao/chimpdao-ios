@@ -9,10 +9,12 @@ struct CardChoiceView: View {
     let onStartNewAccount: () -> Void
     /// « Join an account I already have » (A8) ; `nil` : grisé, « Coming soon ».
     var onJoin: (() -> Void)?
+    /// Retour à A1 (carte ou passkey) ; `nil` dans le catalogue.
+    var onBack: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
-            ChimpHeader(title: headerTitle, subtitle: headerSubtitle)
+            ChimpHeader(title: headerTitle, subtitle: headerSubtitle, onBack: onBack)
             ScrollView {
                 VStack(alignment: .leading, spacing: ChimpSpacing.blockGap) {
                     ChimpCard(name: cardName, color: .jungle, number: number, amount: cardAmount, subtitle: cardSubtitle)
@@ -97,12 +99,16 @@ struct CardChoiceView: View {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 #Preview("Fresh") {
     CardChoiceView(choice: CardChoice(kind: .fresh, card: ChipKeyInfo(kind: .infineon2Go, publicKey: MockChipReader.secp256k1Key, pinActive: false),
                                       tokenID: 7, pocket: nil, pocketIsEmpty: true), onStartNewAccount: {})
 }
+#endif
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 #Preview("Orphan") {
     CardChoiceView(choice: CardChoice(kind: .orphan(lastKnown: nil), card: ChipKeyInfo(kind: .infineon2Go, publicKey: MockChipReader.secp256k1Key, pinActive: false),
                                       tokenID: 421, pocket: nil, pocketIsEmpty: false), onStartNewAccount: {})
 }
+#endif

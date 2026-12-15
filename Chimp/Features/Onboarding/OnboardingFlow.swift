@@ -47,13 +47,13 @@ struct OnboardingFlow: View {
         case .tour:
             TourView(page: $model.tourPage, onNext: model.nextTourPage, onSkip: model.finishTour)
         case .reading:
-            CardReadingView(state: model.readingState, isReturning: model.isReturning) {
+            CardReadingView(state: model.readingState, isReturning: model.isReturning, onCancel: model.backToWelcome) {
                 Task { await model.scan() }
             }
         case .choice(let choice):
             CardChoiceView(
                 choice: choice, onStartNewAccount: { model.startNewAccount(with: choice) },
-                onJoin: model.canJoin ? { model.startJoin(with: choice) } : nil
+                onJoin: model.canJoin ? { model.startJoin(with: choice) } : nil, onBack: model.backToWelcome
             )
         case .giftCard(let choice):
             GiftCardView(
