@@ -19,6 +19,9 @@ final class ReflectorPriceOracle: PriceOracle {
     private let server: SorobanServer
     private let now: () -> ContinuousClock.Instant
     private var cache: (at: ContinuousClock.Instant, prices: [String: Decimal])?
+    /// La lecture en cours de chaque code : le Wallet et les contextes de Grow qui demandent le même prix au même moment
+    /// n'en font qu'une.
+    private var inFlight: [String: Task<Decimal?, Never>] = [:]
 
     init(config: PriceOracleConfig = .reflector, now: @escaping () -> ContinuousClock.Instant = { .now }) {
         self.config = config
@@ -34,16 +37,17 @@ final class ReflectorPriceOracle: PriceOracle {
         if wanted.allSatisfy({ have[$0] != nil }) { return have.filter { wanted.contains($0.key) } }
 
         // `usdRates` : le flux CEX & DEX d'abord, puis le flux FX (codes de devises). Chaque échec donne « pas de prix ».
-        await withTaskGroup(of: (String, Decimal?).self) { group in
-            for code in wanted where have[code] == nil {
-                group.addTask {
-                    if let price = try? await self.lastPrice(feed: self.config.cexFeed, code: code) { return (code, price) }
-                    return (code, try? await self.lastPrice(feed: self.config.fxFeed, code: code))
-                }
+        let reads = wanted.filter { have[$0] == nil }.map { code in
+            let read = inFlight[code] ?? Task {
+                if let price = try? await lastPrice(feed: config.cexFeed, code: code) { return price }
+                return try? await lastPrice(feed: config.fxFeed, code: code)
             }
-            for await (code, price) in group {
-                if let price { have[code] = price }
-            }
+            inFlight[code] = read
+            return (code, read)
+        }
+        for (code, read) in reads {
+            if let price = await read.value { have[code] = price }
+            inFlight[code] = nil
         }
         cache = (now(), have)
         return have.filter { wanted.contains($0.key) }

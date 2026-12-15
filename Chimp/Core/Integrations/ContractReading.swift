@@ -13,11 +13,20 @@ protocol ContractReading {
 struct SimulationReader: ContractReading {
     let client: SorobanClient
     let source: String
+    /// Lectures d'affichage (Grow, flotte) : gardées par `ReadCache` (60 s, vidée par chaque envoi et par « tirer pour
+    /// rafraîchir »), une même lecture lancée par deux écrans n'en fait qu'une. `nil` : toujours relu (devis d'un swap,
+    /// vérifications juste avant une signature).
+    var cache: ReadCache? = nil
 
     func readValue(contract: String, function: String, arguments: [SCValXDR]) async throws -> SCValXDR {
-        try await client.readValue(
-            source: try Account(accountId: source, sequenceNumber: 0), contract: contract, function: function, arguments: arguments
-        )
+        let read = { [client, source] in
+            try await client.readValue(
+                source: try Account(accountId: source, sequenceNumber: 0), contract: contract, function: function, arguments: arguments
+            )
+        }
+        guard let cache else { return try await read() }
+        let key = "sim:\(client.config.passphrase):\(contract):\(function):" + arguments.map { $0.xdrEncoded ?? "?" }.joined(separator: ",")
+        return try await cache.read(key, read)
     }
 }
 

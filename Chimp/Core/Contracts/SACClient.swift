@@ -47,6 +47,47 @@ struct SACClient {
         return Self.decimal(parts)
     }
 
+    /// Les soldes de `holder` dans plusieurs jetons, en unités on-chain, avec un seul `getLedgerEntries` : l'entrée
+    /// `Balance(holder)` de chaque jeton, `{amount, authorized, clawback}` pour un SAC (relevée sur mainnet le
+    /// 2026-12-15), et l'instance de chaque jeton, qui dit s'il est un SAC. Le RPC rend aussi une entrée archivée (il
+    /// n'omet que celles qui n'existent pas, `ledgerentries.go` de stellar-rpc) : pour un SAC, pas d'entrée veut dire
+    /// zéro. Un jeton qui n'est pas un SAC est lu par `balance`, en simulation.
+    func balances(tokens: [String], holder: String, source: Account) async throws -> [Decimal?] {
+        let holderAddress = try Self.address(holder)
+        let balanceKeys = try tokens.map { token in
+            try Self.encoded(.contractData(LedgerKeyContractDataXDR(
+                contract: try SCAddressXDR(contractId: token), key: .vec([.symbol("Balance"), .address(holderAddress)]), durability: .persistent
+            )))
+        }
+        let instanceKeys = try tokens.map { try Self.encoded(try FleetClient.instanceKey($0)) }
+        var entries: [String: LedgerEntryDataXDR] = [:]
+        for entry in try await client.ledgerEntries(balanceKeys + instanceKeys) { entries[entry.key] = entry.valueXdr }
+        return try await withThrowingTaskGroup(of: (Int, Decimal?).self) { group in
+            for (index, token) in tokens.enumerated() {
+                guard let instance = entries[instanceKeys[index]], FleetClient.executable(from: instance) == .asset else {
+                    group.addTask { (index, try await balance(token: token, holder: holder, source: source)) }
+                    continue
+                }
+                guard case .contractData(let data)? = entries[balanceKeys[index]] else {
+                    group.addTask { (index, 0) }
+                    continue
+                }
+                guard let amount = data.val.map?.first(where: { $0.key.symbol == "amount" })?.val.i128 else {
+                    throw StellarError.invalidResponse("balance entry of \(token) is malformed")
+                }
+                group.addTask { (index, Self.decimal(amount)) }
+            }
+            var result = [Decimal?](repeating: nil, count: tokens.count)
+            for try await (index, units) in group { result[index] = units }
+            return result
+        }
+    }
+
+    private static func encoded(_ key: LedgerKeyXDR) throws -> String {
+        guard let encoded = key.xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
+        return encoded
+    }
+
     /// `transfer(from, to, amount)` d'un SAC (`new Contract(token).call("transfer", from, to, i128)` du terminal).
     /// `amount` en unités on-chain (stroops pour XLM), entier positif.
     static func transferOperation(token: String, from: String, to: String, units: UInt64) throws -> InvokeHostFunctionOperation {

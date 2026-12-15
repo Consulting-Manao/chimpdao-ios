@@ -78,10 +78,11 @@ struct SorobanClient {
     static let inclusionFee: UInt32 = 200_200
 
     /// Une seule session pour toute l'app (comme `WorkerFeeSigner`) : les connexions au RPC sont réutilisées d'un appel à
-    /// l'autre au lieu d'être rouvertes (TLS) à chaque client créé. Un 429 du RPC y est attendu (`RPCGate`).
+    /// l'autre au lieu d'être rouvertes (TLS) à chaque client créé. Un 429 du RPC y est attendu (`RPCGate`), qui borne
+    /// lui-même l'attente et l'aller-retour.
     static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = callTimeout
+        configuration.timeoutIntervalForRequest = RPCGate.sessionTimeout
         configuration.protocolClasses = [RPCGateProtocol.self]
         return URLSession(configuration: configuration)
     }()

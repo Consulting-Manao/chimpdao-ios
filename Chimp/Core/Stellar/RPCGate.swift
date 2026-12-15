@@ -7,17 +7,21 @@ import Foundation
 ///
 /// Une seule porte pour tout le RPC. Au plus `inFlightLimit` requêtes en vol : une rafale part par vagues au lieu de
 /// partir d'un bloc, à la première lecture comme à la réouverture. Après un 429, la porte reste fermée le délai demandé (celui
-/// du serveur de frais, `WorkerFeeSigner.retryDelay`) puis la même requête repart. Le délai de la session (15 s sans
-/// octet reçu) court dès l'entrée dans la porte : une requête n'attend que `waitBudget` après son entrée, le reste est
-/// pour l'aller-retour ; au-delà, le 429 remonte tel quel. Seul un 429 est renvoyé : il vient du limiteur, avant le
-/// RPC, donc renvoyer `sendTransaction` ne soumet rien deux fois.
+/// du serveur de frais, `WorkerFeeSigner.retryDelay`) puis la même requête repart. Une requête attend au plus
+/// `waitBudget` après son entrée (file et 429 compris), puis a `SorobanClient.callTimeout` pour son aller-retour : la
+/// session de l'app lui laisse les deux (`sessionTimeout`). Le délai de la session court dès l'entrée dans la porte
+/// (vérifié : URLSession le compte aussi pour un `URLProtocol`) ; avec 15 s seulement, une rafale en file tombait en
+/// « timed out » sans être partie. Au-delà de `waitBudget`, le 429 remonte tel quel. Seul un 429 est renvoyé : il vient
+/// du limiteur, avant le RPC, donc renvoyer `sendTransaction` ne soumet rien deux fois.
 actor RPCGate {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
     typealias Sleep = @Sendable (Duration) async throws -> Void
     typealias Now = @Sendable () -> ContinuousClock.Instant
 
     static let inFlightLimit = 6
-    static let waitBudget: Duration = .seconds(10)
+    static let waitBudget: Duration = .seconds(30)
+    /// Le délai de la session de l'app : l'attente dans la porte, puis l'aller-retour.
+    nonisolated static let sessionTimeout = TimeInterval(waitBudget.components.seconds) + SorobanClient.callTimeout
 
     static let shared: RPCGate = {
         let configuration = URLSessionConfiguration.ephemeral

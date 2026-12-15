@@ -32,7 +32,7 @@ struct ChainUpdatesService: UpdatesService {
 
     func read(addresses: [String]) async throws -> (fleet: Fleet, executables: [String: ContractExecutable]) {
         let client = client
-        let fleetReader = ChainFleetReader(reader: SimulationReader(client: client, source: config.feePayer), factory: config.contracts.factory)
+        let fleetReader = ChainFleetReader(reader: SimulationReader(client: client, source: config.feePayer, cache: .shared), factory: config.contracts.factory)
         async let fleet = FleetClient.readFleet(fleetReader)
         async let executables = FleetClient.readExecutables(addresses, reader: SorobanLedgerEntryReader(client: client))
         return try await (fleet, executables)

@@ -106,14 +106,20 @@ final class ChainSavingsService: SavingsService {
         let source = try Account(accountId: config.feePayer, sequenceNumber: 0)
         let records = session.wallet.account.map { session.activity.activity(of: $0.address).records } ?? []
 
-        // Réseau en parallèle : le prix, les pouvoirs de l'émetteur, le gel de chaque tiroir.
+        // Réseau en parallèle : le prix, les pouvoirs de l'émetteur, le gel de chaque tiroir. Ces deux lectures sont
+        // gardées par `ReadCache` comme les soldes : Grow les refait à chaque ouverture (le swap, lui, relit le gel).
+        let cache = ReadCache.shared
+        let passphrase = config.passphrase
         async let price = prices?.price(of: issued.code) ?? .unavailable("no price source")
-        async let powers = try? control.issuerPowers(issued.issuer)
+        async let powers = try? cache.read("issuer:\(passphrase):\(issued.issuer)") { try await control.issuerPowers(issued.issuer) }
         let frozen: Set<String> = await withTaskGroup(of: String?.self) { group in
             for drawer in drawers {
                 group.addTask {
                     // Une lecture ratée n'invente pas un gel : seul `authorized == false` en est un.
-                    (try? await control.isFrozen(token: issued.contract, holder: drawer.address, source: source)) == true ? drawer.id : nil
+                    let frozen = try? await cache.read("frozen:\(passphrase):\(issued.contract):\(drawer.address)") {
+                        try await control.isFrozen(token: issued.contract, holder: drawer.address, source: source)
+                    }
+                    return frozen == true ? drawer.id : nil
                 }
             }
             var result: Set<String> = []

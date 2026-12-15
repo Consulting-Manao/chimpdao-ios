@@ -84,10 +84,7 @@ final class ChainSendService: SendService {
     }
 
     private static func mainPasskeys(_ account: String, config: ChimpNetworkConfig) async throws -> [PasskeySigner] {
-        let client = SorobanClient(config: config)
-        let listed = try await ChimpAccountClient(client: client, config: config)
-            .passkeys(account: account, source: try await client.account(config.feePayer))
-        return PasskeyMainSigning.usable(listed)
+        PasskeyMainSigning.usable(try await ChimpAccountClient(client: SorobanClient(config: config), config: config).listedPasskeys(account: account))
     }
 
     /// Infineon : PIN obligatoire à l'onboarding. DUOX : jamais de PIN. Puce inconnue sur ce

@@ -15,8 +15,10 @@ struct NfcNftClient {
     /// enregistrée : c'est un « trap » du contrat, que l'appelant distingue d'une panne réseau).
     func token(of publicKey: ChipPublicKey, source: Account) async throws -> (contract: String, tokenID: UInt32) {
         var candidates = [defaultContract]
-        if let registry = try? await client.read(source: source, contract: collection, function: "collections"),
-           let entries = registry.vec {
+        // La liste des campagnes ne change presque jamais : une lecture pour toutes les cartes du compte (`ReadCache`).
+        if let registry = try? await ReadCache.shared.read("collections:\(client.config.passphrase):\(collection)", { [client, collection] in
+            try await client.read(source: source, contract: collection, function: "collections")
+        }), let entries = registry.vec {
             for entry in entries {
                 if let strkey = try? entry.address?.toStrKey(), strkey.hasPrefix("C"), !candidates.contains(strkey) {
                     candidates.append(strkey)

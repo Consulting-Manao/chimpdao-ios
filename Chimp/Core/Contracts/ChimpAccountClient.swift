@@ -186,6 +186,15 @@ struct ChimpAccountClient {
         }
     }
 
+    /// `passkeys()` pour l'affichage et le contexte d'un envoi : gardé par `ReadCache` (60 s, vidé par chaque envoi), sans
+    /// `getAccount` (une simulation ne lit pas la séquence).
+    func listedPasskeys(account: String) async throws -> [PasskeySigner] {
+        let source = try Account(accountId: config.feePayer, sequenceNumber: 0)
+        return try await ReadCache.shared.read("passkeys:\(config.passphrase):\(account)") {
+            try await passkeys(account: account, source: source)
+        }
+    }
+
     /// Qui peut approuver pour le Main : ses cartes et celles de ses passkeys que cette app peut faire signer, lues
     /// ensemble. La seule lecture de « qui signe » ; rien de local ne fait foi.
     func approvers(account: String, source: Account) async throws -> Approvers {

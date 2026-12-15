@@ -387,7 +387,7 @@ struct OnboardingCoreTests {
         #expect(busy.requests.count == 2)
     }
 
-    @Test("RPC : la rafale de Grow part par vagues, un 429 est attendu puis repart ; après 10 s d'attente, il remonte")
+    @Test("RPC : la rafale de Grow part par vagues, un 429 est attendu puis repart ; après 30 s d'attente, il remonte")
     func rpcRateLimit() async throws {
         let request = URLRequest(url: URL(string: "https://rpc.lightsail.network")!)
         // Grow : quarante lectures d'un coup, la première refusée par le limiteur.
@@ -401,13 +401,13 @@ struct OnboardingCoreTests {
         #expect(await rpc.requests == 41)
         #expect(await rpc.peak <= RPCGate.inFlightLimit)
 
-        // Limiteur saturé : 4 s, 4 s, puis la réouverture tomberait après 10 s d'attente : le 429 remonte.
+        // Limiteur saturé : 10 s, 10 s, 10 s, puis la réouverture tomberait après 30 s d'attente : le 429 remonte.
         let time = FakeTime()
-        let saturated = ScriptedHTTP(Array(repeating: .init(status: 429, body: [:], retryAfter: "4"), count: 3))
+        let saturated = ScriptedHTTP(Array(repeating: .init(status: 429, body: [:], retryAfter: "10"), count: 4))
         let (_, refused) = try await RPCGate(transport: saturated.send, sleep: time.sleep, now: time.now).send(request)
         #expect((refused as? HTTPURLResponse)?.statusCode == 429)
-        #expect(saturated.requests.count == 3)
-        #expect(time.slept == [.seconds(4), .seconds(4)])
+        #expect(saturated.requests.count == 4)
+        #expect(time.slept == [.seconds(10), .seconds(10), .seconds(10)])
     }
 
     @Test("Délai retry-after : > 0 pris (plafonné à 10 s) ; absent, nul ou illisible → 5 s")

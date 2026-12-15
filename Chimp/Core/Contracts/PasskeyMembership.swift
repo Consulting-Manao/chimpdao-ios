@@ -62,6 +62,6 @@ extension CardMembershipClient {
 
     /// `passkeys()` du compte, la seule source de vérité.
     func passkeys(account: String) async throws -> [PasskeySigner] {
-        try await accounts.passkeys(account: account, source: try await client.account(config.feePayer))
+        try await accounts.listedPasskeys(account: account)
     }
 }

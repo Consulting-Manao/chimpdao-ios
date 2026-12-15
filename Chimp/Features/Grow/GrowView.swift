@@ -61,6 +61,8 @@ struct GrowView: View {
             .scrollBounceBehavior(.basedOnSize)
             .refreshable {
                 ChimpSoundPlayer.shared.play(.branch)
+                // Tirer pour rafraîchir relit la chaîne, rien de la mémoire courte (`ReadCache`).
+                ReadCache.shared.clear()
                 await model.refresh()
             }
             .chimpPullBackground(Color(.chimpCardLeaf), patternOpacity: GrowHeader.patternOpacity)

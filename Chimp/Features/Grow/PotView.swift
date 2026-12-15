@@ -74,7 +74,10 @@ struct PotView: View {
             }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .refreshable { await model.refresh() }
+        .refreshable {
+            ReadCache.shared.clear()
+            await model.refresh()
+        }
         .ignoresSafeArea(edges: .top)
         .background(Color(.chimpBackground))
         .safeAreaInset(edge: .bottom, spacing: 0) { buttons }
