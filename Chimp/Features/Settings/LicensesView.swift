@@ -72,6 +72,11 @@ struct LicensesView: View {
                         .buttonStyle(ChimpPressableStyle())
                         .accessibilityElement(children: .combine)
                     }
+                    Text("Your fee account follows Manatee Wallet's relay account (Lightsail Network) and Ghostsig's passkey key derivation. No code was copied; thanks to both.")
+                        .chimpFont(.captionS)
+                        .foregroundStyle(.chimpTextSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, ChimpSpacing.m)
                 }
                 .padding(.horizontal, ChimpSpacing.xxl)
                 .padding(.vertical, ChimpSpacing.xl)

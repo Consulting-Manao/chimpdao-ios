@@ -122,7 +122,7 @@ struct KnownCard: Equatable {
     let color: ChimpCardColor
 }
 
-/// Envoi signé, par une carte ou une passkey du Main, prêt à partir (frais par le serveur de frais, envoi :
+/// Envoi signé, par une carte ou une passkey du Main, prêt à partir (frais par le compte de frais, envoi :
 /// `SendService.submit`).
 struct SignedSend: Equatable {
     let prepared: PreparedSend
@@ -229,7 +229,7 @@ protocol SendService {
     func signWithPasskey(_ prepared: PreparedSend) async throws -> SignedSend
     /// Carte du compte connue sur ce téléphone, `nil` si ce n'est pas une carte du compte.
     func knownCard(_ key: ChipPublicKey) -> KnownCard?
-    /// Après le tap : frais par le serveur de frais, envoi, attente de la confirmation. Toute erreur est un
+    /// Après le tap : frais par le compte de frais, envoi, attente de la confirmation. Toute erreur est un
     /// `PaymentFailure` : l'autorisation signée a pu sortir du téléphone, l'issue se vérifie avec `check`.
     /// La trace que l'envoi suivra, connue **avant** l'envoi : gardée sur le téléphone dès le retour de la carte (revue
     /// de sécurité F7), pour qu'une app tuée pendant l'envoi ne permette jamais une nouvelle signature.
@@ -301,7 +301,7 @@ final class MockSendService: SendService {
         case rejectedThenNothingSent
         /// Le RPC ne peut pas trancher.
         case undetermined
-        /// Revue F3 : le premier envoi est retenu (le serveur de frais garde l'autorisation signée et dit « échec ») ;
+        /// Revue F3 : le premier envoi est retenu (l'envoi ne répond pas alors que l'autorisation signée est partie) ;
         /// l'autorisation reste valable (« Not sent », compte à rebours) ; un renvoi passe.
         case withheld
 

@@ -91,7 +91,7 @@ struct ChainCardResolver: CardResolving {
     private var accountClient: ChimpAccountClient { ChimpAccountClient(client: client, config: config) }
 
     func state(of publicKey: ChipPublicKey) async throws -> CardState {
-        try await Self.readCardState(publicKey, source: try await client.account(config.feePayer),
+        try await Self.readCardState(publicKey, source: try config.readAccount(),
                                      factory: factory, nfcNft: nfcNft, pocketClient: pocketClient)
     }
 
@@ -124,7 +124,7 @@ struct ChainCardResolver: CardResolving {
     }
 
     func resolve(_ publicKey: ChipPublicKey, hint: String?) async throws -> CardResolution {
-        let source = try await client.account(config.feePayer)
+        let source = try config.readAccount()
         var evidence = CardEvidence()
         var seen = Set<String>()
 

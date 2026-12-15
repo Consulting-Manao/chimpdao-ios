@@ -68,7 +68,7 @@ struct IntegrationCallClient {
     func approvers(for authorizer: CallAuthorizer, pocketCard: ChipPublicKey?) async throws -> Approvers {
         switch authorizer {
         case .account(let account):
-            return try await ChimpAccountClient(client: client, config: config).approvers(account: account, source: try await client.account(config.feePayer))
+            return try await ChimpAccountClient(client: client, config: config).approvers(account: account, source: try config.readAccount())
         case .pocket(let pocket):
             guard let pocketCard else { throw SigningError.noPocketCard(pocket) }
             return Approvers(cards: [pocketCard])
@@ -89,7 +89,7 @@ struct IntegrationCallClient {
     // MARK: Après le tap
 
     /// Met l'approbation dans l'entrée (`AuthorizedCall.assembled` : carte ou passkey, refus si elle ne vient pas de
-    /// `approvers`), puis frais par le serveur de frais, envoi, attente. Renvoie le hash. Refus si l'autorisation a déjà
+    /// `approvers`), puis frais par le compte de frais, envoi, attente. Renvoie le hash. Refus si l'autorisation a déjà
     /// expiré.
     ///
     /// Comme `PaymentClient.submit` : toute erreur est rendue dans un `PaymentFailure` qui porte `trace` (complétée de la
@@ -99,7 +99,7 @@ struct IntegrationCallClient {
         _ prepared: PreparedIntegrationCall,
         signed: Approval,
         trace: PaymentTrace,
-        feeSigner: FeeSigner,
+        feeSigner: FeeAccount,
         onProgress: ((PaymentProgress) -> Void)? = nil
     ) async throws -> String {
         var trace = trace
@@ -119,7 +119,7 @@ struct IntegrationCallClient {
     func sendSigned(
         _ prepared: PreparedIntegrationCall,
         signed: Approval,
-        feeSigner: FeeSigner,
+        feeSigner: FeeAccount,
         onProgress: ((PaymentProgress) -> Void)? = nil,
         onAssembled: (UInt64?) -> Void = { _ in }
     ) async throws -> String {
@@ -129,7 +129,7 @@ struct IntegrationCallClient {
             throw SigningError.authorizationExpiring(expirationLedger: prepared.expirationLedger, currentLedger: current)
         }
         let transaction = try await AuthorizedCall.assembled(
-            client: client, source: try await client.account(config.feePayer),
+            client: client, source: try await client.source(paidBy: feeSigner),
             contract: prepared.call.contract, function: prepared.call.function, arguments: prepared.call.arguments,
             entry: prepared.entry, approval: signed, approvers: prepared.approvers, pocket: prepared.authorizer.isPocket
         )

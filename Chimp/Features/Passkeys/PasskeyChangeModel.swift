@@ -25,11 +25,11 @@ protocol PasskeyChangeService {
 
 struct ChainPasskeyChangeService: PasskeyChangeService {
     let config: ChimpNetworkConfig
-    let feeSigner: FeeSigner
+    let payer: FeePayer
 
-    init(config: ChimpNetworkConfig, feeSigner: FeeSigner? = nil) {
+    init(config: ChimpNetworkConfig, payer: FeePayer? = nil) {
         self.config = config
-        self.feeSigner = feeSigner ?? WorkerFeeSigner(url: config.feeSignerURL)
+        self.payer = payer ?? FeeAccounts.live(config).payer
     }
 
     private var membership: CardMembershipClient { CardMembershipClient(client: SorobanClient(config: config), config: config) }
@@ -45,7 +45,7 @@ struct ChainPasskeyChangeService: PasskeyChangeService {
     }
 
     func submit(_ prepared: CardMembershipClient.PreparedPasskeyChange, signed: Approval) async throws -> String {
-        try await membership.submitPasskeyChange(prepared, signed: signed, feeSigner: feeSigner)
+        try await membership.submitPasskeyChange(prepared, signed: signed, feeSigner: try await payer(prepared.account))
     }
 }
 
@@ -245,6 +245,11 @@ final class PasskeyChangeModel {
         let registration = try await authenticator.createPasskey(userHandle: handle, displayName: PasskeyAccountBirth.displayName)
         guard registration.relyingPartyIDHash == PasskeyWebAuthn.relyingPartyIDHash() else {
             throw PasskeyError.invalid("the new passkey belongs to a different site")
+        }
+        // Un compte qui n'avait que des cartes gagne ici son compte de frais : celui de cette passkey paiera l'ajout.
+        let fees = FeeAccounts(config: session.config, authenticator: authenticator)
+        if fees.known(for: account) == nil, let prf = registration.prfOutput {
+            _ = try fees.remember(prf: prf, for: account)
         }
         let note = PasskeyToAdd(account: account, credentialID: registration.credentialID, publicKey: registration.publicKey)
         try session.savePasskeyToAdd(note)

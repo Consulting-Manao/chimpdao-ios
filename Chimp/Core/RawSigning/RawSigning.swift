@@ -179,7 +179,7 @@ struct RawSigningService {
         if let id = request.networkID, id != RawSigning.networkID(config.passphrase) {
             throw RawSigning.Refusal.otherNetwork(RawSigning.networkName(id))
         }
-        let source = try await client.account(config.feePayer)
+        let source = try config.readAccount()
         let accounts = ChimpAccountClient(client: client, config: config)
         let unsigned = RawSigning.unsigned(request.envelope.tx)
         var targets: [(RawSigning.Unsigned, [ChipPublicKey])] = []

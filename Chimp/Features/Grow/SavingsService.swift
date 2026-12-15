@@ -103,7 +103,7 @@ final class ChainSavingsService: SavingsService {
         guard let asset = SendAsset(code: issued.code), let mark = ChimpPotProtocol.savings(code: issued.code) else { return nil }
         let client = SorobanClient(config: config)
         let control = StablebondControl(client: client)
-        let source = try Account(accountId: config.feePayer, sequenceNumber: 0)
+        let source = try config.readAccount()
         let records = session.wallet.account.map { session.activity.activity(of: $0.address).records } ?? []
 
         // Réseau en parallèle : le prix, les pouvoirs de l'émetteur, le gel de chaque tiroir. Ces deux lectures sont

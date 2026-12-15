@@ -1,4 +1,5 @@
 import Foundation
+import stellarsdk
 
 /// Réseaux, contrats et URLs de ChimpDAO. **Seul endroit** où ces valeurs sont écrites. Les identifiants des contrats
 /// viennent de `chimpdao-contracts/.config/stellar/`.
@@ -7,13 +8,11 @@ struct ChimpNetworkConfig: Equatable, Sendable {
     let passphrase: String
     let endpoints: Endpoints
     let contracts: Contracts
-    /// Serveur qui signe les frais (Cloudflare Worker). Pour l'onboarding :
-    /// l'enregistrement (mint) ne l'utilise pas, c'est l'admin qui paie.
-    let feeSignerURL: URL
-    /// Compte G du payeur de frais (clé **publique** seulement, `VITE_STELLAR_FEE_PUBLIC` du terminal) :
-    /// source de toutes les transactions payées par le serveur de frais, et déployeur des Main accounts
-    /// (l'adresse d'un Main account en dépend). Transmis par Pamphile le 2026-09-29.
-    let feePayer: String
+    /// Le payeur de frais partagé d'avant les comptes de frais (clé **publique** seulement). Deux rôles lui restent :
+    /// déployeur de chaque Main account né avant (son adresse en dépend : `ChimpAccountClient.predictedAddress`), et
+    /// source des simulations en lecture seule, qui ne sont jamais envoyées (une source qui n'existe pas convient, vérifié
+    /// sur testnet et mainnet le 2026-12-15).
+    let legacyDeployer: String
     /// Émetteur de l'USDC du réseau (Circle).
     let usdcIssuer: String
     /// Testnet seulement : où obtenir de l'USDC de test à la main (`faucet` de l'USDC dans `chain/assets.ts`).
@@ -54,6 +53,18 @@ struct ChimpNetworkConfig: Equatable, Sendable {
     /// site, pas la chaîne. Seul endroit où elle est écrite.
     static let cardShopURL = URL(string: "https://chimpdao.xyz/order/")!
 
+    /// La source d'une simulation en lecture seule (un compte à séquence 0, jamais envoyé).
+    /// La demande à friendbot d'ouvrir `address` (testnet seulement), bornée à 15 s.
+    func friendbotRequest(for address: String) -> URLRequest? {
+        guard let friendbot = endpoints.friendbot, var url = URLComponents(url: friendbot, resolvingAgainstBaseURL: false) else { return nil }
+        url.queryItems = [URLQueryItem(name: "addr", value: address)]
+        return url.url.map { URLRequest(url: $0, timeoutInterval: 15) }
+    }
+
+    func readAccount() throws -> Account {
+        try Account(accountId: legacyDeployer, sequenceNumber: 0)
+    }
+
     /// Page de l'explorateur pour une transaction (`explorerTx` dans `chain/env.ts`).
     func explorerURL(transactionHash: String) -> URL {
         endpoints.explorer.appending(path: "tx").appending(path: transactionHash)
@@ -81,8 +92,7 @@ struct ChimpNetworkConfig: Equatable, Sendable {
             router: "CAOL3K7VQTDZELQMKTAJB3WUQGL5JLXJKZ2Y44F77NH4CZNLW5I755XI",
             admin: "GBLWPGXVH47YGMODIUHZJ7FETRISFU3TB7JGADTRIMU36OLWJ7PYEZ6M"
         ),
-        feeSignerURL: URL(string: "https://chimpdao-signer.tansu-964.workers.dev/")!,
-        feePayer: "GDZE7UWGO3PS6R6RI6F3XIJLX7WGIEFD3X4YQO4AJH4LS3KDY6LLFXG2",
+        legacyDeployer: "GDZE7UWGO3PS6R6RI6F3XIJLX7WGIEFD3X4YQO4AJH4LS3KDY6LLFXG2",
         usdcIssuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
         usdcFaucet: URL(string: "https://faucet.circle.com/")!,
         // Ledger 5 223 554, fermé le 2026-10-16 à 09:02:37 UTC (retrait XOXNO de la carte n°7, lu sur la chaîne).
@@ -178,11 +188,7 @@ extension ChimpNetworkConfig {
             // Admin mainnet ; seulement pour l'avertissement du mode admin.
             admin: "GAEUFBE244A4MFUCMGUPMHJ26MPHMDJSY4XX3UMKNVT4QTLSQHDPTN23"
         ),
-        // Même Worker que le testnet : c'est le champ `network` de la requête qui choisit le réseau
-        // (Pamphile, 2026-12-07). Seul le payeur de frais diffère.
-        feeSignerURL: URL(string: "https://chimpdao-signer.tansu-964.workers.dev/")!,
-        // Vérifié sur Horizon le 2026-12-07 : le compte existe et porte 20 XLM.
-        feePayer: "GATMYDU4FEPGJUGFPAE4ADAWZPDUVLNSIX5A2QJ2JC67BNQV5LPGPCLW",
+        legacyDeployer: "GATMYDU4FEPGJUGFPAE4ADAWZPDUVLNSIX5A2QJ2JC67BNQV5LPGPCLW",
         usdcIssuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
         usdcFaucet: nil,
         // Lu sur le RPC mainnet le 2026-12-07 : ledger 65 875 703, fermé à 18:05:56 UTC.

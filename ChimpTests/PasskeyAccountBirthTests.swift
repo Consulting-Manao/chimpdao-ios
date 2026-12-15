@@ -11,7 +11,7 @@ import Testing
 /// constructeur égale à `TERMINAL_VEC_PASSKEYS` pour la passkey du vecteur ».
 struct PasskeyAccountBirthTests {
     private let factory = ChimpNetworkConfig.testnet.contracts.factory
-    private let feePayer = ChimpNetworkConfig.testnet.feePayer
+    private let feePayer = ChimpNetworkConfig.testnet.legacyDeployer
     private let wasmHash = "6907d84f6499c168da9f5c52d5bcbde644f1796e168bf14c294ebc6c1412f5a4"
 
     private var signer: PasskeySigner {
@@ -119,7 +119,7 @@ struct PasskeyAccountBirthTests {
     @Test func aSaltOfTheWrongLengthIsRefused() throws {
         #expect(throws: PasskeyError.self) {
             try ChimpAccountClient.deployOperation(
-                wasmHash: wasmHash, feePayer: feePayer, passkeys: [signer], factory: factory,
+                wasmHash: wasmHash, deployer: feePayer, passkeys: [signer], factory: factory,
                 salt: Data(repeating: 0x5a, count: 31)
             )
         }
@@ -131,13 +131,13 @@ struct PasskeyAccountBirthTests {
     /// c'est ce qui rend la création reprenable après une coupure (§5.8).
     @Test func theAddressIsAPureFunctionOfTheSalt() throws {
         let salt = Data(repeating: 0x5a, count: 32)
-        let once = try ChimpAccountClient.predictedAddress(feePayer: feePayer, salt: salt, network: .testnet)
-        let twice = try ChimpAccountClient.predictedAddress(feePayer: feePayer, salt: salt, network: .testnet)
+        let once = try ChimpAccountClient.predictedAddress(deployer: feePayer, salt: salt, network: .testnet)
+        let twice = try ChimpAccountClient.predictedAddress(deployer: feePayer, salt: salt, network: .testnet)
         #expect(once == twice)
         #expect(once.hasPrefix("C"))
 
         let other = try ChimpAccountClient.predictedAddress(
-            feePayer: feePayer, salt: Data(repeating: 0x5b, count: 32), network: .testnet
+            deployer: feePayer, salt: Data(repeating: 0x5b, count: 32), network: .testnet
         )
         #expect(once != other)
     }
@@ -146,7 +146,7 @@ struct PasskeyAccountBirthTests {
     /// rien recalculer, et sans que rien de local ne fasse foi.
     @Test func theUserHandleCarriesThePredictedAccount() throws {
         let salt = Data(repeating: 0x5a, count: 32)
-        let account = try ChimpAccountClient.predictedAddress(feePayer: feePayer, salt: salt, network: .testnet)
+        let account = try ChimpAccountClient.predictedAddress(deployer: feePayer, salt: salt, network: .testnet)
         let handle = try PasskeyWebAuthn.userHandle(salt: salt, account: account)
         #expect(try PasskeyWebAuthn.account(ofUserHandle: handle) == account)
         #expect(try PasskeyWebAuthn.decodeUserHandle(handle).salt == salt)
@@ -157,7 +157,7 @@ struct PasskeyAccountBirthTests {
     @Test func theDeployOperationCreatesAContractWithItsConstructor() throws {
         let salt = Data(repeating: 0x5a, count: 32)
         let operation = try ChimpAccountClient.deployOperation(
-            wasmHash: wasmHash, feePayer: feePayer, passkeys: [signer], factory: factory, salt: salt
+            wasmHash: wasmHash, deployer: feePayer, passkeys: [signer], factory: factory, salt: salt
         )
         guard case .createContractV2(let args) = operation.hostFunction else {
             Issue.record("the host function is not createContractV2")

@@ -31,7 +31,7 @@ struct ChainCardArtReader: CardArtReading {
 
     func art(forCard publicKey: ChipPublicKey) async throws -> CardArt? {
         let client = SorobanClient(config: config)
-        let source = try Account(accountId: config.feePayer, sequenceNumber: 0)
+        let source = try config.readAccount()
         let nfcNft = NfcNftClient(client: client, defaultContract: config.contracts.nfcNft, collection: config.contracts.collection)
         // La campagne de la carte, pas celle de `Config/` : une carte OG et une carte de campagne ne sont pas au même endroit.
         let token = try await nfcNft.token(of: publicKey, source: source)

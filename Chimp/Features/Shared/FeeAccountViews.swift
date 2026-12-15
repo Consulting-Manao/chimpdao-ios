@@ -1,0 +1,71 @@
+import SwiftUI
+import UIKit
+
+/// Le compte de frais à activer : son adresse **en entier** (c'est là qu'on envoie de l'argent), la copie, et ce qui
+/// se passe ensuite. Montré pendant l'attente d'une naissance, avec ou sans carte, et sur le Wallet tant qu'il n'a
+/// rien reçu.
+struct FeeAccountFundingView: View {
+    let address: String
+    var isWaiting = true
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ChimpSpacing.m) {
+            Text("Send \(FeeAccount.activationXLM) XLM to activate your fee account")
+                .chimpFont(.sheetTitle)
+                .foregroundStyle(.chimpTextPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text("It pays the network fees of everything you do, about 0.01 XLM each. Anything above \(FeeAccount.activationXLM) XLM moves to your Main automatically.")
+                .chimpFont(.bodyL)
+                .foregroundStyle(.chimpTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: address)
+                .chimpFont(.address)
+                .foregroundStyle(.chimpTextPrimary)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            ChimpAddressPill(address: DrawerDetailView.shortAddress(address), isCopied: copied) {
+                UIPasteboard.general.string = address
+                copied = true
+            }
+            if isWaiting {
+                HStack(spacing: ChimpSpacing.sm) {
+                    ProgressView()
+                    Text("Waiting for your XLM…")
+                        .chimpFont(.bodyM)
+                        .foregroundStyle(.chimpTextSecondary)
+                }
+            }
+        }
+    }
+}
+
+/// Le compte de frais du Main ouvert, tel que ce téléphone le connaît (sans rien demander à la passkey).
+enum FeeAccountStatus: Equatable {
+    case unfunded(String)
+    case funded(FeeAccountState)
+}
+
+/// Le bandeau du Wallet : le compte de frais à activer, ou qui baisse. Sa recharge part du Main, une Send ordinaire.
+struct FeeAccountBanner: View {
+    let status: FeeAccountStatus
+    let onRefill: (FeeAccountState) -> Void
+
+    var body: some View {
+        switch status {
+        case .unfunded(let address):
+            FeeAccountFundingView(address: address, isWaiting: false)
+        case .funded(let state) where state.isLow:
+            VStack(alignment: .leading, spacing: ChimpSpacing.sm) {
+                ChimpNoticeBanner(
+                    text: "Your fee account has \(FeeAccount.xlm(state.spendable)) XLM left for fees. Refill it from your Main, or send XLM to it from anywhere.",
+                    marker: .error
+                )
+                ChimpButton("Refill \(FeeAccount.xlm(state.refill)) XLM", kind: .secondary) { onRefill(state) }
+            }
+        case .funded:
+            EmptyView()
+        }
+    }
+}

@@ -3,7 +3,7 @@ import stellarsdk
 
 /// Le vrai service du prêt XOXNO pour un marché (phase 7, décisions de Barth du 2026-10-16 : dépôt et retrait ; l'XLM à côté
 /// de l'USDC depuis le 2026-12-14), sur le modèle de `ChainVaultService` pour réutiliser les écrans du vault : tiroirs et cartes lus comme Envoyer, marché et
-/// positions lus par `XoxnoAdapter`, signature par la carte, frais par le serveur de frais. Ne fait aucune crypto lui-même.
+/// positions lus par `XoxnoAdapter`, signature par la carte, frais par le compte de frais. Ne fait aucune crypto lui-même.
 ///
 /// Différences avec le vault : pas de parts (un dépôt garde le montant exact), un retrait est un montant exact (ou « tout »),
 /// et ce qu'on peut retirer est calculé **avant** de proposer un retrait (limite d'utilisation comprise), puis relu juste
@@ -23,21 +23,21 @@ final class ChainLendingService: VaultService {
     /// Le pot de ce marché (`.xoxno` pour l'USDC, `.xoxnoXLM`).
     let mark: ChimpPotProtocol
     private let signer: ChipSigner
-    private let feeSigner: FeeSigner
+    private let payer: FeePayer
 
     init(
         session: AppSession,
         mark: ChimpPotProtocol = .xoxno,
         drawers: ChainSendService? = nil,
         signer: ChipSigner = NFCChipSigner(),
-        feeSigner: FeeSigner? = nil
+        payer: FeePayer? = nil
     ) {
         self.session = session
         config = session.config
         self.drawers = drawers ?? ChainSendService(session: session, signer: signer)
         client = SorobanClient(config: config)
         integrations = IntegrationCallClient(client: client, config: config)
-        let reader = SimulationReader(client: client, source: config.feePayer, cache: .shared)
+        let reader = SimulationReader(client: client, source: config.legacyDeployer, cache: .shared)
         let assets = (try? SACClient.stellarAssets(config: config)) ?? []
         self.mark = mark
         // Le marché de ce pot ; aucun (pot d'un autre protocole, ou marché absent de ce réseau) : `noVault`.
@@ -53,7 +53,7 @@ final class ChainLendingService: VaultService {
             sendAsset = nil
         }
         self.signer = signer
-        self.feeSigner = feeSigner ?? WorkerFeeSigner(url: config.feeSignerURL)
+        self.payer = payer ?? FeeAccounts.live(config).payer
     }
 
     /// Un service par marché XOXNO du réseau que Grow sait montrer, par pot.
@@ -186,7 +186,7 @@ final class ChainLendingService: VaultService {
         let (adapter, asset) = try lending()
         // Juste avant une signature, l'état du vault et la position sont relus sur la chaîne, rien de `ReadCache`.
         ReadCache.shared.clear()
-        let source = try Account(accountId: config.feePayer, sequenceNumber: 0)
+        let source = try config.readAccount()
         let call: ContractCall
         let shown: SignedTerms
         var allValue: TokenAmount?
@@ -302,7 +302,7 @@ final class ChainLendingService: VaultService {
         }
         let (adapter, _) = try lending()
         let trace = try Self.trace(of: prepared, integration: integration, asset: adapter.asset.contract)
-        let hash = try await integrations.submit(integration, signed: approval, trace: trace, feeSigner: feeSigner, onProgress: onProgress)
+        let hash = try await integrations.submit(integration, signed: approval, trace: trace, feeSigner: try await session.feeAccount(payer), onProgress: onProgress)
         let value = try? await client.transactionReturnValue(hash)
         let receipt = VaultReceipt(
             summary: VaultSummary(prepared.draft), transactionHash: hash, sentAt: .now, explorerURL: explorerURL(transactionHash: hash),

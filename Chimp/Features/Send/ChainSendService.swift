@@ -3,7 +3,7 @@ import stellarsdk
 
 /// Le vrai service d'envoi, sur le réseau de la session : soldes et tiroirs lus comme le Wallet
 /// (`ChainWalletDataSource`, sans copie), paiement par `PaymentClient` (`Core/Contracts/Payment.swift`), signature
-/// par une carte (`ChipSigner`) ou une passkey du Main, frais par le serveur de frais. Ne fait aucune crypto lui-même.
+/// par une carte (`ChipSigner`) ou une passkey du Main, frais par le compte de frais. Ne fait aucune crypto lui-même.
 ///
 /// Signé avant toute simulation : depuis le Main account, n'importe quelle carte ou passkey du compte ; depuis le wallet
 /// d'une carte, seulement cette carte.
@@ -14,7 +14,7 @@ final class ChainSendService: SendService {
     private let payments: PaymentClient
     private let signer: ChipSigner
     private let authenticator: any PasskeyAuthenticator
-    private let feeSigner: FeeSigner
+    private let payer: FeePayer
     /// Les passkeys du Main que cette app peut faire signer : la chaîne, ou un faux dans les tests.
     private let mainPasskeys: (String) async throws -> [PasskeySigner]
 
@@ -26,7 +26,7 @@ final class ChainSendService: SendService {
         wallet: WalletDataSource? = nil,
         signer: ChipSigner = NFCChipSigner(),
         authenticator: (any PasskeyAuthenticator)? = nil,
-        feeSigner: FeeSigner? = nil,
+        payer: FeePayer? = nil,
         mainPasskeys: ((String) async throws -> [PasskeySigner])? = nil
     ) {
         self.session = session
@@ -36,7 +36,7 @@ final class ChainSendService: SendService {
         self.signer = signer
         self.authenticator = authenticator ?? SystemPasskeyAuthenticator()
         self.mainPasskeys = mainPasskeys ?? { [config] account in try await Self.mainPasskeys(account, config: config) }
-        self.feeSigner = feeSigner ?? WorkerFeeSigner(url: config.feeSignerURL)
+        self.payer = payer ?? FeeAccounts.live(config).payer
     }
 
     enum SendServiceError: LocalizedError, Equatable {
@@ -203,7 +203,7 @@ final class ChainSendService: SendService {
         guard let payment = signed.prepared.payment, let approval = signed.approval else {
             throw SendServiceError.unknownDrawer(signed.prepared.draft.drawer.id)
         }
-        let hash = try await payments.submit(payment, signed: approval, feeSigner: feeSigner, onProgress: onProgress)
+        let hash = try await payments.submit(payment, signed: approval, feeSigner: try await session.feeAccount(payer), onProgress: onProgress)
         let receipt = SendReceipt(
             summary: SendSummary(signed.prepared.draft), transactionHash: hash, sentAt: .now,
             explorerURL: explorerURL(transactionHash: hash)

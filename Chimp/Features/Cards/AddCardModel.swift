@@ -798,7 +798,7 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
         // d'où le titulaire la passe `Manual`.
         if let policy {
             self.policy = nil
-            try? await service.submitPolicy(policy.declared, pocket: addable.pocket, curve: newCard.curve, signed: policy.signature)
+            try? await service.submitPolicy(policy.declared, pocket: addable.pocket, account: account, curve: newCard.curve, signed: policy.signature)
         }
     }
 

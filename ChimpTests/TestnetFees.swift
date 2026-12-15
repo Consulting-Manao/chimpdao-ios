@@ -1,0 +1,32 @@
+import Foundation
+import stellarsdk
+import Testing
+@testable import ChimpDAO
+
+/// Le compte de frais des histoires testnet : une clé tirée au hasard, ouverte par friendbot une fois par lancement.
+/// C'est un vrai compte de frais, signé comme dans l'app ; seule sa clé ne vient pas d'une passkey.
+@MainActor
+enum TestnetFees {
+    private static let fee = FeeAccount(keyPair: try! KeyPair.generateRandomKeyPair(), network: .testnet)
+    private static var opened = false
+
+    /// Friendbot, redemandé pendant 60 s au plus (il lui arrive de couper la connexion) ; au-delà, l'histoire échoue en
+    /// le disant.
+    static func account() async throws -> FeeAccount {
+        guard !opened else { return fee }
+        let config = ChimpNetworkConfig.testnet
+        let client = SorobanClient(config: config)
+        let request = try #require(config.friendbotRequest(for: fee.address))
+        let deadline = ContinuousClock.now + .seconds(60)
+        var lastError: (any Error)?
+        while ContinuousClock.now < deadline {
+            do { _ = try await URLSession.shared.data(for: request) } catch { lastError = error }
+            if try await client.feeAccountState(fee.address) != nil {
+                opened = true
+                return fee
+            }
+            try await Task.sleep(for: .seconds(3))
+        }
+        throw StellarError.rpc("friendbot did not fund \(fee.address) within 60 s: \(lastError.map { "\($0)" } ?? "no answer")")
+    }
+}

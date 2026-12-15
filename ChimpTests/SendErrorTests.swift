@@ -209,16 +209,15 @@ struct SendErrorTests {
 
     // MARK: Raisons d'un échec après la signature
 
-    @Test("Raison affichée après la signature : réseau, serveur de frais, signature refusée, refus de Stellar")
+    @Test("Raison affichée après la signature : réseau, compte de frais, signature refusée, refus de Stellar")
     func failureReasons() {
         let trace = PaymentTrace(token: "t", from: "C", destination: "G", units: 1, nonce: 1, preparedAtLedger: 1, expirationLedger: 2)
         func reason(_ error: Error) -> SendFailureReason? { SendFailureReason(PaymentFailure(trace: trace, underlying: error)) }
         #expect(reason(StellarError.rpc("timeout")) == .network)
         #expect(reason(StellarError.sendUnanswered(hash: "a", detail: "x")) == .network)
         #expect(reason(URLError(.notConnectedToInternet)) == .network)
-        #expect(reason(FeeSignerError.busy) == .feeHelperBusy)
-        #expect(reason(FeeSignerError.unavailable(nil)) == .feeHelperBusy)
-        #expect(reason(FeeSignerError.refused("fee too high")) == .feeHelperRefused)
+        #expect(reason(FeeAccountError.notFunded("GCCEZQBG5KTHWXPU3FJWHWISNIUHENXKXZKY4QMVA4BL3ZRLGIBPLRFY")) == .feeAccount)
+        #expect(reason(FeeAccountError.aboveCap(fee: 40_000_000, cap: 30_000_000)) == .feeAccount)
         #expect(reason(StellarError.signatureRejected("x")) == .signatureRejected)
         #expect(reason(StellarError.simulationFailed("Error(Contract, #10)")) == .refused)
         #expect(reason(StellarError.submitFailed("txBadSeq")) == .refused)

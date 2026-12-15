@@ -40,7 +40,7 @@ struct PaymentClient {
     func prepare(
         from authorizer: CallAuthorizer, card: ChipPublicKey? = nil, token: String, destination: String, units: UInt64
     ) async throws -> PreparedPayment {
-        async let held = SACClient(client: client).balance(token: token, holder: authorizer.address, source: try await client.account(config.feePayer))
+        async let held = SACClient(client: client).balance(token: token, holder: authorizer.address, source: try config.readAccount())
         async let approvers = IntegrationCallClient(client: client, config: config).approvers(for: authorizer, pocketCard: card)
         try Self.checkBalance(try await held, units: units)
         let declared = try SACClient.declareTransfer(
@@ -71,21 +71,21 @@ struct PaymentClient {
     /// Met la signature dans l'entrée (carte : `ChipAuth` pour une Pocket, `AccountAuth` pour le Main account ; passkey :
     /// `AccountAuth { key, Webauthn }`, Main seulement), construit la transaction (source = payeur de frais), la simule et
     /// l'assemble ; Infineon : `recovery_id` cherché par simulation (refus : `RecoveryIDSearch.RejectionCode`). Puis
-    /// `refitAndSubmit` : frais par le serveur de frais, envoi, attente. Renvoie le hash.
+    /// `refitAndSubmit` : frais par le compte de frais, envoi, attente. Renvoie le hash.
     ///
     /// Toute erreur est rendue dans un `PaymentFailure` qui porte la trace de l'envoi : l'entrée signée est sortie du
-    /// téléphone (simulation, serveur de frais), il faudra `check` pour savoir ce qu'il est devenu.
+    /// téléphone (simulation), il faudra `check` pour savoir ce qu'il est devenu.
     func submit(
         _ prepared: PreparedPayment,
         signed: Approval,
-        feeSigner: FeeSigner,
+        feeSigner: FeeAccount,
         onProgress: ((PaymentProgress) -> Void)? = nil
     ) async throws -> String {
         var trace = prepared.trace
         onProgress?(.checking)
         do {
             let transaction = try await AuthorizedCall.assembled(
-                client: client, source: try await client.account(config.feePayer), contract: prepared.token, function: "transfer",
+                client: client, source: try await client.source(paidBy: feeSigner), contract: prepared.token, function: "transfer",
                 arguments: try SACClient.transferArguments(from: prepared.from, to: prepared.destination, units: prepared.units),
                 entry: prepared.entry, approval: signed, approvers: prepared.approvers, pocket: prepared.authorizer.isPocket
             )
@@ -115,7 +115,7 @@ struct PaymentClient {
     /// 1. notre transaction est confirmée → `sent` ;
     /// 2. elle peut encore être incluse (le dernier ledger lu par le RPC a fermé avant sa limite de 60 s) → `pending` ;
     /// 3. elle ne passera plus, mais l'autorisation signée reste valable jusqu'à son ledger d'expiration : n'importe qui
-    ///    l'ayant vue (RPC, serveur de frais) pourrait encore la soumettre dans une autre transaction → `waiting` ;
+    ///    l'ayant vue (RPC) pourrait encore la soumettre dans une autre transaction → `waiting` ;
     /// 4. le ledger d'expiration est fermé : on cherche **notre autorisation** (son nonce) dans toutes les transactions
     ///    qui ont fait bouger de l'argent depuis `from` entre la préparation et l'expiration. Trouvée → `sent` avec cette
     ///    transaction ; absente et historique complet → `nothingSent` (certain) ; historique incomplet → `undetermined`.
@@ -247,7 +247,7 @@ struct PreparedPayment {
 enum PaymentProgress: Equatable, Sendable {
     /// Simulation avec la signature de la carte (et recherche du `recovery_id`).
     case checking
-    /// Frais signés par le serveur de frais, puis envoi.
+    /// Frais signés par le compte de frais, puis envoi.
     case sending
     /// Accepté par le réseau, en attente de confirmation.
     case confirming

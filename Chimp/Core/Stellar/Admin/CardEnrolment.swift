@@ -6,7 +6,7 @@ import stellarsdk
 /// Portage de `enrolCard` et de `mintCardNft`,
 /// `readCardState`, `nftContractFor`, `predictPocket`.
 /// Une seule écriture : `nfc-nft.mint(auth, public_key, curve, Managed, nonce)` crée le NFT, la Pocket et le lien.
-/// Jamais via le serveur de frais : l'admin est la source de la transaction et la signe lui-même.
+/// Jamais via un compte de frais : l'admin est la source de la transaction et la signe lui-même.
 protocol CardEnrolmentService {
     /// Tap 1 fait : lit l'état de la carte sur la chaîne (sans rien écrire) et prépare ce que la carte signera.
     /// `uri` : le dessin choisi (il fait partie du digest), ou `nil` pour l'image par défaut de la campagne.

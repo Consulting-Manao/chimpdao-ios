@@ -112,7 +112,7 @@ final class SendFlowModel {
     /// Le téléphone n'a pas pu enregistrer le paiement en attente (rare) : l'écran le dit.
     private(set) var pendingSaveFailed = false
     var isReceiptPresented = false
-    /// Pourquoi l'envoi a échoué après la signature (réseau, serveur de frais, refus de Stellar…), pour l'écran d'attente.
+    /// Pourquoi l'envoi a échoué après la signature (réseau, compte de frais, refus de Stellar…), pour l'écran d'attente.
     private(set) var failureReason: SendFailureReason?
     private var waitTask: Task<Void, Never>?
     /// Longueur du PIN des cartes : ⚠️ à confirmer avec Pamphile (le VERIFY PIN Infineon accepte 4 à 62 octets).
@@ -882,10 +882,8 @@ final class SendFlowModel {
 enum SendFailureReason: Equatable {
     /// Stellar injoignable (réseau, RPC).
     case network
-    /// Serveur de frais occupé ou en panne.
-    case feeHelperBusy
-    /// Serveur de frais qui refuse.
-    case feeHelperRefused
+    /// Le compte de frais n'a pas pu payer (vide, trop cher, pas de passkey).
+    case feeAccount
     /// Aucun `recovery_id` accepté : la signature de la carte ne correspond pas.
     case signatureRejected
     /// Refus de Stellar (simulation, envoi ou transaction échouée).
@@ -894,8 +892,7 @@ enum SendFailureReason: Equatable {
     init?(_ error: Error) {
         let underlying = (error as? PaymentFailure)?.underlying ?? error
         switch underlying {
-        case FeeSignerError.busy, FeeSignerError.unavailable: self = .feeHelperBusy
-        case is FeeSignerError: self = .feeHelperRefused
+        case is FeeAccountError: self = .feeAccount
         case StellarError.signatureRejected: self = .signatureRejected
         case StellarError.rpc, StellarError.sendUnanswered, is URLError: self = .network
         case StellarError.notConfirmed: return nil

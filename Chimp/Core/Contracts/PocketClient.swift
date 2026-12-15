@@ -64,10 +64,9 @@ struct PocketClient {
         arguments: [SCValXDR],
         curve: ChipCurve,
         signed: ChipSignedDigest,
-        feePayer: String,
+        source: Account,
         onRejected: ((UInt32, Error) -> Void)? = nil
     ) async throws -> (transaction: Transaction, recoveryID: UInt32?) {
-        let source = try await client.account(feePayer)
         let build = { (auth: SCValXDR) async throws -> Transaction in
             let transaction = try client.contractCall(
                 source: try Self.copy(source), contract: pocket, function: function,
@@ -97,9 +96,8 @@ struct PocketClient {
         newOwner: String,
         signature: Data,
         recoveryID: UInt32,
-        feePayer: String
+        source: Account
     ) async throws -> Error? {
-        let source = try await client.account(feePayer)
         let entry = try declared.signed(with: try ChipAuthEncoding.chipAuthSecp256k1(signature: signature, recoveryID: recoveryID))
         let transaction = try setOwnerTransaction(source: source, pocket: pocket, newOwner: newOwner, signedEntry: entry)
         do {

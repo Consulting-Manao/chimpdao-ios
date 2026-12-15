@@ -21,7 +21,7 @@ final class ChainSolvService: VaultService {
     private let integrations: IntegrationCallClient
     private let solv: IntegrationConfig.Solv?
     private let signer: ChipSigner
-    private let feeSigner: FeeSigner
+    private let payer: FeePayer
     /// Le trésorier du vault (où part le SolvBTC d'un dépôt), lu une fois : la trace de « Check again » le cherche.
     private var treasurer: String?
     /// L'échange USDC → SolvBTC d'un dépôt payé en USDC : les mêmes devis et contrôles que l'écran Swap.
@@ -31,7 +31,7 @@ final class ChainSolvService: VaultService {
         session: AppSession,
         drawers: ChainSendService? = nil,
         signer: ChipSigner = NFCChipSigner(),
-        feeSigner: FeeSigner? = nil
+        payer: FeePayer? = nil
     ) {
         self.session = session
         config = session.config
@@ -40,8 +40,8 @@ final class ChainSolvService: VaultService {
         integrations = IntegrationCallClient(client: client, config: config)
         solv = session.config.solv
         self.signer = signer
-        self.feeSigner = feeSigner ?? WorkerFeeSigner(url: config.feeSignerURL)
-        swaps = ChainSwapService(session: session, drawers: self.drawers, signer: signer, feeSigner: self.feeSigner)
+        self.payer = payer ?? FeeAccounts.live(config).payer
+        swaps = ChainSwapService(session: session, drawers: self.drawers, signer: signer, payer: self.payer)
     }
 
     private func place() throws -> IntegrationConfig.Solv {
@@ -50,7 +50,7 @@ final class ChainSolvService: VaultService {
     }
 
     private func source() throws -> Account {
-        try Account(accountId: config.feePayer, sequenceNumber: 0)
+        try config.readAccount()
     }
 
     /// La NAV (SolvBTC par xSolvBTC) et ses décimales, lues sur l'oracle de Solv.
@@ -295,7 +295,7 @@ final class ChainSolvService: VaultService {
         guard let integration = prepared.integration, let approval = signed.approval else {
             throw VaultServiceError.unknownDrawer(prepared.draft.drawer.id)
         }
-        let hash = try await integrations.submit(integration, signed: approval, trace: try trace(for: signed), feeSigner: feeSigner, onProgress: onProgress)
+        let hash = try await integrations.submit(integration, signed: approval, trace: try trace(for: signed), feeSigner: try await session.feeAccount(payer), onProgress: onProgress)
         // Le router ne rend rien : les xSolvBTC frappés sont ceux du devis, à la NAV du moment (« about »).
         let receipt = VaultReceipt(
             summary: VaultSummary(prepared.draft), transactionHash: hash, sentAt: .now, explorerURL: explorerURL(transactionHash: hash),

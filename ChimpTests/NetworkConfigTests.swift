@@ -28,12 +28,10 @@ struct NetworkConfigTests {
         #expect(config.contracts.nfcNft == "CD6TCEK4DUGLZJ77YGOIVLNHTQ2HDVBULNAX7MOKPMHCPB6LKSDNMEWA")
         #expect(config.contracts.router == "CAQZ4SWXVCSWMXP42TGMAFVMOPWSIBI27AUL3VHEOOEIEW6L4RXX2Y7W")
         #expect(config.contracts.admin == "GAEUFBE244A4MFUCMGUPMHJ26MPHMDJSY4XX3UMKNVT4QTLSQHDPTN23")
-        #expect(config.feePayer == "GATMYDU4FEPGJUGFPAE4ADAWZPDUVLNSIX5A2QJ2JC67BNQV5LPGPCLW")
+        #expect(config.legacyDeployer == "GATMYDU4FEPGJUGFPAE4ADAWZPDUVLNSIX5A2QJ2JC67BNQV5LPGPCLW")
         #expect(config.endpoints.rpc.absoluteString == "https://rpc.lightsail.network")
-        // Le même Worker que le testnet : c'est le champ `network` de la requête qui choisit le réseau.
-        #expect(config.feeSignerURL == ChimpNetworkConfig.testnet.feeSignerURL)
-        // Mais jamais le même payeur de frais.
-        #expect(config.feePayer != ChimpNetworkConfig.testnet.feePayer)
+        // Jamais le même déployeur historique.
+        #expect(config.legacyDeployer != ChimpNetworkConfig.testnet.legacyDeployer)
     }
 
     @Test("Mainnet : aucun robinet ; la création sans carte suit la tête publiée par la factory")

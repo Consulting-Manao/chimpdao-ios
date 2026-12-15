@@ -6,10 +6,8 @@ struct CreationProblem: Equatable {
     enum Kind: Equatable {
         /// Stellar injoignable : on peut réessayer, rien n'est perdu.
         case network
-        /// Serveur de frais occupé ou en panne : réessayer dans un moment.
-        case feeHelperBusy
-        /// Serveur de frais qui refuse de signer : un souci de notre côté, pour le support.
-        case feeHelperRefused
+        /// Le compte de frais n'a pas pu payer (vide, trop cher) : les détails disent quoi faire.
+        case feeAccount
         /// Envoyé mais pas encore confirmé : vérifier à nouveau, **jamais** renvoyer à l'aveugle.
         case notConfirmed
         /// La signature `set_owner` de la carte a expiré : un nouveau tap est nécessaire.
@@ -35,10 +33,8 @@ struct CreationProblem: Equatable {
             return .init(kind: .signatureExpired, technicalDetails: details)
         case AccountCreationError.notConfirmedOnChain, StellarError.notConfirmed, StellarError.sendUnanswered:
             return .init(kind: .notConfirmed, technicalDetails: details)
-        case FeeSignerError.busy, FeeSignerError.unavailable:
-            return .init(kind: .feeHelperBusy, technicalDetails: details)
-        case is FeeSignerError:
-            return .init(kind: .feeHelperRefused, technicalDetails: details)
+        case is FeeAccountError:
+            return .init(kind: .feeAccount, technicalDetails: details)
         case is CardPossession.PossessionError, StellarError.signatureRejected:
             return .init(kind: .cardCheckFailed, technicalDetails: details)
         case StellarError.rpc, is URLError:
@@ -54,8 +50,8 @@ struct CreationProblem: Equatable {
 /// et `AppSession`.
 ///
 /// **Étape 4 : le vrai onboarding.** Le tap définit le PIN (SET PIN, le PUK s'affiche une seule fois) et signe ;
-/// la création passe par le serveur de frais ; le compte n'est enregistré sur le téléphone qu'une fois confirmé
-/// sur la chaîne. La répétition à blanc ne reste que dans les builds Debug et Testing (décision du 2026-09-29).
+/// la création est payée par le compte de frais d'une passkey créée juste avant (« Create my account ») ; le compte
+/// n'est enregistré sur le téléphone qu'une fois confirmé sur la chaîne. La répétition à blanc ne reste que dans les builds Debug et Testing (décision du 2026-09-29).
 @Observable
 final class AccountSetupModel {
     enum PINMode: Equatable {
@@ -81,8 +77,14 @@ final class AccountSetupModel {
         #endif
     }
 
+    /// La passkey qui naît avec la carte et son compte de frais financé, pour ce sel ; l'adresse à financer est passée
+    /// dès qu'elle est connue. `PasskeyAccountBirth.feePasskey` puis `waitForFunds` dans l'app.
+    typealias FeeSetup = @MainActor (_ salt: Data, _ onFunding: @escaping @MainActor (String) -> Void) async throws -> CardBirthFees
+
     enum Phase: Equatable {
         case editing
+        /// La passkey du compte, puis l'attente des XLM de son compte de frais (son adresse, dès qu'elle est connue).
+        case feeAccount(String?)
         /// Lectures réseau avant le tap.
         case preparing
         /// Feuille NFC ouverte.
@@ -159,6 +161,8 @@ final class AccountSetupModel {
     /// Le réseau où le compte sera créé (`nil` dans le catalogue, sans session).
     var network: StellarNetwork? { session?.network }
     private let accountSalt: Data
+    private let feeSetup: FeeSetup?
+    private var fees: CardBirthFees?
     private var plan: AccountSetupPlan?
     private var signatures: [ChipSignedDigest]?
     /// Une création est en cours (empêche deux créations en parallèle).
@@ -175,20 +179,28 @@ final class AccountSetupModel {
         creator: AccountCreator,
         signer: ChipSigner,
         session: AppSession?,
+        feeSetup: FeeSetup? = nil,
         randomSalt: () throws -> Data = { try SorobanAuth.randomBytes(count: 32) }
     ) throws {
         self.choice = choice
+        self.feeSetup = feeSetup
         self.service = service
         self.creator = creator
         self.signer = signer
         self.session = session
-        switch choice.kind {
-        case .fresh:
-            accountSalt = ChimpAccountClient.salt(for: choice.card.publicKey)
-        case .orphan(let lastKnown?):
-            accountSalt = try ChimpAccountClient.recoverySalt(publicKey: choice.card.publicKey, escapedFrom: lastKnown)
-        case .orphan(nil):
-            accountSalt = try randomSalt()
+        // Une naissance laissée en route (sa passkey et son compte de frais, peut-être déjà financé) reprend avec son sel :
+        // un autre sel créerait une seconde passkey et un second compte de frais, et l'argent du premier resterait à part.
+        if let pending = session?.passkeyBirthNote {
+            accountSalt = pending.salt
+        } else {
+            switch choice.kind {
+            case .fresh:
+                accountSalt = ChimpAccountClient.salt(for: choice.card.publicKey)
+            case .orphan(let lastKnown?):
+                accountSalt = try ChimpAccountClient.recoverySalt(publicKey: choice.card.publicKey, escapedFrom: lastKnown)
+            case .orphan(nil):
+                accountSalt = try randomSalt()
+            }
         }
         let mode: PINMode = switch choice.card.kind {
         case .duox: .none
@@ -207,9 +219,12 @@ final class AccountSetupModel {
         signer: ChipSigner,
         session: AppSession?,
         rehearsal: AccountRehearsing?,
+        feeSetup: FeeSetup? = nil,
         randomSalt: () throws -> Data = { try SorobanAuth.randomBytes(count: 32) }
     ) throws {
-        try self.init(choice: choice, service: service, creator: creator, signer: signer, session: session, randomSalt: randomSalt)
+        try self.init(
+            choice: choice, service: service, creator: creator, signer: signer, session: session, feeSetup: feeSetup, randomSalt: randomSalt
+        )
         self.rehearsal = rehearsal
     }
 
@@ -289,7 +304,7 @@ final class AccountSetupModel {
 
     var isBusy: Bool {
         switch phase {
-        case .preparing, .scanning, .creating: return true
+        case .feeAccount, .preparing, .scanning, .creating: return true
         #if CHIMP_ADMIN
         case .checking: return true
         #endif
@@ -304,6 +319,26 @@ final class AccountSetupModel {
     func choose(_ mode: RunMode) {
         guard !isBusy else { return }
         runMode = mode
+    }
+
+    /// « Create my account » : la passkey du compte et son compte de frais, financé, **avant** le PIN et le tap, parce
+    /// que l'adresse du compte (que la carte signe dans `set_owner`) dépend du compte de frais, et que la signature ne
+    /// vaut que ~10 min. Rien à faire une fois fait, ni pour la répétition à blanc.
+    var needsFees: Bool { runMode == .real && fees == nil && feeSetup != nil }
+
+    func prepareFees() async -> Bool {
+        guard needsFees, let feeSetup else { return true }
+        phase = .feeAccount(nil)
+        tapProblem = nil
+        do {
+            fees = try await feeSetup(accountSalt) { [weak self] address in self?.phase = .feeAccount(address) }
+            phase = .editing
+            return true
+        } catch {
+            phase = .editing
+            tapProblem = OnboardingProblem(kind: .couldntCheck, technicalDetails: OnboardingModel.details(error))
+            return false
+        }
     }
 
     /// PIN prêt (ou carte sans PIN) : la feuille du tap, et la fenêtre NFC d'iOS juste après, sans « Scan my card »
@@ -340,7 +375,7 @@ final class AccountSetupModel {
         phase = .preparing
         let plan: AccountSetupPlan
         do {
-            plan = try await service.prepare(card: choice.card, pocket: pocket, accountSalt: accountSalt)
+            plan = try await service.prepare(card: choice.card, pocket: pocket, accountSalt: accountSalt, fees: fees)
         } catch {
             failTap(OnboardingProblem(kind: .couldntCheck, technicalDetails: OnboardingModel.details(error)))
             return .failed
@@ -471,6 +506,8 @@ final class AccountSetupModel {
                 ),
                 firstName: trimmedFirstName
             )
+            // La passkey est sur la chaîne avec la carte : sa note de reprise n'a plus d'objet.
+            try? session?.savePasskeyBirthNote(nil)
             phase = .created(result)
         } catch {
             phase = .failed(CreationProblem(kind: .saveFailed, technicalDetails: OnboardingModel.details(error)))

@@ -3,7 +3,7 @@ import stellarsdk
 
 /// Le vrai service de swap, sur le réseau de la session : tiroirs et cartes lus comme Envoyer (`ChainSendService`,
 /// sans copie), devis et appel par les adaptateurs du registre (Soroswap et Aquarius, le meilleur retenu), signature par
-/// la carte, frais par le serveur de frais (`IntegrationCallClient`). Ne fait aucune crypto lui-même.
+/// la carte, frais par le compte de frais (`IntegrationCallClient`). Ne fait aucune crypto lui-même.
 ///
 /// L'arbre déclaré par l'adaptateur est signé avant toute simulation, par le Main account (ses cartes et passkeys) ou par
 /// la seule carte d'un wallet.
@@ -16,7 +16,7 @@ final class ChainSwapService: SwapService {
     private let integrations: IntegrationCallClient
     private let registry: IntegrationRegistry
     private let signer: ChipSigner
-    private let feeSigner: FeeSigner
+    private let payer: FeePayer
     /// Prix indicatif des stablebonds (Etherfuse), noté dans la ligne d'un swap qui en rapporte : jamais pour signer.
     private let pricing: StablebondPricing?
 
@@ -24,7 +24,7 @@ final class ChainSwapService: SwapService {
         session: AppSession,
         drawers: ChainSendService? = nil,
         signer: ChipSigner = NFCChipSigner(),
-        feeSigner: FeeSigner? = nil,
+        payer: FeePayer? = nil,
         pricing: StablebondPricing? = nil
     ) {
         self.session = session
@@ -35,7 +35,7 @@ final class ChainSwapService: SwapService {
         integrations = IntegrationCallClient(client: client, config: config)
         registry = Self.registry(for: config, client: client)
         self.signer = signer
-        self.feeSigner = feeSigner ?? WorkerFeeSigner(url: config.feeSignerURL)
+        self.payer = payer ?? FeeAccounts.live(config).payer
     }
 
     /// Un registre par réseau, gardé tant que l'app tourne (2026-11-05, vitesse) : les adaptateurs y gardent ce qui ne
@@ -45,7 +45,7 @@ final class ChainSwapService: SwapService {
 
     private static func registry(for config: ChimpNetworkConfig, client: SorobanClient) -> IntegrationRegistry {
         if let known = registries[config.passphrase] { return known }
-        let reader = SimulationReader(client: client, source: config.feePayer)
+        let reader = SimulationReader(client: client, source: config.legacyDeployer)
         // Actif pivot d'Aquarius : l'USDC de Circle (un saut au plus, décision du 2026-10-14).
         let usdc = (try? SACClient.stellarAssets(config: config))?.first { $0.code == SendAsset.usdc.code }?.contract
         let registry = IntegrationRegistry(
@@ -84,7 +84,7 @@ final class ChainSwapService: SwapService {
     /// lecture ratée ne bloque rien ici : `prepare` relit le gel avant toute signature et refuse s'il ne peut pas le lire.
     private func frozenStablebonds(in drawers: [SendDrawer]) async -> [String: Set<SendAsset>] {
         let bonds = config.issuedAssets
-        guard !bonds.isEmpty, let source = try? Account(accountId: config.feePayer, sequenceNumber: 0) else { return [:] }
+        guard !bonds.isEmpty, let source = try? config.readAccount() else { return [:] }
         let control = StablebondControl(client: client)
         return await withTaskGroup(of: (String, SendAsset)?.self) { group in
             for drawer in drawers {
@@ -106,7 +106,7 @@ final class ChainSwapService: SwapService {
 
     func frozenAsset(in drawer: SendDrawer, among assets: [SendAsset]) async -> SendAsset? {
         let bonds = config.issuedAssets
-        guard let source = try? Account(accountId: config.feePayer, sequenceNumber: 0) else { return nil }
+        guard let source = try? config.readAccount() else { return nil }
         let control = StablebondControl(client: client)
         for asset in assets {
             guard let bond = bonds.first(where: { $0.code == asset.code }) else { continue }
@@ -184,7 +184,7 @@ final class ChainSwapService: SwapService {
     func prepare(_ draft: SwapDraft) async throws -> PreparedSwap {
         guard let adapter = registry.swapAdapter(id: draft.quote.protocolID) else { throw SwapServiceError.protocolUnavailable([draft.quote.protocolName]) }
         let request = try request(given: draft.given, received: draft.received, amount: draft.amount)
-        let source = try Account(accountId: config.feePayer, sequenceNumber: 0)
+        let source = try config.readAccount()
 
         // Les lectures indépendantes partent ensemble (2026-11-05, vitesse) ; elles sont attendues dans l'ordre d'avant,
         // donc la même erreur remonte en premier (gel, puis solde, puis prix).
@@ -320,7 +320,7 @@ final class ChainSwapService: SwapService {
             throw SwapServiceError.unknownDrawer(prepared.draft.drawer.id)
         }
         let trace = try trace(for: signed)
-        let hash = try await integrations.submit(integration, signed: approval, trace: trace, feeSigner: feeSigner, onProgress: onProgress)
+        let hash = try await integrations.submit(integration, signed: approval, trace: trace, feeSigner: try await session.feeAccount(payer), onProgress: onProgress)
         let receipt = SwapReceipt(
             summary: SwapSummary(prepared.draft), transactionHash: hash, sentAt: .now,
             explorerURL: explorerURL(transactionHash: hash), receivedAmount: await receivedAmount(hash, protocolID: prepared.draft.quote.protocolID, asset: prepared.draft.received)

@@ -54,7 +54,7 @@ extension MainPasskeysModel {
         let hasCards = !(session.wallet.account?.cards.isEmpty ?? true)
         return MainPasskeysModel(
             account: account, hasCards: hasCards,
-            updates: UpdatesModel.liveService(session.config),
+            updates: UpdatesModel.liveService(session.config, main: session.wallet.account?.address),
             service: PasskeyChangeModel.liveService(session)
         )
     }

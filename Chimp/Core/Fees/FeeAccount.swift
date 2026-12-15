@@ -1,0 +1,275 @@
+import CryptoKit
+import Synchronization
+import Foundation
+import Security
+import stellarsdk
+
+/// Le compte de frais : un compte G par personne, qui paie ses propres transactions. Il remplace le serveur de frais
+/// partagé, qu'un inconnu pouvait vider (revue du 2026-12-15) et dont la panne gelait tout le monde.
+///
+/// **D'où vient la clé.** Ni tirée au hasard, ni sauvegardée par nous : elle se dérive de la passkey du Main. La sortie
+/// PRF de la passkey (WebAuthn `prf`, `eval.first = "chimpdao:fee:v1"`) est la graine maîtresse SLIP-10 ed25519, et la clé
+/// est celle du chemin SEP-5 `m/44'/148'/0'`, comme le fait Ghostsig (https://ghostsig.dev, `src/schemes.js`), dont les
+/// vecteurs servent de témoin. Une passkey synchronisée par le trousseau iCloud donne le même compte sur chaque appareil.
+///
+/// **Le modèle** vient de Manatee Wallet (Lightsail Network, MIT,
+/// https://github.com/lightsail-network/manatee-wallet), dont le « Relay account » paie les frais d'un portefeuille :
+/// un petit solde à part, l'excédent renvoyé au compte principal après un temps de calme
+/// (`app/src/wallet/real/relay.ts`), un appel à le recharger quand il baisse (`packages/chain/src/wallet/money.ts`).
+/// Aucun code n'en est copié ; les seuils sont les nôtres.
+///
+/// Ce qui est exposé : toute page de `chimpdao.xyz` à qui la personne présente sa passkey peut demander la même sortie
+/// PRF. Le solde reste donc petit par construction (`keep`), et rien d'autre que des frais n'en dépend.
+enum FeeKey {
+    /// L'entrée PRF. La changer changerait tous les comptes de frais : elle est figée.
+    static let prfInput = Data("chimpdao:fee:v1".utf8)
+    /// SEP-5 : `m/44'/148'/0'`, chaque indice durci.
+    static let path: [UInt32] = [44, 148, 0]
+
+    /// La graine ed25519 au chemin SEP-5, SLIP-10 à partir de la sortie PRF (un autre chemin : les vecteurs publiés).
+    static func seed(prf: Data, path: [UInt32] = path) -> Data {
+        var node = Data(HMAC<SHA512>.authenticationCode(for: prf, using: SymmetricKey(data: Data("ed25519 seed".utf8))))
+        for index in path {
+            var data = Data([0]) + node.prefix(32)
+            withUnsafeBytes(of: (index | 0x8000_0000).bigEndian) { data.append(contentsOf: $0) }
+            node = Data(HMAC<SHA512>.authenticationCode(for: data, using: SymmetricKey(data: node.suffix(32))))
+        }
+        return node.prefix(32)
+    }
+
+    static func keyPair(seed: Data) throws -> KeyPair {
+        KeyPair(seed: try Seed(bytes: [UInt8](seed)))
+    }
+}
+
+enum FeeAccountError: Error, Equatable, LocalizedError {
+    /// Le compte de frais n'existe pas encore sur la chaîne : personne n'y a envoyé d'XLM.
+    case notFunded(String)
+    /// Le compte n'a aucune passkey : rien dont dériver un compte de frais.
+    case needsPasskey
+    /// La passkey n'a pas rendu de sortie PRF (gestionnaire de mots de passe qui ne la gère pas).
+    case noPRF
+    /// La transaction coûterait plus que le plafond de frais.
+    case aboveCap(fee: Int64, cap: Int64)
+    /// Aucun Main n'est ouvert sur ce téléphone : personne pour qui payer.
+    case noAccount
+
+    var errorDescription: String? {
+        switch self {
+        case .notFunded(let address):
+            "Your fee account has no XLM yet. Send \(FeeAccount.activationXLM) XLM to \(address) to activate it."
+        case .needsPasskey:
+            "Add a passkey to this account first: your fees are paid from an account it unlocks."
+        case .noPRF:
+            "This passkey cannot unlock a fee account. Use a passkey saved in iCloud Keychain."
+        case .noAccount:
+            "No account is open on this phone."
+        case .aboveCap(let fee, let cap):
+            "This transaction would cost \(FeeAccount.xlm(fee)) XLM in fees, above the \(FeeAccount.xlm(cap)) XLM limit. Try again later."
+        }
+    }
+}
+
+/// Le compte de frais déverrouillé : il est la source de chaque transaction envoyée et la seule signature d'enveloppe.
+struct FeeAccount: Sendable {
+    let keyPair: KeyPair
+    /// Le plafond de frais d'une transaction, en stroops. Sur mainnet, la plus chère relevée (une naissance) a coûté
+    /// 0,28 XLM ; restaurer un contrat archivé coûte davantage. Le testnet, plus encombré, a vu 6 XLM pour une naissance.
+    let cap: Int64
+
+    init(keyPair: KeyPair, network: StellarNetwork) {
+        self.keyPair = keyPair
+        cap = network == .mainnet ? 30_000_000 : 100_000_000
+    }
+
+    var address: String { keyPair.accountId }
+
+    /// Ce qu'on demande d'envoyer pour l'activer, et le solde au-dessus duquel l'excédent part vers le Main.
+    static let activationXLM = 5
+    static let keep: Int64 = 50_000_000
+    /// On ne renvoie pas moins d'un XLM : chaque renvoi coûte lui-même des frais.
+    static let sweepAtLeast: Int64 = 10_000_000
+    /// Le compte doit être resté inchangé pendant ce nombre de ledgers (~2 min) avant un renvoi : un dépôt en plusieurs
+    /// fois, ou une transaction en cours, n'est pas interrompu (le `relayWait` de Manatee).
+    static let quietLedgers = 24
+    /// En dessous de ce solde disponible, l'app propose de recharger depuis le Main.
+    static let lowSpendable: Int64 = 15_000_000
+    static let baseReserve: Int64 = 5_000_000
+
+    static func xlm(_ stroops: Int64) -> String { "\(Decimal(stroops) / 10_000_000)" }
+
+    /// Signe l'enveloppe, après avoir vérifié qu'elle part de ce compte et qu'elle ne coûte pas plus que le plafond.
+    func sign(_ transaction: Transaction, network: Network) throws -> Transaction {
+        guard transaction.sourceAccount.keyPair.accountId == address else {
+            throw StellarError.invalidResponse("the transaction is not paid by this fee account")
+        }
+        guard Int64(transaction.fee) <= cap else { throw FeeAccountError.aboveCap(fee: Int64(transaction.fee), cap: cap) }
+        try transaction.sign(keyPair: keyPair, network: network)
+        return transaction
+    }
+}
+
+/// Le compte de frais vu de la chaîne : son solde, sa réserve, et depuis quand il n'a pas bougé.
+struct FeeAccountState: Equatable, Sendable {
+    let address: String
+    let sequence: Int64
+    let balance: Int64
+    let subentries: UInt32
+    let lastModifiedLedger: Int
+
+    var spendable: Int64 { balance - (2 + Int64(subentries)) * FeeAccount.baseReserve }
+    var isLow: Bool { spendable < FeeAccount.lowSpendable }
+    /// Ce qu'une recharge depuis le Main envoie : de quoi revenir à `keep`.
+    var refill: Int64 { max(0, FeeAccount.keep - balance) }
+
+    /// L'excédent à renvoyer au Main, ou `nil` s'il n'y a rien à faire (trop peu, ou le compte vient de bouger).
+    func sweep(latestLedger: Int) -> Int64? {
+        let excess = balance - FeeAccount.keep
+        guard excess >= FeeAccount.sweepAtLeast, latestLedger - lastModifiedLedger >= FeeAccount.quietLedgers else { return nil }
+        return excess
+    }
+}
+
+/// La graine de chaque compte de frais, gardée dans le trousseau de **ce** téléphone (jamais synchronisée), sous
+/// l'adresse du Main qu'elle sert. Elle évite de redemander la passkey à chaque paiement fait avec une carte. Un autre
+/// téléphone la redérive de la passkey, une fois.
+enum FeeKeyStore {
+    static let service = "com.consulting-manao.chimp.fee"
+
+    private static func query(_ main: String?) -> [CFString: Any] {
+        var query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrSynchronizable: kCFBooleanFalse as Any]
+        if let main { query[kSecAttrAccount] = main }
+        return query
+    }
+
+    static func save(seed: Data, for main: String) throws {
+        SecItemDelete(query(main) as CFDictionary)
+        var attributes = query(main)
+        attributes[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        attributes[kSecValueData] = seed
+        let status = SecItemAdd(attributes as CFDictionary, nil)
+        guard status == errSecSuccess else { throw StellarError.invalidResponse("keychain error \(status)") }
+    }
+
+    static func seed(for main: String) -> Data? {
+        var query = query(main)
+        query[kSecReturnData] = true
+        query[kSecMatchLimit] = kSecMatchLimitOne
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data, data.count == 32 else {
+            return nil
+        }
+        return data
+    }
+
+    /// Effacer le téléphone efface aussi les clés de frais : la passkey les redonne.
+    static func eraseAll() {
+        SecItemDelete(query(nil) as CFDictionary)
+    }
+}
+
+/// Qui paie pour un Main : `FeeAccounts.payer(for:)` dans l'app, un compte de frais déjà financé dans les tests.
+typealias FeePayer = @MainActor (String) async throws -> FeeAccount
+
+/// Trouver le compte de frais d'un Main : le trousseau d'abord, sinon une passkey du Main, une fois.
+struct FeeAccounts {
+    let config: ChimpNetworkConfig
+    let authenticator: any PasskeyAuthenticator
+
+    /// Le compte de frais déjà connu de ce téléphone, sans rien demander.
+    func known(for main: String) -> FeeAccount? {
+        guard let seed = FeeKeyStore.seed(for: main), let keyPair = try? FeeKey.keyPair(seed: seed) else { return nil }
+        return FeeAccount(keyPair: keyPair, network: config.network)
+    }
+
+    /// Le compte de frais de `main`, déverrouillé. La première fois sur ce téléphone, la personne présente une des
+    /// passkeys que la **chaîne** liste pour ce Main.
+    @MainActor
+    func payer(for main: String) async throws -> FeeAccount {
+        if let known = known(for: main) { return known }
+        let client = SorobanClient(config: config)
+        let passkeys = try await ChimpAccountClient(client: client, config: config).passkeys(account: main, source: try config.readAccount())
+        guard !passkeys.isEmpty else { throw FeeAccountError.needsPasskey }
+        let assertion = try await authenticator.assertion(
+            challenge: PasskeyAccountBirth.randomSalt(), allowedCredentialIDs: passkeys.map(\.credentialID), prf: FeeKey.prfInput
+        )
+        return try remember(prf: assertion.prfOutput, for: main)
+    }
+
+    /// Dérive, garde et rend le compte de frais d'une sortie PRF.
+    func remember(prf: Data?, for main: String) throws -> FeeAccount {
+        guard let prf else { throw FeeAccountError.noPRF }
+        let seed = FeeKey.seed(prf: prf)
+        try FeeKeyStore.save(seed: seed, for: main)
+        return FeeAccount(keyPair: try FeeKey.keyPair(seed: seed), network: config.network)
+    }
+
+    static func live(_ config: ChimpNetworkConfig) -> FeeAccounts {
+        FeeAccounts(config: config, authenticator: SystemPasskeyAuthenticator())
+    }
+}
+
+extension SorobanClient {
+    /// L'état du compte de frais, `nil` s'il n'existe pas encore.
+    func feeAccountState(_ address: String) async throws -> FeeAccountState? {
+        let key = LedgerKeyXDR.account(LedgerKeyAccountXDR(accountID: try KeyPair(accountId: address).publicKey))
+        guard let encoded = key.xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
+        guard let entry = try await ledgerEntries([encoded]).first else { return nil }
+        guard case .account(let account)? = entry.valueXdr else { throw StellarError.invalidResponse("fee account entry is not an account") }
+        return FeeAccountState(
+            address: address, sequence: account.sequenceNumber, balance: account.balance, subentries: account.numSubEntries, lastModifiedLedger: entry.lastModifiedLedgerSeq
+        )
+    }
+
+    /// La source d'une transaction payée par `fee` : un compte qui n'existe pas est un compte à financer, pas une panne.
+    /// Attend la fin d'un renvoi en cours, et note l'usage pour qu'aucun renvoi ne parte pendant cette transaction.
+    func source(paidBy fee: FeeAccount) async throws -> Account {
+        try await FeeSubmitGate.use()
+        guard let state = try await feeAccountState(fee.address) else { throw FeeAccountError.notFunded(fee.address) }
+        return try Account(accountId: fee.address, sequenceNumber: state.sequence)
+    }
+
+    /// Renvoie au Main ce qui dépasse `keep`, si le compte est resté calme assez longtemps et qu'aucune transaction de
+    /// l'app ne l'utilise. Rend le hash, ou `nil`.
+    func sweep(_ fee: FeeAccount, to main: String) async throws -> String? {
+        guard FeeSubmitGate.beginSweep() else { return nil }
+        defer { FeeSubmitGate.endSweep() }
+        guard let state = try await feeAccountState(fee.address),
+              let amount = state.sweep(latestLedger: Int(try await latestLedger())) else { return nil }
+        return try await moveToMain(fee, units: amount, main: main)
+    }
+
+    /// `transfer` d'XLM du compte de frais vers le Main, par le SAC natif : le compte de frais est la source, donc son
+    /// autorisation est celle de la source (aucune entrée à signer à part).
+    func moveToMain(_ fee: FeeAccount, units: Int64, main: String) async throws -> String {
+        let xlm = try SACClient.contractID(for: Asset(type: AssetType.ASSET_TYPE_NATIVE)!, network: network)
+        guard let state = try await feeAccountState(fee.address) else { throw FeeAccountError.notFunded(fee.address) }
+        let transaction = try contractCall(
+            source: try Account(accountId: fee.address, sequenceNumber: state.sequence), contract: xlm, function: "transfer",
+            arguments: try SACClient.transferArguments(from: fee.address, to: main, units: UInt64(units))
+        )
+        return try await prepareAndSubmit(transaction, feeSigner: fee)
+    }
+}
+
+/// Un renvoi et une transaction de l'app partagent le numéro de séquence du compte de frais : ils ne se croisent pas.
+/// Une transaction attend la fin d'un renvoi ; un renvoi ne part pas moins de deux minutes après la dernière
+/// transaction préparée (le temps de la signer et de l'envoyer).
+enum FeeSubmitGate {
+    private static let state = Mutex((lastUse: ContinuousClock.Instant?.none, sweeping: false))
+    private static let settle: Duration = .seconds(120)
+
+    static func use() async throws {
+        while state.withLock({ $0.lastUse = .now; return $0.sweeping }) { try await Task.sleep(for: .milliseconds(250)) }
+    }
+
+    static func beginSweep() -> Bool {
+        state.withLock {
+            guard !$0.sweeping, $0.lastUse.map({ .now - $0 > settle }) ?? true else { return false }
+            $0.sweeping = true
+            return true
+        }
+    }
+
+    static func endSweep() { state.withLock { $0.sweeping = false } }
+}

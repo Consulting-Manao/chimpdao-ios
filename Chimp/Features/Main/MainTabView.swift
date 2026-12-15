@@ -21,6 +21,8 @@ struct MainTabView: View {
     @State private var prefilledSend: SendPrefill?
     /// « Swap again » depuis un reçu de l'Activity : Swap prérempli.
     @State private var prefilledSwap: SwapPrefill?
+    /// Le compte de frais du Main ouvert : à activer, ou qui baisse (bandeau du Wallet).
+    @State private var feeAccount: FeeAccountStatus?
     /// Les positions du vault, partagées par l'onglet Grow et les pages des tiroirs (tuile « GROWING »).
     @State private var growModel: GrowModel
     /// Le code du Main account et des wallets des cartes face à la flotte ; chaque page de tiroir montre le sien.
@@ -59,7 +61,7 @@ struct MainTabView: View {
             positions: config.features.grow ? { await grow.refresh(); return grow.positions } : nil
         ), preferences: session.preferences)
         _walletModel = State(initialValue: wallet)
-        _updatesModel = State(initialValue: UpdatesModel(session: session, service: UpdatesModel.liveService(config)))
+        _updatesModel = State(initialValue: UpdatesModel(session: session, service: UpdatesModel.liveService(config, main: session.wallet.account?.address)))
         // L’historique : téléphone + RPC du réseau de la session ; les cartes lues par le Wallet complètent celles du téléphone.
         _activityModel = State(initialValue: ActivityViewModel(source: ChainActivityDataSource(
             session: session, walletCards: { [weak wallet] in wallet?.cards ?? [] }
@@ -73,6 +75,7 @@ struct MainTabView: View {
             .environment(\.chimpPotRates, growModel.rates)
             // J2 : à l'ouverture de l'app (lancement ou retour), sur le Wallet seul, sans opération en attente.
             .task { checkNightOwl() }
+            .task(id: session.wallet.account?.address) { await checkFeeAccount() }
             .onChange(of: scenePhase) { _, phase in if phase == .active { checkNightOwl() } }
             // Mises à jour des contrats : relues dès que le Wallet connaît (ou change) les wallets des cartes, annoncées une
             // fois par version de ChimpDAO.
@@ -118,7 +121,14 @@ struct MainTabView: View {
                 WalletView(
                     model: walletModel, onSettings: settingsAction, onAction: openWalletAction,
                     onAddCard: { walletPath.append(.addCard) }, onOpenDrawer: { walletPath.append(.drawer($0)) },
-                    onAddMoney: config.features.addMoney && config.integrations?.nearIntents != nil ? { walletPath.append(.addMoney) } : nil
+                    onAddMoney: config.features.addMoney && config.integrations?.nearIntents != nil ? { walletPath.append(.addMoney) } : nil,
+                    feeAccount: feeAccount,
+                    onRefillFees: { state in
+                        let xlm = SendAsset(code: "XLM")
+                        walletPath.append(.prefilledSend(SendPrefill(
+                            address: state.address, asset: xlm, amount: Decimal(state.refill) / 10_000_000, origin: .feeRefill
+                        )))
+                    }
                 )
                     .toolbar(.hidden, for: .navigationBar)
                     .withTabBar($selection)
@@ -172,6 +182,10 @@ struct MainTabView: View {
                                 onUpdate: { walletPath.append(.update(address)) },
                                 onBack: { if !walletPath.isEmpty { walletPath.removeLast() } }
                             )
+                        case .prefilledSend(let prefill):
+                            pendingFirst(onExit: closeFlow) {
+                                SendFlowRoot(service: ChainSendService(session: session), prefill: prefill, onExit: closeFlow)
+                            }
                         case .prefilledSwap(let prefill):
                             // Un swap pré-rempli depuis la page d'un pot (G2).
                             pendingFirst(onExit: closeFlow) {
@@ -449,9 +463,26 @@ struct MainTabView: View {
 
     private func refreshAll() {
         Task { await walletModel.refresh() }
+        Task { await checkFeeAccount() }
         Task { await activityModel.refresh() }
         // Grow éteint sur ce réseau : rien à relire (aucun écran ne le montre).
         if config.features.grow { Task { await growModel.refresh() } }
+    }
+
+    /// Le compte de frais connu de ce téléphone (aucune passkey demandée) : l'excédent part au Main s'il y en a, puis son
+    /// état pour le bandeau. Un renvoi raté sera retenté au prochain rafraîchissement ; une lecture ratée garde l'état.
+    private func checkFeeAccount() async {
+        guard let main = session.wallet.account?.address, let fee = FeeAccounts.live(config).known(for: main) else {
+            feeAccount = nil
+            return
+        }
+        let client = SorobanClient(config: config)
+        if (try? await client.sweep(fee, to: main)) != nil { await walletModel.refresh() }
+        do {
+            feeAccount = try await client.feeAccountState(fee.address).map(FeeAccountStatus.funded) ?? .unfunded(fee.address)
+        } catch {
+            // Lecture ratée (réseau) : l'état affiché reste.
+        }
     }
 
     /// Une opération signée attend son issue : son propre parcours d'abord (une seule à la fois, et chaque parcours
@@ -555,6 +586,8 @@ enum WalletRoute: Hashable {
     case swap(String?)
     /// Un swap pré-rempli (page d'un pot, G2).
     case prefilledSwap(SwapPrefill)
+    /// Un envoi pré-rempli : la recharge du compte de frais.
+    case prefilledSend(SendPrefill)
     case settings
     /// La mise à jour du contrat de cette adresse (Main ou le wallet d'une carte), depuis la page de son tiroir.
     case update(String)

@@ -77,7 +77,7 @@ struct SorobanClient {
     /// minimum : elles ne sont jamais incluses.
     static let inclusionFee: UInt32 = 200_200
 
-    /// Une seule session pour toute l'app (comme `WorkerFeeSigner`) : les connexions au RPC sont réutilisées d'un appel à
+    /// Une seule session pour toute l'app : les connexions au RPC sont réutilisées d'un appel à
     /// l'autre au lieu d'être rouvertes (TLS) à chaque client créé. Un 429 du RPC y est attendu (`RPCGate`), qui borne
     /// lui-même l'attente et l'aller-retour.
     static let session: URLSession = {
@@ -262,15 +262,15 @@ struct SorobanClient {
         transaction.setFee(fee: UInt32(total))
     }
 
-    /// `refitAndSubmit` : `refit`, frais signés par le serveur de frais, envoi et attente. Une seule nouvelle tentative
+    /// `refitAndSubmit` : `refit`, enveloppe signée par le compte de frais, envoi et attente. Une seule nouvelle tentative
     /// si l'empreinte déclarée est devenue trop petite entre la simulation et l'envoi (« exceeds amount specified »).
     /// Renvoie le hash de la transaction.
-    func refitAndSubmit(_ transaction: Transaction, feeSigner: FeeSigner, onSent: (() -> Void)? = nil) async throws -> String {
+    func refitAndSubmit(_ transaction: Transaction, feeSigner: FeeAccount, onSent: (() -> Void)? = nil) async throws -> String {
         var attempt = 0
         while true {
             try await refit(transaction)
             do {
-                let signed = try await feeSigner.signFees(transaction, network: network, passphrase: config.passphrase)
+                let signed = try feeSigner.sign(transaction, network: network)
                 return try await submitAndWait(signed, onSent: onSent)
             } catch let error as StellarError where attempt == 0 && error.isStaleFootprint {
                 attempt += 1
@@ -279,10 +279,10 @@ struct SorobanClient {
     }
 
     /// Pour les transactions sans signature de puce (déploiement d'un compte) : `prepareTransaction` puis envoi
-    /// (`sendSoroban` du terminal). Simulation, assemblage, frais signés par le serveur de frais, envoi et attente.
-    func prepareAndSubmit(_ transaction: Transaction, feeSigner: FeeSigner) async throws -> String {
+    /// (`sendSoroban` du terminal). Simulation, assemblage, enveloppe signée par le compte de frais, envoi et attente.
+    func prepareAndSubmit(_ transaction: Transaction, feeSigner: FeeAccount) async throws -> String {
         try assemble(transaction, with: try await simulate(transaction))
-        let signed = try await feeSigner.signFees(transaction, network: network, passphrase: config.passphrase)
+        let signed = try feeSigner.sign(transaction, network: network)
         return try await submitAndWait(signed)
     }
 

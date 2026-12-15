@@ -86,7 +86,7 @@ struct PasskeyAuthenticatorTests {
     @Test func theMockRefusesAHandleOfTheWrongLength() async {
         let authenticator = MockPasskeyAuthenticator(registration: .success(registration))
         await #expect(throws: PasskeyError.self) {
-            try await authenticator.createPasskey(userHandle: Data(repeating: 0x5a, count: 32), displayName: "x")
+            try await authenticator.createPasskey(userHandle: Data(repeating: 0x5a, count: 31), displayName: "x")
         }
     }
 

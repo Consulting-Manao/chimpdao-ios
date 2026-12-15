@@ -17,12 +17,12 @@ struct RawSigningStoryTests {
     private let mainAccount = "CBQHZ7SXQN2DNS6XLK4CDXOBPFCJZ5GBGNRVKKDN7ITEPAJ6OOS2YQ3Q"
     private let softwareCard = try! P256K.Signing.PrivateKey(dataRepresentation: Data(repeating: 1, count: 32), format: .uncompressed)
 
-    /// Ce que fait l'app d'origine : un transfert XLM du Main, simulé en « recording » (source = le relayer), assemblé.
-    private func labTransfer(_ client: ChimpDAO.SorobanClient) async throws -> Transaction {
+    /// Ce que fait l'app d'origine : un transfert XLM du Main, payé par `source`, simulé en « recording », assemblé.
+    private func labTransfer(_ client: ChimpDAO.SorobanClient, source: Account) async throws -> Transaction {
         let xlm = try SACClient.contractID(for: Asset(type: AssetType.ASSET_TYPE_NATIVE)!, network: client.network)
         let transaction = try client.contractCall(
-            source: try await client.account(config.feePayer), contract: xlm, function: "transfer",
-            arguments: try SACClient.transferArguments(from: mainAccount, to: config.feePayer, units: 1)
+            source: source, contract: xlm, function: "transfer",
+            arguments: try SACClient.transferArguments(from: mainAccount, to: config.legacyDeployer, units: 1)
         )
         try client.assemble(transaction, with: try await client.simulate(transaction))
         return transaction
@@ -38,19 +38,20 @@ struct RawSigningStoryTests {
     /// L'écran, de bout en bout : la transaction collée, la revue qui montre l'appel tel qu'il sera signé, une carte d'un
     /// autre compte refusée sans PIN, la bonne carte lue puis son PIN, le second tap, et la transaction rendue que l'app
     /// d'origine envoie.
-    @Test func aCardSignsALabTransferThatTheLabThenSends() async throws {
+    @MainActor @Test(.timeLimit(.minutes(3))) func aCardSignsALabTransferThatTheLabThenSends() async throws {
         let client = ChimpDAO.SorobanClient(config: config)
         let reader = SoftwareReader(card: try P256K.Signing.PrivateKey(dataRepresentation: Data(repeating: 0x42, count: 32), format: .uncompressed))
         let model = RawSigningModel(service: RawSigningService(client: client, config: config), signer: reader, knownAccounts: [])
 
-        model.text = try sep7(try await labTransfer(client), passphrase: config.passphrase)
+        let lab = try await TestnetFees.account()
+        model.text = try sep7(try await labTransfer(client, source: try await client.source(paidBy: lab)), passphrase: config.passphrase)
         await model.read()
         #expect(model.stage == .review)
         let plan = try #require(model.plan)
         #expect(plan.account == mainAccount)
         #expect(plan.stillNeeded.isEmpty)
         let shown = try #require(RawSigningView.calls(plan.entry.rootInvocation).first)
-        #expect(shown.call == "transfer(\(mainAccount), \(config.feePayer), 1)")
+        #expect(shown.call == "transfer(\(mainAccount), \(config.legacyDeployer), 1)")
         #expect(shown.contract == (try SACClient.contractID(for: Asset(type: AssetType.ASSET_TYPE_NATIVE)!, network: client.network)))
 
         model.approve()
@@ -70,7 +71,7 @@ struct RawSigningStoryTests {
         #expect(reader.pinsReceived == 1)
 
         // L'app d'origine : re-simulation (`enforce`), frais, envoi.
-        let hash = try await client.refitAndSubmit(try Transaction(envelopeXdr: handedBack), feeSigner: WorkerFeeSigner(url: config.feeSignerURL))
+        let hash = try await client.refitAndSubmit(try Transaction(envelopeXdr: handedBack), feeSigner: lab)
         #expect(hash.count == 64)
     }
 
@@ -87,7 +88,8 @@ struct RawSigningStoryTests {
     @Test func whatACardRefusesBeforeAnyTap() async throws {
         let client = ChimpDAO.SorobanClient(config: config)
         let service = RawSigningService(client: client, config: config)
-        let transfer = try await labTransfer(client)
+        // Rien n'est envoyé : la source n'a pas besoin d'exister.
+        let transfer = try await labTransfer(client, source: try config.readAccount())
         let envelope = try RawSigning.request(xdr: try transfer.encodedEnvelope(), networkID: nil).envelope
         let target = try #require(RawSigning.unsigned(envelope.tx).first)
         guard case .addressV2(let credentials) = target.entry.credentials else {

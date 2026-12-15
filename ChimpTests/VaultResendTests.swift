@@ -3,7 +3,7 @@ import Testing
 @testable import ChimpDAO
 
 /// Revue de sécurité F3, partie 2 (décision de Pamphile du 2026-10-19), pour le vault DeFindex et le prêt XOXNO :
-/// signature retenue par le serveur de frais, puis « Try again ». La même autorisation est renvoyée (aucune nouvelle
+/// signature partie sans réponse, puis « Try again ». La même autorisation est renvoyée (aucune nouvelle
 /// signature) : un seul nonce, donc une seule exécution possible.
 struct VaultResendTests {
     private func waitUntil(seconds: Double = 2, _ condition: () -> Bool) async {

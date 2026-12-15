@@ -69,6 +69,9 @@ enum PasskeyWebAuthn {
 
     /// Taille du `user.id` WebAuthn que cette app écrit : `salt ‖ identifiant du compte` (§5.3).
     static let userHandleBytes = 64
+    /// Une poignée de naissance ne porte que le sel (32 octets) ; celle d'une passkey ajoutée à un compte qui existe
+    /// porte `salt ‖ compte` (64).
+    static let handleLengths: Set<Int> = [32, 64]
     /// Taille d'un `salt` et d'un identifiant de contrat brut.
     static let halfHandle = 32
     /// Longueurs d'un `credential_id` que le contrat accepte (§11, erreur `#510`).

@@ -47,22 +47,22 @@ final class PasskeyCheckModel {
         assertion.flatMap { String(data: $0.clientDataJSON, encoding: .utf8) }
     }
 
-    /// Crée une passkey avec une poignée de la vraie forme : un sel au hasard, et l'adresse que ce sel
-    /// prédit pour le compte de frais du réseau (§5.3 et §5.8). Le compte n'est pas déployé : cette
-    /// passkey ne garde donc aucun argent, elle sert à voir ce qu'iOS écrit.
+    /// Crée une passkey avec une poignée de naissance : un sel au hasard (§5.3 et §5.8). L'adresse est celle que son
+    /// compte de frais déploierait avec ce sel ; rien n'est déployé : cette passkey ne garde aucun argent, elle sert à
+    /// voir ce qu'iOS écrit, et s'il rend la sortie PRF.
     func createPasskey(config: ChimpNetworkConfig) async {
         isWorking = true
         failure = nil
         defer { isWorking = false }
         do {
-            var salt = [UInt8](repeating: 0, count: 32)
-            _ = SecRandomCopyBytes(kSecRandomDefault, salt.count, &salt)
-            let address = try ChimpAccountClient.predictedAddress(
-                feePayer: config.feePayer, salt: Data(salt), network: .custom(passphrase: config.passphrase)
-            )
-            let handle = try PasskeyWebAuthn.userHandle(salt: Data(salt), account: address)
-            created = try await authenticator.createPasskey(userHandle: handle, displayName: "Chimp Main account")
-            account = address
+            let salt = PasskeyAccountBirth.randomSalt()
+            created = try await authenticator.createPasskey(userHandle: salt, displayName: "Chimp Main account")
+            account = try created?.prfOutput.map {
+                try ChimpAccountClient.predictedAddress(
+                    deployer: try FeeKey.keyPair(seed: FeeKey.seed(prf: $0)).accountId, salt: salt,
+                    network: .custom(passphrase: config.passphrase)
+                )
+            }
         } catch let error as PasskeyError {
             failure = "\(error.fault) — \(error.reason)"
         } catch {
@@ -91,21 +91,7 @@ final class PasskeyCheckModel {
         isWorking = true
         failure = nil
         defer { isWorking = false }
-        let config = session.config
-        let client = SorobanClient(config: config)
-        let birth = PasskeyAccountBirth(
-            accounts: ChimpAccountClient(client: client, config: config),
-            client: client,
-            config: config,
-            authenticator: authenticator,
-            feeSigner: WorkerFeeSigner(url: config.feeSignerURL),
-            fleetReader: ChainFleetReader(
-                reader: SimulationReader(client: client, source: config.feePayer),
-                factory: config.contracts.factory
-            ),
-            readNote: { session.passkeyBirthNote },
-            writeNote: { try session.savePasskeyBirthNote($0) }
-        )
+        let birth = PasskeyAccountBirth.live(session: session, authenticator: authenticator)
         do {
             born = try await birth.run()
         } catch let error as PasskeyError {

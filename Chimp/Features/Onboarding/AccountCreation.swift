@@ -5,7 +5,7 @@ import stellarsdk
 enum CreationStep: Int, CaseIterable, Comparable, Sendable {
     /// Preuve de possession (avant tout ce qui coûte au payeur de frais).
     case checkingCard
-    /// Déploiement du Main account (payé par ChimpDAO via le serveur de frais).
+    /// Déploiement du Main account (payé par le compte de frais de sa passkey).
     case creatingAccount
     /// `pocket.set_owner(Main account)` (payé par ChimpDAO).
     case linkingCard
@@ -37,7 +37,7 @@ enum AccountCreationError: Error, Equatable, LocalizedError {
     }
 }
 
-/// Ce dont la création a besoin sur la chaîne. Implémenté par `ChainAccountCreation` (testnet, serveur de frais)
+/// Ce dont la création a besoin sur la chaîne. Implémenté par `ChainAccountCreation` (réseau de la session, compte de frais)
 /// et par de faux services dans les tests (reprise, erreurs).
 protocol AccountCreationChain {
     func verifyPossession(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws
@@ -116,15 +116,9 @@ struct AccountCreator {
     }
 }
 
-/// Branché sur `Core/` : lectures et simulations sur le réseau de la session, envois **uniquement** via le serveur de frais.
+/// Branché sur `Core/` : lectures et simulations sur le réseau de la session, envois payés par le compte de frais du plan.
 struct ChainAccountCreation: AccountCreationChain {
     let config: ChimpNetworkConfig
-    let feeSigner: FeeSigner
-
-    init(config: ChimpNetworkConfig, feeSigner: FeeSigner? = nil) {
-        self.config = config
-        self.feeSigner = feeSigner ?? WorkerFeeSigner(url: config.feeSignerURL)
-    }
 
     private var client: SorobanClient { SorobanClient(config: config) }
 
@@ -133,7 +127,7 @@ struct ChainAccountCreation: AccountCreationChain {
         let nfcNft = NfcNftClient(client: client, defaultContract: config.contracts.nfcNft, collection: config.contracts.collection)
         try await CardPossession.verify(
             card: plan.card, challenge: plan.challenge, signed: signed,
-            nfcNft: nfcNft, nftContract: plan.nftContract, source: try await client.account(config.feePayer)
+            nfcNft: nfcNft, nftContract: plan.nftContract, source: try config.readAccount()
         )
     }
 
@@ -143,13 +137,26 @@ struct ChainAccountCreation: AccountCreationChain {
 
     func deployAccount(_ plan: AccountSetupPlan) async throws -> String {
         let client = client
-        let transaction = try await ChimpAccountClient(client: client, config: config).deployTransaction(for: plan.card, salt: plan.accountSalt)
-        return try await client.prepareAndSubmit(transaction, feeSigner: feeSigner)
+        let fees = try Self.fees(plan)
+        let fleet = try await FleetClient.readFleet(
+            ChainFleetReader(reader: SimulationReader(client: client, source: config.legacyDeployer), factory: config.contracts.factory)
+        )
+        let transaction = try await ChimpAccountClient(client: client, config: config).deployTransaction(
+            card: plan.card, passkeys: [fees.passkey], salt: plan.accountSalt,
+            wasmHash: try PasskeyAccountBirth.birthWasmHash(fleet: fleet), fee: fees.fee
+        )
+        return try await client.prepareAndSubmit(transaction, feeSigner: fees.fee)
+    }
+
+    /// Une vraie création a toujours sa passkey et son compte de frais ; seule la répétition à blanc s'en passe.
+    private static func fees(_ plan: AccountSetupPlan) throws -> CardBirthFees {
+        guard let fees = plan.fees else { throw FeeAccountError.needsPasskey }
+        return fees
     }
 
     func pocketOwner(_ pocket: String) async throws -> String {
         let client = client
-        return try await PocketClient(client: client).owner(of: pocket, source: try await client.account(config.feePayer))
+        return try await PocketClient(client: client).owner(of: pocket, source: try config.readAccount())
     }
 
     func latestLedger() async throws -> UInt32 {
@@ -159,21 +166,21 @@ struct ChainAccountCreation: AccountCreationChain {
     func linkCard(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws -> String {
         try await CardMembershipClient(client: client, config: config).submitLink(
             plan.setOwner, pocket: plan.pocket, account: plan.account, curve: plan.card.curve,
-            signed: signed, feeSigner: feeSigner
+            signed: signed, feeSigner: try Self.fees(plan).fee
         )
     }
 
     func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws {
         guard let policy = plan.policy else { return }
         try await CardMembershipClient(client: client, config: config).submitPolicy(
-            policy, pocket: plan.pocket, curve: plan.card.curve, signed: signed, feeSigner: feeSigner
+            policy, pocket: plan.pocket, curve: plan.card.curve, signed: signed, feeSigner: try Self.fees(plan).fee
         )
     }
 
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool {
         let client = client
         return try await ChimpAccountClient(client: client, config: config)
-            .hasCard(account: account, publicKey: publicKey, source: try await client.account(config.feePayer))
+            .hasCard(account: account, publicKey: publicKey, source: try config.readAccount())
     }
 }
 
@@ -183,7 +190,7 @@ final class MockAccountCreationChain: AccountCreationChain, @unchecked Sendable 
     enum Scenario: String, CaseIterable, Identifiable {
         case success
         case networkErrorWhileLinking
-        case feeSignerBusy
+        case feeAccountEmpty
         case notConfirmed
         case signatureExpired
         var id: String { rawValue }
@@ -209,9 +216,9 @@ final class MockAccountCreationChain: AccountCreationChain, @unchecked Sendable 
 
     func deployAccount(_ plan: AccountSetupPlan) async throws -> String {
         try await Task.sleep(for: delay)
-        if scenario == .feeSignerBusy, failuresLeft > 0 {
+        if scenario == .feeAccountEmpty, failuresLeft > 0 {
             failuresLeft -= 1
-            throw FeeSignerError.busy
+            throw FeeAccountError.notFunded("GCCEZQBG5KTHWXPU3FJWHWISNIUHENXKXZKY4QMVA4BL3ZRLGIBPLRFY")
         }
         deployed = true
         return String(repeating: "a", count: 64)

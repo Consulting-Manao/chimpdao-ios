@@ -34,26 +34,19 @@ struct ChainCardDiagnostics: CardDiagnosing {
     func diagnose(_ card: ChipKeyInfo) async throws -> CardDiagnostics {
         let client = SorobanClient(config: config)
         let resolver = ChainCardResolver(config: config)
-        let accounts = ChimpAccountClient(client: client, config: config)
 
         let resolution = try await resolver.resolve(card.publicKey, hint: nil)
         let state = try await resolver.state(of: card.publicKey)
-        let predicted = try accounts.predictedAddress(for: card.publicKey)
+        // Le Main qu'une carte fondait avant les comptes de frais. Depuis, son adresse dépend du compte de frais de la
+        // passkey qui naît avec elle : rien à prédire ni à simuler à partir de la carte seule.
+        let predicted = try ChimpAccountClient.predictedAddress(deployer: config.legacyDeployer, publicKey: card.publicKey, network: client.network)
         let deployed = try await client.isDeployed(predicted)
-
-        var fee: UInt32?
-        var deploymentError: String?
-        if !deployed {
-            do {
-                fee = try await accounts.simulateDeployment(for: card)
-            } catch {
-                deploymentError = (error as? LocalizedError)?.errorDescription ?? "\(error)"
-            }
-        }
+        let fee: UInt32? = nil
+        let deploymentError: String? = nil
 
         var balances: [CardDiagnostics.AssetBalance] = []
         if let pocket = state.pocket {
-            let source = try await client.account(config.feePayer)
+            let source = try config.readAccount()
             let sac = SACClient(client: client)
             let assets: [(String, Asset)] = [
                 ("XLM", Asset(type: AssetType.ASSET_TYPE_NATIVE)!),
@@ -84,7 +77,7 @@ struct MockCardDiagnostics: CardDiagnosing {
             resolution: try await resolver.resolve(card.publicKey, hint: nil),
             state: state,
             predictedAccount: try ChimpAccountClient.predictedAddress(
-                feePayer: ChimpNetworkConfig.testnet.feePayer, publicKey: card.publicKey, network: .testnet
+                deployer: ChimpNetworkConfig.testnet.legacyDeployer, publicKey: card.publicKey, network: .testnet
             ),
             accountDeployed: false,
             deploymentFee: 1_234_567,

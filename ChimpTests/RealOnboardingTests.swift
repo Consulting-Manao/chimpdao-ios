@@ -134,11 +134,11 @@ struct RealOnboardingTests {
         }
     }
 
-    @Test("Classement des erreurs : réseau, serveur de frais, non confirmé, signature expirée ou refusée")
+    @Test("Classement des erreurs : réseau, compte de frais, non confirmé, signature expirée ou refusée")
     func problemKinds() {
         #expect(CreationProblem.from(StellarError.rpc("x")).kind == .network)
-        #expect(CreationProblem.from(FeeSignerError.busy).kind == .feeHelperBusy)
-        #expect(CreationProblem.from(FeeSignerError.refused("fee")).kind == .feeHelperRefused)
+        #expect(CreationProblem.from(FeeAccountError.notFunded("GCCEZQBG5KTHWXPU3FJWHWISNIUHENXKXZKY4QMVA4BL3ZRLGIBPLRFY")).kind == .feeAccount)
+        #expect(CreationProblem.from(FeeAccountError.aboveCap(fee: 40_000_000, cap: 30_000_000)).kind == .feeAccount)
         #expect(CreationProblem.from(StellarError.notConfirmed(hash: "h")).kind == .notConfirmed)
         #expect(CreationProblem.from(AccountCreationError.signatureExpired).needsNewTap)
         #expect(CreationProblem.from(StellarError.signatureRejected("x")).needsNewTap)
@@ -193,7 +193,7 @@ struct RealOnboardingTests {
         let store = InMemoryLocalWalletStore()
         let session = AppSession(store: store, config: .testnet)
         let chain = FakeChain()
-        chain.linkError = FeeSignerError.busy
+        chain.linkError = FeeAccountError.notFunded("GCCEZQBG5KTHWXPU3FJWHWISNIUHENXKXZKY4QMVA4BL3ZRLGIBPLRFY")
         let signer = RecordingSigner()
         let model = try realModel(signer: signer, session: session, chain: chain)
         await model.pinEnter("1234", "1234")
@@ -201,7 +201,7 @@ struct RealOnboardingTests {
         #expect(await model.scan() == .signed)
         await model.create()
         guard case .failed(let problem) = model.phase else { Issue.record("expected a failure"); return }
-        #expect(problem.kind == .feeHelperBusy)
+        #expect(problem.kind == .feeAccount)
         #expect(store.saveCount == 0)
         #expect(model.lastReachedStep == .linkingCard)
         chain.linkError = nil
@@ -310,7 +310,7 @@ struct RealOnboardingTests {
 
     /// Plan d'une carte Infineon, signature `set_owner` valable jusqu'au ledger 1000.
     private func plan() throws -> AccountSetupPlan {
-        let account = try ChimpAccountClient.predictedAddress(feePayer: ChimpNetworkConfig.testnet.feePayer, publicKey: k1Key, network: .testnet)
+        let account = try ChimpAccountClient.predictedAddress(deployer: ChimpNetworkConfig.testnet.legacyDeployer, publicKey: k1Key, network: .testnet)
         let setOwner = try PocketClient.declareSetOwner(
             pocket: pocket, newOwner: account, passphrase: ChimpNetworkConfig.testnet.passphrase, currentLedger: 880, nonce: 1
         )

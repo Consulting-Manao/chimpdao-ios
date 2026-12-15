@@ -12,6 +12,9 @@ struct AccountSetupPlan {
     /// Sel et adresse du Main account à créer.
     let accountSalt: Data
     let account: String
+    /// La passkey qui naît avec la carte, et le compte de frais qu'elle déverrouille : il déploie et paie. `nil` dans
+    /// la seule répétition à blanc, qui ne paie rien.
+    var fees: CardBirthFees?
     /// Défi aléatoire de la preuve de possession.
     let challenge: Data
     /// Entrée `set_owner` déclarée (ordre 1), et son digest.
@@ -43,7 +46,7 @@ struct RehearsalReport: Equatable {
 }
 
 /// Répétition à blanc (Debug et Testing seulement, décision du 2026-09-29) : après le tap, vérifie la preuve de
-/// possession, simule le déploiement et `set_owner`. **N'envoie rien** : pas de serveur de frais, jamais `sendTransaction`.
+/// possession, simule le déploiement et `set_owner`. **N'envoie rien** : jamais `sendTransaction`.
 protocol AccountRehearsing {
     func rehearse(_ plan: AccountSetupPlan, signatures: [ChipSignedDigest]) async throws -> RehearsalReport
 }
@@ -53,7 +56,14 @@ protocol AccountRehearsing {
 /// Implémenté par `ChainAccountSetupService` et `MockAccountSetupService`.
 protocol AccountSetupService {
     /// Dernier ledger, adresse du compte, entrée `set_owner` déclarée, défi.
-    func prepare(card: ChipKeyInfo, pocket: String, accountSalt: Data) async throws -> AccountSetupPlan
+    func prepare(card: ChipKeyInfo, pocket: String, accountSalt: Data, fees: CardBirthFees?) async throws -> AccountSetupPlan
+}
+
+/// Ce qu'une naissance avec carte reçoit de sa passkey : la passkey, au constructeur avec la carte, et son compte de
+/// frais, financé, qui déploie le compte (l'adresse en dépend) et paie chaque envoi.
+struct CardBirthFees {
+    let passkey: PasskeySigner
+    let fee: FeeAccount
 }
 
 enum AccountSetupError: Error, Equatable, LocalizedError {
@@ -70,11 +80,12 @@ enum AccountSetupError: Error, Equatable, LocalizedError {
 struct ChainAccountSetupService: AccountSetupService {
     let config: ChimpNetworkConfig
 
-    func prepare(card: ChipKeyInfo, pocket: String, accountSalt: Data) async throws -> AccountSetupPlan {
+    func prepare(card: ChipKeyInfo, pocket: String, accountSalt: Data, fees: CardBirthFees?) async throws -> AccountSetupPlan {
         let client = SorobanClient(config: config)
         let resolver = ChainCardResolver(config: config)
         let state = try await resolver.state(of: card.publicKey)
-        let account = try ChimpAccountClient(client: client, config: config).predictedAddress(salt: accountSalt)
+        let account = try ChimpAccountClient(client: client, config: config)
+            .predictedAddress(salt: accountSalt, deployer: fees?.fee.address ?? config.legacyDeployer)
         let ledger = try await client.latestLedger()
         let setOwner = try PocketClient.declareSetOwner(
             pocket: pocket, newOwner: account, passphrase: config.passphrase,
@@ -83,7 +94,7 @@ struct ChainAccountSetupService: AccountSetupService {
         let policy = try await CardMembershipClient(client: client, config: config).declarePolicy(pocket: pocket)
         return AccountSetupPlan(
             card: card, pocket: pocket, nftContract: state.nftContract, accountSalt: accountSalt,
-            account: account, challenge: try CardPossession.challenge(), setOwner: setOwner, policy: policy
+            account: account, fees: fees, challenge: try CardPossession.challenge(), setOwner: setOwner, policy: policy
         )
     }
 
@@ -97,7 +108,7 @@ extension ChainAccountSetupService: AccountRehearsing {
     func rehearse(_ plan: AccountSetupPlan, signatures: [ChipSignedDigest]) async throws -> RehearsalReport {
         guard signatures.count == plan.digests.count else { throw AccountSetupError.missingSignatures(signatures.count) }
         let client = SorobanClient(config: config)
-        let source = try await client.account(config.feePayer)
+        let source = try config.readAccount()
 
         // 1. Preuve de possession, avant tout ce qui coûterait au payeur de frais.
         let nfcNft = NfcNftClient(client: client, defaultContract: config.contracts.nfcNft, collection: config.contracts.collection)
@@ -109,7 +120,21 @@ extension ChainAccountSetupService: AccountRehearsing {
         // 2. Déploiement du Main account : simulé seulement.
         let accounts = ChimpAccountClient(client: client, config: config)
         let deployed = try await client.isDeployed(plan.account)
-        let deploymentFee = deployed ? nil : try await accounts.simulateDeployment(for: plan.card, salt: plan.accountSalt)
+        let deploymentFee: UInt32?
+        if deployed {
+            deploymentFee = nil
+        } else {
+            let fleet = try await FleetClient.readFleet(
+                ChainFleetReader(reader: SimulationReader(client: client, source: config.legacyDeployer), factory: config.contracts.factory)
+            )
+            let operation = try ChimpAccountClient.deployOperation(
+                wasmHash: try PasskeyAccountBirth.birthWasmHash(fleet: fleet), deployer: config.legacyDeployer, card: plan.card,
+                passkeys: [], factory: config.contracts.factory, salt: plan.accountSalt
+            )
+            let transaction = try client.singleOperation(source: try config.readAccount(), operation: operation)
+            try client.assemble(transaction, with: try await client.simulate(transaction))
+            deploymentFee = transaction.fee
+        }
 
         // 3. set_owner : simulation avec recherche du recovery_id, puis refitAuth (une simulation de plus).
         var rejections: [String] = []
@@ -117,7 +142,7 @@ extension ChainAccountSetupService: AccountRehearsing {
         let prepared = try await pocketClient.prepareSigned(
             declared: plan.setOwner, pocket: plan.pocket, function: "set_owner",
             arguments: try PocketClient.setOwnerArguments(newOwner: plan.account), curve: plan.card.curve,
-            signed: signatures[1], feePayer: config.feePayer,
+            signed: signatures[1], source: try config.readAccount(),
             onRejected: { id, error in rejections.append("recovery_id \(id): \(Self.details(error))") }
         )
         try await client.refit(prepared.transaction)
@@ -127,7 +152,7 @@ extension ChainAccountSetupService: AccountRehearsing {
             let wrong = (found + 1) % 4
             let error = try await pocketClient.setOwnerSimulationError(
                 declared: plan.setOwner, pocket: plan.pocket, newOwner: plan.account,
-                signature: signature, recoveryID: wrong, feePayer: config.feePayer
+                signature: signature, recoveryID: wrong, source: try config.readAccount()
             )
             rejections.append("recovery_id \(wrong): \(error.map(Self.details) ?? "accepted too (unexpected)")")
         }
@@ -137,7 +162,7 @@ extension ChainAccountSetupService: AccountRehearsing {
         if let policy = plan.policy {
             let signedPolicy = try await pocketClient.prepareSigned(
                 declared: policy, pocket: plan.pocket, function: "set_upgrade_policy", arguments: CardMembershipClient.manualPolicyArguments,
-                curve: plan.card.curve, signed: signatures[2], feePayer: config.feePayer
+                curve: plan.card.curve, signed: signatures[2], source: try config.readAccount()
             )
             policyFee = signedPolicy.transaction.fee
         }
@@ -175,16 +200,18 @@ final class MockAccountSetupService: AccountSetupService, @unchecked Sendable {
         self.delay = delay
     }
 
-    func prepare(card: ChipKeyInfo, pocket: String, accountSalt: Data) async throws -> AccountSetupPlan {
+    func prepare(card: ChipKeyInfo, pocket: String, accountSalt: Data, fees: CardBirthFees?) async throws -> AccountSetupPlan {
         prepareCount += 1
         try await Task.sleep(for: delay)
-        let account = try ChimpAccountClient.predictedAddress(feePayer: ChimpNetworkConfig.testnet.feePayer, salt: accountSalt, network: .testnet)
+        let account = try ChimpAccountClient.predictedAddress(
+            deployer: fees?.fee.address ?? ChimpNetworkConfig.testnet.legacyDeployer, salt: accountSalt, network: .testnet
+        )
         let setOwner = try PocketClient.declareSetOwner(
             pocket: pocket, newOwner: account, passphrase: ChimpNetworkConfig.testnet.passphrase, currentLedger: 1_000, nonce: 42
         )
         let plan = AccountSetupPlan(
             card: card, pocket: pocket, nftContract: ChimpNetworkConfig.testnet.contracts.nfcNft, accountSalt: accountSalt,
-            account: account, challenge: Data(repeating: 0x5A, count: 32), setOwner: setOwner
+            account: account, fees: fees, challenge: Data(repeating: 0x5A, count: 32), setOwner: setOwner
         )
         lastPlan = plan
         return plan

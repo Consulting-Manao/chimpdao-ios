@@ -155,20 +155,20 @@ struct EnrolmentTests {
         let testnet = ChimpNetworkConfig.testnet
         let mainnetPassphrase = ChimpNetworkConfig(
             network: .testnet, passphrase: "Public Global Stellar Network ; September 2015",
-            endpoints: testnet.endpoints, contracts: testnet.contracts, feeSignerURL: testnet.feeSignerURL,
-            feePayer: testnet.feePayer, usdcIssuer: testnet.usdcIssuer, usdcFaucet: nil, features: .none
+            endpoints: testnet.endpoints, contracts: testnet.contracts,
+            legacyDeployer: testnet.legacyDeployer, usdcIssuer: testnet.usdcIssuer, usdcFaucet: nil, features: .none
         )
         let mainnetNetwork = ChimpNetworkConfig(
             network: .mainnet, passphrase: testnet.passphrase,
-            endpoints: testnet.endpoints, contracts: testnet.contracts, feeSignerURL: testnet.feeSignerURL,
-            feePayer: testnet.feePayer, usdcIssuer: testnet.usdcIssuer, usdcFaucet: nil, features: .none
+            endpoints: testnet.endpoints, contracts: testnet.contracts,
+            legacyDeployer: testnet.legacyDeployer, usdcIssuer: testnet.usdcIssuer, usdcFaucet: nil, features: .none
         )
         let otherRPC = ChimpNetworkConfig(
             network: .testnet, passphrase: testnet.passphrase,
             endpoints: .init(rpc: URL(string: "https://rpc.lightsail.network")!, horizon: testnet.endpoints.horizon,
                              explorer: testnet.endpoints.explorer, friendbot: nil),
-            contracts: testnet.contracts, feeSignerURL: testnet.feeSignerURL,
-            feePayer: testnet.feePayer, usdcIssuer: testnet.usdcIssuer, usdcFaucet: nil, features: .none
+            contracts: testnet.contracts,
+            legacyDeployer: testnet.legacyDeployer, usdcIssuer: testnet.usdcIssuer, usdcFaucet: nil, features: .none
         )
         for config in [mainnetPassphrase, mainnetNetwork, otherRPC] {
             #expect(throws: CardEnrolmentError.notTestnet) { try CardEnrolment.requireTestnet(config) }
@@ -185,7 +185,6 @@ struct EnrolmentTests {
         #expect(config.contracts.collection == "CDGFNWFN7ZKU4XDPNXOGDQ4JZ7SZCMXLL3PYFESOCCA2L5DM3ZBCPEKC")
         #expect(config.contracts.router == "CAOL3K7VQTDZELQMKTAJB3WUQGL5JLXJKZ2Y44F77NH4CZNLW5I755XI")
         #expect(config.explorerURL(transactionHash: "abc").absoluteString == "https://stellar.expert/explorer/testnet/tx/abc")
-        #expect(config.feeSignerURL.absoluteString == "https://chimpdao-signer.tansu-964.workers.dev/")
     }
 
     // MARK: Clé admin

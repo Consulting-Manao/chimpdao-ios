@@ -4,7 +4,7 @@ import stellarsdk
 /// Le vrai service du vault Sentora (décision de Barth du 2026-11-05 ; testnet : copie de test, même wasm que le mainnet),
 /// sur le modèle de `ChainLendingService` pour réutiliser les écrans du prêt : montant exact au dépôt et au retrait, pas de
 /// parts. Tiroirs et cartes lus comme Envoyer, dépôts lus directement dans les données du vault (`SentoraCalls`),
-/// signature par la carte, frais par le serveur de frais. Ne fait aucune crypto lui-même.
+/// signature par la carte, frais par le compte de frais. Ne fait aucune crypto lui-même.
 ///
 /// Ce que l'app montre : le montant déposé (le vault le rend tel quel). Les récompenses de Sentora (un taux publié, réclamé
 /// en fin de période avec une preuve de son serveur) ne sont ni lues ni réclamées ici ; la vérification dit avant de
@@ -22,13 +22,13 @@ final class ChainSentoraService: VaultService {
     private let vault: IntegrationConfig.Sentora?
     private let asset: (code: String, contract: String)?
     private let signer: ChipSigner
-    private let feeSigner: FeeSigner
+    private let payer: FeePayer
 
     init(
         session: AppSession,
         drawers: ChainSendService? = nil,
         signer: ChipSigner = NFCChipSigner(),
-        feeSigner: FeeSigner? = nil
+        payer: FeePayer? = nil
     ) {
         self.session = session
         config = session.config
@@ -41,7 +41,7 @@ final class ChainSentoraService: VaultService {
         let assets = (try? SACClient.stellarAssets(config: config)) ?? []
         asset = vault.flatMap { vault in assets.first { $0.code == vault.assetCode } }
         self.signer = signer
-        self.feeSigner = feeSigner ?? WorkerFeeSigner(url: config.feeSignerURL)
+        self.payer = payer ?? FeeAccounts.live(config).payer
     }
 
     private func place() throws -> (IntegrationConfig.Sentora, (code: String, contract: String), SendAsset) {
@@ -134,7 +134,7 @@ final class ChainSentoraService: VaultService {
 
     func prepare(_ draft: VaultDraft) async throws -> PreparedVault {
         let (vault, asset, sendAsset) = try place()
-        let source = try Account(accountId: config.feePayer, sequenceNumber: 0)
+        let source = try config.readAccount()
         let units = draft.quote.shares.units
         let call: ContractCall
         switch draft.action {
@@ -247,7 +247,7 @@ final class ChainSentoraService: VaultService {
         }
         let (vault, asset, _) = try place()
         let trace = try ChainLendingService.trace(of: prepared, integration: integration, asset: asset.contract)
-        let hash = try await integrations.submit(integration, signed: approval, trace: trace, feeSigner: feeSigner, onProgress: onProgress)
+        let hash = try await integrations.submit(integration, signed: approval, trace: trace, feeSigner: try await session.feeAccount(payer), onProgress: onProgress)
         // Le vault rend exactement le montant signé, ou refuse : c'est ce qui revient.
         let receipt = VaultReceipt(
             summary: VaultSummary(prepared.draft), transactionHash: hash, sentAt: .now, explorerURL: explorerURL(transactionHash: hash),

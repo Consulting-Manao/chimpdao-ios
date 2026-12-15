@@ -291,7 +291,7 @@ struct PaymentCoreTests {
         #expect(PaymentClient.sentHash(in: StellarError.sendUnanswered(hash: "b", detail: "timeout")) == "b")
         #expect(PaymentClient.sentHash(in: StellarError.transactionFailed(hash: "c", detail: "x")) == "c")
         #expect(PaymentClient.sentHash(in: StellarError.submitFailed("txBadSeq")) == nil)
-        #expect(PaymentClient.sentHash(in: FeeSignerError.busy) == nil)
+        #expect(PaymentClient.sentHash(in: FeeAccountError.notFunded("G")) == nil)
     }
 
     // MARK: Outils
@@ -325,7 +325,7 @@ struct PaymentCoreTests {
         credentials.nonce = nonce
         let withNonce = SorobanAuthorizationEntryXDR(credentials: .addressV2(credentials), rootInvocation: signed.rootInvocation)
         let transaction = try ChimpDAO.SorobanClient(config: .testnet).contractCall(
-            source: try Account(accountId: ChimpNetworkConfig.testnet.feePayer, sequenceNumber: 1),
+            source: try Account(accountId: ChimpNetworkConfig.testnet.legacyDeployer, sequenceNumber: 1),
             contract: xlmSAC, function: "transfer",
             arguments: try SACClient.transferArguments(from: account, to: admin, units: 10_000_000), auth: [withNonce]
         )

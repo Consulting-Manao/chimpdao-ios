@@ -37,7 +37,7 @@ extension CardMembershipClient {
 
     /// Avant l'approbation : cartes et passkeys du compte, puis l'entrée déclarée de l'appel. Rien n'est signé ni envoyé.
     func preparePasskeyChange(account: String, change: PasskeyChange) async throws -> PreparedPasskeyChange {
-        async let approvers = accounts.approvers(account: account, source: try await client.account(config.feePayer))
+        async let approvers = accounts.approvers(account: account, source: try config.readAccount())
         let authorization = try await AuthorizedCall.declare(
             try SorobanAuth.contractInvocation(contract: account, function: change.function, arguments: try change.arguments()),
             authorizer: account, client: client, passphrase: config.passphrase
@@ -49,11 +49,11 @@ extension CardMembershipClient {
         SorobanAuth.needsRefresh(expirationLedger: prepared.authorization.expirationLedger, currentLedger: try await client.latestLedger())
     }
 
-    /// Après l'approbation : elle va dans l'entrée (`AuthorizedCall.assembled`), frais par le serveur de frais, envoi.
+    /// Après l'approbation : elle va dans l'entrée (`AuthorizedCall.assembled`), frais par le compte de frais, envoi.
     /// Renvoie le hash.
-    func submitPasskeyChange(_ prepared: PreparedPasskeyChange, signed: Approval, feeSigner: FeeSigner) async throws -> String {
+    func submitPasskeyChange(_ prepared: PreparedPasskeyChange, signed: Approval, feeSigner: FeeAccount) async throws -> String {
         let transaction = try await AuthorizedCall.assembled(
-            client: client, source: try await client.account(config.feePayer), contract: prepared.account,
+            client: client, source: try await client.source(paidBy: feeSigner), contract: prepared.account,
             function: prepared.change.function, arguments: try prepared.change.arguments(),
             entry: prepared.authorization.entry, approval: signed, approvers: prepared.approvers
         )

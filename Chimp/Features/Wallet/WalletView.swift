@@ -21,6 +21,9 @@ struct WalletView: View {
     var onOpenDrawer: (DrawerSelection) -> Void = { _ in }
     /// « Add money » (D4, sans maquette) : affiché seulement si une action est fournie.
     var onAddMoney: (() -> Void)?
+    /// Le compte de frais à activer ou à recharger, s'il y a lieu.
+    var feeAccount: FeeAccountStatus?
+    var onRefillFees: (FeeAccountState) -> Void = { _ in }
 
     /// J2, J3 : seulement quand le Wallet lui-même est à l'écran, jamais par-dessus un autre écran.
     @State private var isVisible = false
@@ -101,6 +104,11 @@ struct WalletView: View {
             if network == .testnet {
                 ChimpTestnetBanner()
                     // Lisible même pendant le chargement (le reste est en squelette).
+                    .unredacted()
+                    .padding(.bottom, ChimpSpacing.l)
+            }
+            if let feeAccount {
+                FeeAccountBanner(status: feeAccount, onRefill: onRefillFees)
                     .unredacted()
                     .padding(.bottom, ChimpSpacing.l)
             }

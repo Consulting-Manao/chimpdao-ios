@@ -5,7 +5,7 @@ import Testing
 @testable import ChimpDAO
 
 /// Onboarding, étape 1 : briques de `Core/` (autorisations Soroban, `set_owner`, déploiement du Main account,
-/// SAC, résolution « qui es-tu ? », preuve de possession, serveur de frais).
+/// SAC, résolution « qui es-tu ? », preuve de possession).
 /// Valeurs de référence calculées par les fonctions du terminal (`chip-auth.ts` : `authPayloadHash`, `restamp`,
 /// `preSignedAuthEntries` ; `provisioning.ts` : `deployAccount`, `predictPocket` ; `sac.ts`), recopiées telles quelles
 /// et exécutées avec `@stellar/stellar-sdk` 17.0.1 (version du `bun.lock` du terminal).
@@ -97,11 +97,11 @@ struct OnboardingCoreTests {
         )
         let entry = try declared.signed(with: try ChipAuthEncoding.chipAuthSecp256k1(signature: signature, recoveryID: 1))
         let client = SorobanClient(config: config)
-        let source = try Account(accountId: config.feePayer, sequenceNumber: 1234)
+        let source = try Account(accountId: config.legacyDeployer, sequenceNumber: 1234)
         let transaction = try PocketClient(client: client).setOwnerTransaction(source: source, pocket: pocketK1, newOwner: accountK1, signedEntry: entry)
         #expect(try base64(transaction.operations[0].toXDR())
             == "AAAAAAAAABgAAAAAAAAAARdnI1nzc9osmI3zmbfs30TLMl7CbzhOr0OhdRFWVOpFAAAACXNldF9vd25lcgAAAAAAAAEAAAASAAAAAenOg8rVpsXEdCQ/K5nUQJNY2kvIsPXYP7eLWCx/W9saAAAAAQAAAAEAAAABF2cjWfNz2iyYjfOZt+zfRMsyXsJvOE6vQ6F1EVZU6kURIhD0femBFQAAA+gAAAAQAAAAAQAAAAIAAAAPAAAACVNlY3AyNTZrMQAAAAAAABEAAAABAAAAAgAAAA8AAAALcmVjb3ZlcnlfaWQAAAAAAwAAAAEAAAAPAAAACXNpZ25hdHVyZQAAAAAAAA0AAABAEREREREREREREREREREREREREREREREREREREREREREiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIgAAAAAAAAABF2cjWfNz2iyYjfOZt+zfRMsyXsJvOE6vQ6F1EVZU6kUAAAAJc2V0X293bmVyAAAAAAAAAQAAABIAAAAB6c6DytWmxcR0JD8rmdRAk1jaS8iw9dg/t4tYLH9b2xoAAAAA")
-        #expect(transaction.sourceAccount.keyPair.accountId == config.feePayer)
+        #expect(transaction.sourceAccount.keyPair.accountId == config.legacyDeployer)
     }
 
     @Test("Nonce aléatoire : 8 octets lus comme getBigInt64(0, false)")
@@ -116,8 +116,8 @@ struct OnboardingCoreTests {
 
     @Test("Adresse prévue du Main account (déployeur = payeur de frais, sel = sha256(clé)) : identique à deployAccount")
     func predictedAccount() throws {
-        #expect(try ChimpAccountClient.predictedAddress(feePayer: config.feePayer, publicKey: k1Key, network: .testnet) == accountK1)
-        #expect(try ChimpAccountClient.predictedAddress(feePayer: config.feePayer, publicKey: r1Key, network: .testnet) == accountR1)
+        #expect(try ChimpAccountClient.predictedAddress(deployer: config.legacyDeployer, publicKey: k1Key, network: .testnet) == accountK1)
+        #expect(try ChimpAccountClient.predictedAddress(deployer: config.legacyDeployer, publicKey: r1Key, network: .testnet) == accountR1)
         #expect(try PocketFactoryClient.predictedPocket(factory: config.contracts.factory, publicKey: k1Key, network: .testnet) == pocketK1)
     }
 
@@ -338,7 +338,7 @@ struct OnboardingCoreTests {
     func possessionK1WithoutCampaign() async throws {
         let client = SorobanClient(config: config)
         let nfcNft = NfcNftClient(client: client, defaultContract: config.contracts.nfcNft, collection: config.contracts.collection)
-        let source = try Account(accountId: config.feePayer, sequenceNumber: 1)
+        let source = try Account(accountId: config.legacyDeployer, sequenceNumber: 1)
         let card = ChipKeyInfo(kind: .infineon2Go, publicKey: k1Key, pinActive: false)
         await #expect(throws: CardPossession.PossessionError.unknownCard) {
             try await CardPossession.verify(card: card, challenge: Data(count: 32), signed: .secp256k1(signature: signature),
@@ -348,43 +348,6 @@ struct OnboardingCoreTests {
             try await CardPossession.verify(card: card, challenge: Data(count: 32), signed: .p256(signature: signature, rndB: Data(count: 16)),
                                             nfcNft: nfcNft, nftContract: config.contracts.nfcNft, source: source)
         }
-    }
-
-    // MARK: Serveur de frais
-
-    @Test("Serveur de frais : POST {xdr, network}, enveloppe signée renvoyée")
-    func feeSignerRequest() async throws {
-        let transaction = try sampleTransaction(sequence: 1234)
-        let http = ScriptedHTTP([.init(status: 200, body: ["xdr": try transaction.encodedEnvelope()])])
-        let signer = WorkerFeeSigner(url: config.feeSignerURL, transport: http.send, sleep: { _ in })
-        let signed = try await signer.signFees(transaction, network: .testnet, passphrase: passphrase)
-        #expect(try signed.getTransactionHash(network: .testnet) == transaction.getTransactionHash(network: .testnet))
-        let request = try #require(http.requests.first)
-        #expect(request.httpMethod == "POST")
-        #expect(request.url == config.feeSignerURL)
-        let body = try #require(try JSONSerialization.jsonObject(with: request.httpBody ?? Data()) as? [String: String])
-        #expect(body == ["xdr": try transaction.encodedEnvelope(), "network": passphrase])
-    }
-
-    @Test("Serveur de frais : 429 attendu une fois (retry-after), puis réussite ; deux 429 = busy")
-    func feeSignerRateLimit() async throws {
-        let transaction = try sampleTransaction(sequence: 1234)
-        let waits = Waits()
-        let retried = ScriptedHTTP([
-            .init(status: 429, body: [:], retryAfter: "3"),
-            .init(status: 200, body: ["xdr": try transaction.encodedEnvelope()]),
-        ])
-        _ = try await WorkerFeeSigner(url: config.feeSignerURL, transport: retried.send, sleep: waits.record)
-            .signFees(transaction, network: .testnet, passphrase: passphrase)
-        #expect(retried.requests.count == 2)
-        #expect(waits.durations == [.seconds(3)])
-
-        let busy = ScriptedHTTP([.init(status: 429, body: [:]), .init(status: 429, body: [:])])
-        await #expect(throws: FeeSignerError.busy) {
-            try await WorkerFeeSigner(url: config.feeSignerURL, transport: busy.send, sleep: { _ in })
-                .signFees(transaction, network: .testnet, passphrase: passphrase)
-        }
-        #expect(busy.requests.count == 2)
     }
 
     @Test("RPC : la rafale de Grow part par vagues, un 429 est attendu puis repart ; après 30 s d'attente, il remonte")
@@ -412,32 +375,12 @@ struct OnboardingCoreTests {
 
     @Test("Délai retry-after : > 0 pris (plafonné à 10 s) ; absent, nul ou illisible → 5 s")
     func retryDelay() {
-        #expect(WorkerFeeSigner.retryDelay(retryAfter: "3") == .seconds(3))
-        #expect(WorkerFeeSigner.retryDelay(retryAfter: "60") == .seconds(10))
-        #expect(WorkerFeeSigner.retryDelay(retryAfter: "0.5") == .milliseconds(500))
-        #expect(WorkerFeeSigner.retryDelay(retryAfter: nil) == .seconds(5))
-        #expect(WorkerFeeSigner.retryDelay(retryAfter: "0") == .seconds(5))
-        #expect(WorkerFeeSigner.retryDelay(retryAfter: "soon") == .seconds(5))
-    }
-
-    @Test("Serveur de frais : 5xx = indisponible, 403 = refus avec la raison, autre transaction = refusée")
-    func feeSignerErrors() async throws {
-        let transaction = try sampleTransaction(sequence: 1234)
-        let down = ScriptedHTTP([.init(status: 503, body: ["reason": "overloaded"])])
-        await #expect(throws: FeeSignerError.unavailable("overloaded")) {
-            try await WorkerFeeSigner(url: config.feeSignerURL, transport: down.send, sleep: { _ in })
-                .signFees(transaction, network: .testnet, passphrase: passphrase)
-        }
-        let refused = ScriptedHTTP([.init(status: 403, body: ["error": "refused", "reason": "fee above ceiling"])])
-        await #expect(throws: FeeSignerError.refused("fee above ceiling")) {
-            try await WorkerFeeSigner(url: config.feeSignerURL, transport: refused.send, sleep: { _ in })
-                .signFees(transaction, network: .testnet, passphrase: passphrase)
-        }
-        let swapped = ScriptedHTTP([.init(status: 200, body: ["xdr": try sampleTransaction(sequence: 9999).encodedEnvelope()])])
-        await #expect(throws: FeeSignerError.changedTransaction) {
-            try await WorkerFeeSigner(url: config.feeSignerURL, transport: swapped.send, sleep: { _ in })
-                .signFees(transaction, network: .testnet, passphrase: passphrase)
-        }
+        #expect(RPCGate.retryDelay(retryAfter: "3") == .seconds(3))
+        #expect(RPCGate.retryDelay(retryAfter: "60") == .seconds(10))
+        #expect(RPCGate.retryDelay(retryAfter: "0.5") == .milliseconds(500))
+        #expect(RPCGate.retryDelay(retryAfter: nil) == .seconds(5))
+        #expect(RPCGate.retryDelay(retryAfter: "0") == .seconds(5))
+        #expect(RPCGate.retryDelay(retryAfter: "soon") == .seconds(5))
     }
 
     @Test("Empreinte trop petite (« exceeds amount specified ») : reconnue pour la seule nouvelle tentative")
@@ -467,7 +410,7 @@ struct OnboardingCoreTests {
 
     private func sampleTransaction(sequence: Int64) throws -> Transaction {
         try SorobanClient(config: config).contractCall(
-            source: try Account(accountId: config.feePayer, sequenceNumber: sequence),
+            source: try Account(accountId: config.legacyDeployer, sequenceNumber: sequence),
             contract: pocketK1, function: "owner", arguments: []
         )
     }
@@ -536,8 +479,3 @@ private nonisolated final class FakeTime: @unchecked Sendable {
     @Sendable func sleep(_ duration: Duration) async throws { lock.withLock { elapsed += duration; slept.append(duration) } }
 }
 
-/// Garde les attentes demandées au lieu de dormir.
-private final class Waits: @unchecked Sendable {
-    private(set) var durations: [Duration] = []
-    @Sendable func record(_ duration: Duration) async throws { durations.append(duration) }
-}

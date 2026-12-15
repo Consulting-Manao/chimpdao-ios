@@ -11,14 +11,14 @@ protocol RemoveCardService {
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool
 }
 
-/// Branché sur `Core/` : lectures et simulations sur le réseau de la session, envoi **uniquement** via le serveur de frais.
+/// Branché sur `Core/` : lectures et simulations sur le réseau de la session, envoi **uniquement** par le compte de frais.
 struct ChainRemoveCardService: RemoveCardService {
     let config: ChimpNetworkConfig
-    let feeSigner: FeeSigner
+    let payer: FeePayer
 
-    init(config: ChimpNetworkConfig, feeSigner: FeeSigner? = nil) {
+    init(config: ChimpNetworkConfig, payer: FeePayer? = nil) {
         self.config = config
-        self.feeSigner = feeSigner ?? WorkerFeeSigner(url: config.feeSignerURL)
+        self.payer = payer ?? FeeAccounts.live(config).payer
     }
 
     private var client: SorobanClient { SorobanClient(config: config) }
@@ -33,7 +33,7 @@ struct ChainRemoveCardService: RemoveCardService {
     }
 
     func submitRemoveCard(_ prepared: CardMembershipClient.PreparedRemoveCard, signed: Approval) async throws -> String {
-        try await membership.submitRemoveCard(prepared, signed: signed, feeSigner: feeSigner)
+        try await membership.submitRemoveCard(prepared, signed: signed, feeSigner: try await payer(prepared.account))
     }
 
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool {

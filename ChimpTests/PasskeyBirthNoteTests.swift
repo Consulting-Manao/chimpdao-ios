@@ -11,7 +11,7 @@ struct PasskeyBirthNoteTests {
     /// Un code de compte quelconque, celui que l'app voudrait faire naître.
     static let build = "6907d84f6499c168da9f5c52d5bcbde644f1796e168bf14c294ebc6c1412f5a4"
 
-    private let feePayer = ChimpNetworkConfig.testnet.feePayer
+    private let feePayer = ChimpNetworkConfig.testnet.legacyDeployer
     private let account = "CBNA3SRUIGWIQNXLL644Y7UYGG6RMZWIDBKRSDBMWVKR53SFGK626Y6I"
 
     private func note(account: String? = nil, feePayer: String? = nil) -> PasskeyBirthNote {

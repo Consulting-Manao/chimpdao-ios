@@ -28,6 +28,9 @@ enum PasskeyAttestation {
         let credentialID: Data
         /// Les 32 premiers octets de l'`authenticator_data` : à comparer au `rp_id_hash` attendu.
         let relyingPartyIDHash: Data
+        /// La sortie PRF de `FeeKey.prfInput`, quand l'authentificateur la donne dès la création. Secret racine du
+        /// compte de frais : jamais écrite, jamais affichée.
+        var prfOutput: Data? = nil
     }
 
     /// Drapeau AT : l'`authenticator_data` porte les données de la nouvelle passkey.

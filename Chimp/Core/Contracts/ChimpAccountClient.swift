@@ -5,7 +5,8 @@ import stellarsdk
 /// Contrat `account` : le Main account, partagé par toutes les cartes du compte.
 /// Portage de `ensureAccount` / `deployAccount` et de `hasCard`.
 ///
-/// L'adresse est déterministe : déployeur = **payeur de frais** (compte G), sel = `sha256(clé publique)`.
+/// L'adresse est déterministe : déployeur = le **compte de frais** de la personne (compte G ; avant lui, le payeur de
+/// frais partagé, `legacyDeployer`), sel = `sha256(clé publique)` ou un sel tiré au hasard.
 /// Le déploiement ne demande aucune signature de la puce : la carte fondatrice est passée au constructeur.
 struct ChimpAccountClient {
     let client: SorobanClient
@@ -26,14 +27,14 @@ struct ChimpAccountClient {
         return Data(SHA256.hash(data: Data("chimp.recover.v1".utf8) + publicKey.bytes + id.wrapped))
     }
 
-    /// Adresse prévue : `HashIdPreimageContractId{ networkId, fromAddress{ payeur de frais, sel } }`.
-    static func predictedAddress(feePayer: String, salt: Data, network: Network) throws -> String {
-        try ContractIdUtils.deriveContractId(deployer: try SCAddressXDR(accountId: feePayer), salt: salt, network: network)
+    /// Adresse prévue : `HashIdPreimageContractId{ networkId, fromAddress{ déployeur, sel } }`.
+    static func predictedAddress(deployer: String, salt: Data, network: Network) throws -> String {
+        try ContractIdUtils.deriveContractId(deployer: try SCAddressXDR(accountId: deployer), salt: salt, network: network)
     }
 
     /// Adresse prévue du Main account fondé par cette carte (sel = `sha256(clé)`).
-    static func predictedAddress(feePayer: String, publicKey: ChipPublicKey, network: Network) throws -> String {
-        try predictedAddress(feePayer: feePayer, salt: salt(for: publicKey), network: network)
+    static func predictedAddress(deployer: String, publicKey: ChipPublicKey, network: Network) throws -> String {
+        try predictedAddress(deployer: deployer, salt: salt(for: publicKey), network: network)
     }
 
     /// Arguments du constructeur à **trois** arguments du code actuel du compte :
@@ -70,82 +71,39 @@ struct ChimpAccountClient {
     /// Naissance sur le constructeur à trois arguments : un compte sans carte (sel **tiré au hasard**, il
     /// n'y a pas de clé de puce d'où le dériver, donc à garder dans la note de reprise avant d'envoyer), ou
     /// un compte né d'une carte (sel de la carte).
-    static func deployOperation(wasmHash: String, feePayer: String, card: ChipKeyInfo? = nil, passkeys: [PasskeySigner], factory: String, salt: Data) throws -> InvokeHostFunctionOperation {
+    static func deployOperation(wasmHash: String, deployer: String, card: ChipKeyInfo? = nil, passkeys: [PasskeySigner], factory: String, salt: Data) throws -> InvokeHostFunctionOperation {
         guard salt.count == 32 else {
             throw PasskeyError.invalid("salt must be 32 bytes, got \(salt.count)")
         }
         return try InvokeHostFunctionOperation.forCreatingContractWithConstructor(
             wasmId: wasmHash,
-            address: try SCAddressXDR(accountId: feePayer),
+            address: try SCAddressXDR(accountId: deployer),
             constructorArguments: try constructorArguments(card: card, passkeys: passkeys, factory: factory),
             salt: WrappedData32(salt)
         )
     }
 
-    func predictedAddress(for publicKey: ChipPublicKey) throws -> String {
-        try Self.predictedAddress(feePayer: config.feePayer, publicKey: publicKey, network: client.network)
+    func predictedAddress(salt: Data, deployer: String) throws -> String {
+        try Self.predictedAddress(deployer: deployer, salt: salt, network: client.network)
     }
 
-    func predictedAddress(salt: Data) throws -> String {
-        try Self.predictedAddress(feePayer: config.feePayer, salt: salt, network: client.network)
-    }
-
-    /// Transaction de déploiement, source = payeur de frais (séquence fraîche). `salt` : `nil` = sel de la carte fondatrice.
-    ///
-    /// Le compte naît sur la **tête publiée par la flotte**, comme un compte à passkey, pour pouvoir recevoir une
-    /// passkey sans mise à jour d'abord (Pamphile, 2026-12-11). Le sel, donc l'adresse, ne dépend pas du code : une
-    /// reprise retrouve le même compte.
-    func deployTransaction(for card: ChipKeyInfo, salt: Data? = nil) async throws -> Transaction {
-        let source = try await client.account(config.feePayer)
-        let fleet = try await FleetClient.readFleet(
-            ChainFleetReader(reader: SimulationReader(client: client, source: config.feePayer), factory: config.contracts.factory)
-        )
-        let head = try PasskeyAccountBirth.birthWasmHash(fleet: fleet)
+    /// Transaction de naissance, payée et déployée par le compte de frais `fee` : la carte fondatrice et/ou les passkeys
+    /// passent au constructeur, rien n'est signé par elles. Le compte naît sur la **tête publiée par la flotte**, pour
+    /// pouvoir recevoir une passkey ou une carte sans mise à jour d'abord (Pamphile, 2026-12-11).
+    func deployTransaction(card: ChipKeyInfo? = nil, passkeys: [PasskeySigner], salt: Data, wasmHash: String, fee: FeeAccount) async throws -> Transaction {
         let operation = try Self.deployOperation(
-            wasmHash: head, feePayer: config.feePayer, card: card, passkeys: [], factory: config.contracts.factory,
-            salt: salt ?? Self.salt(for: card.publicKey)
+            wasmHash: wasmHash, deployer: fee.address, card: card, passkeys: passkeys, factory: config.contracts.factory, salt: salt
         )
-        return try client.singleOperation(source: source, operation: operation)
+        return try client.singleOperation(source: try await client.source(paidBy: fee), operation: operation)
     }
 
-    /// Répétition à blanc : simule le déploiement sans rien envoyer. Renvoie les frais qui seraient payés (stroops).
-    func simulateDeployment(for card: ChipKeyInfo, salt: Data? = nil) async throws -> UInt32 {
-        let transaction = try await deployTransaction(for: card, salt: salt)
-        try client.assemble(transaction, with: try await client.simulate(transaction))
-        return transaction.fee
-    }
-
-    /// `ensureAccount` / `createFreshAccount` : réutilise le Main account s'il est déjà déployé, sinon le déploie (frais
-    /// signés par le serveur de frais). Renvoie son adresse et le hash de la transaction (`nil` si rien n'a été envoyé).
-    func ensureAccount(for card: ChipKeyInfo, salt: Data? = nil, feeSigner: FeeSigner) async throws -> (address: String, transactionHash: String?) {
-        let address = try predictedAddress(salt: salt ?? Self.salt(for: card.publicKey))
-        if try await client.isDeployed(address) { return (address, nil) }
-        let hash = try await client.prepareAndSubmit(try await deployTransaction(for: card, salt: salt), feeSigner: feeSigner)
-        return (address, hash)
-    }
-
-    /// Transaction de naissance d'un compte **sans carte** : source = payeur de frais, sel tiré au hasard
-    /// (il n'y a pas de clé de puce d'où le dériver, donc il est gardé dans la note de reprise).
-    /// `wasmHash` est la **tête du compte publiée par la flotte**.
-    func deployTransaction(passkeys: [PasskeySigner], salt: Data, wasmHash: String) async throws -> Transaction {
-        let source = try await client.account(config.feePayer)
-        let operation = try Self.deployOperation(
-            wasmHash: wasmHash,
-            feePayer: config.feePayer,
-            passkeys: passkeys,
-            factory: config.contracts.factory,
-            salt: salt
-        )
-        return try client.singleOperation(source: source, operation: operation)
-    }
-
-    /// `ensureAccount` du chemin passkey : **idempotent sur le sel**. Si l'adresse que ce sel prédit est
-    /// déjà déployée, on ne redéploie pas — c'est ce qui rend une création reprenable après une coupure.
-    func ensureAccount(passkeys: [PasskeySigner], salt: Data, wasmHash: String, feeSigner: FeeSigner) async throws -> (address: String, transactionHash: String?) {
-        let address = try predictedAddress(salt: salt)
+    /// **Idempotent sur le sel** : si l'adresse que ce sel prédit est déjà déployée, on ne redéploie pas, ce qui rend
+    /// une création reprenable après une coupure. Renvoie l'adresse et le hash (`nil` si rien n'a été envoyé).
+    func ensureAccount(card: ChipKeyInfo? = nil, passkeys: [PasskeySigner], salt: Data, wasmHash: String, fee: FeeAccount) async throws -> (address: String, transactionHash: String?) {
+        let address = try predictedAddress(salt: salt, deployer: fee.address)
         if try await client.isDeployed(address) { return (address, nil) }
         let hash = try await client.prepareAndSubmit(
-            try await deployTransaction(passkeys: passkeys, salt: salt, wasmHash: wasmHash), feeSigner: feeSigner
+            try await deployTransaction(card: card, passkeys: passkeys, salt: salt, wasmHash: wasmHash, fee: fee), feeSigner: fee
         )
         return (address, hash)
     }
@@ -189,7 +147,7 @@ struct ChimpAccountClient {
     /// `passkeys()` pour l'affichage et le contexte d'un envoi : gardé par `ReadCache` (60 s, vidé par chaque envoi), sans
     /// `getAccount` (une simulation ne lit pas la séquence).
     func listedPasskeys(account: String) async throws -> [PasskeySigner] {
-        let source = try Account(accountId: config.feePayer, sequenceNumber: 0)
+        let source = try config.readAccount()
         return try await ReadCache.shared.read("passkeys:\(config.passphrase):\(account)") {
             try await passkeys(account: account, source: source)
         }

@@ -17,14 +17,17 @@ protocol UpdatesService {
     func send(_ prepared: PreparedUpdate, signed: Approval) async throws -> UpdateOutcome
 }
 
-/// Branché sur `Core/` : lectures et simulations sur le réseau de la session, envoi **uniquement** via le serveur de frais.
+/// Branché sur `Core/` : lectures et simulations sur le réseau de la session, envoi **uniquement** par le compte de frais.
 struct ChainUpdatesService: UpdatesService {
     let config: ChimpNetworkConfig
-    let feeSigner: FeeSigner
+    let payer: FeePayer
+    /// Le Main dont le compte de frais paie (celui ouvert sur le téléphone).
+    let main: String?
 
-    init(config: ChimpNetworkConfig, feeSigner: FeeSigner? = nil) {
+    init(config: ChimpNetworkConfig, main: String?, payer: FeePayer? = nil) {
         self.config = config
-        self.feeSigner = feeSigner ?? WorkerFeeSigner(url: config.feeSignerURL)
+        self.main = main
+        self.payer = payer ?? FeeAccounts.live(config).payer
     }
 
     private var client: SorobanClient { SorobanClient(config: config) }
@@ -32,14 +35,14 @@ struct ChainUpdatesService: UpdatesService {
 
     func read(addresses: [String]) async throws -> (fleet: Fleet, executables: [String: ContractExecutable]) {
         let client = client
-        let fleetReader = ChainFleetReader(reader: SimulationReader(client: client, source: config.feePayer, cache: .shared), factory: config.contracts.factory)
+        let fleetReader = ChainFleetReader(reader: SimulationReader(client: client, source: config.legacyDeployer, cache: .shared), factory: config.contracts.factory)
         async let fleet = FleetClient.readFleet(fleetReader)
         async let executables = FleetClient.readExecutables(addresses, reader: SorobanLedgerEntryReader(client: client))
         return try await (fleet, executables)
     }
 
     func check(_ target: UpdateTarget) async throws -> UpdateRun.Preflight {
-        try await updates.check(target, feeSigner: feeSigner)
+        try await updates.check(target, feeSigner: try await fee())
     }
 
     func prepare(_ target: UpdateTarget, pocketCard: ChipPublicKey?) async throws -> PreparedUpdate {
@@ -51,7 +54,13 @@ struct ChainUpdatesService: UpdatesService {
     }
 
     func send(_ prepared: PreparedUpdate, signed: Approval) async throws -> UpdateOutcome {
-        try await updates.send(prepared, signed: signed, feeSigner: feeSigner)
+        try await updates.send(prepared, signed: signed, feeSigner: try await fee())
+    }
+
+    @MainActor
+    private func fee() async throws -> FeeAccount {
+        guard let main else { throw FeeAccountError.noAccount }
+        return try await payer(main)
     }
 }
 
@@ -194,10 +203,10 @@ final class MockUpdatesService: UpdatesService, @unchecked Sendable {
 extension UpdatesModel {
     /// Le service de l'app : la chaîne de la session. Sur un appareil sans NFC (simulateur), les builds Debug et Testing
     /// prennent la fausse chaîne (rien ne part), comme le retrait d'une carte.
-    static func liveService(_ config: ChimpNetworkConfig) -> UpdatesService {
+    static func liveService(_ config: ChimpNetworkConfig, main: String?) -> UpdatesService {
         #if DESIGN_CATALOG
         if !NFCTagReaderSession.readingAvailable { return MockUpdatesService() }
         #endif
-        return ChainUpdatesService(config: config)
+        return ChainUpdatesService(config: config, main: main)
     }
 }

@@ -5,15 +5,15 @@ import stellarsdk
 /// (CLIENT-INTEGRATION §5.9, « Signing in (discoverable) »).
 ///
 /// Le principe tient en une phrase : **rien de local ne fait foi, la chaîne décide**. De la réponse
-/// de l'authentificateur on ne garde que deux choses — le `credential_id` et la poignée de
-/// 64 octets — et la poignée ne sert qu'à savoir *quel compte interroger*. C'est `passkeys()` sur ce
+/// de l'authentificateur on garde le `credential_id`, la poignée et la sortie PRF, qui ne servent qu'à
+/// savoir *quel compte interroger*. C'est `passkeys()` sur ce
 /// compte qui dit si la passkey y est listée. Un fichier local, lui, n'est qu'un indice.
 ///
 /// Sans liste de passkeys autorisées, le système propose toutes celles qu'il a pour `chimpdao.xyz` :
 /// c'est le seul endroit où une liste vide est correcte, puisque justement on ne sait pas encore
 /// quel compte la personne veut ouvrir.
 enum PasskeySignInError: Error, Equatable, LocalizedError {
-    /// La poignée ne fait pas 64 octets : cette passkey n'a pas été faite par cette app.
+    /// La poignée ne fait ni 32 ni 64 octets : cette passkey n'a pas été faite par cette app.
     case notOurPasskey
     /// La poignée ne nomme pas une adresse de contrat lisible.
     case handleNamesNoAccount
@@ -43,6 +43,9 @@ struct PasskeySignInResult: Equatable, Sendable {
 }
 
 /// Connexion découvrable : la personne choisit sa passkey, l'app en déduit le compte et le vérifie.
+///
+/// La même feuille rend la sortie PRF : le compte de frais de cette passkey est gardé pour ce compte, et c'est lui
+/// qui nomme le compte quand la poignée ne porte que le sel (une naissance d'après les comptes de frais).
 @MainActor
 struct PasskeySignIn {
     let accounts: ChimpAccountClient
@@ -53,31 +56,40 @@ struct PasskeySignIn {
     func run() async throws -> PasskeySignInResult {
         // 1. Un défi au hasard : il n'est lié à aucune transaction, il ne sert qu'à faire parler
         //    l'authentificateur. Aucune liste de passkeys autorisées, pour qu'il les propose toutes.
-        var challenge = [UInt8](repeating: 0, count: 32)
-        _ = SecRandomCopyBytes(kSecRandomDefault, challenge.count, &challenge)
-        let assertion = try await authenticator.assertion(challenge: Data(challenge), allowedCredentialIDs: [])
+        let assertion = try await authenticator.assertion(
+            challenge: PasskeyAccountBirth.randomSalt(), allowedCredentialIDs: [], prf: FeeKey.prfInput
+        )
+        let fee = try assertion.prfOutput.map { try FeeKey.keyPair(seed: FeeKey.seed(prf: $0)) }
 
         // 2 et 3. La poignée, puis le compte qu'elle nomme.
-        let account = try Self.account(ofUserHandle: assertion.userHandle)
+        let account = try Self.account(ofUserHandle: assertion.userHandle, feeAccount: fee?.accountId, network: client.network)
 
         // 4. La chaîne tranche.
-        let source = try await client.account(config.feePayer)
-        let listed = try await accounts.passkeys(account: account, source: source)
+        let listed = try await accounts.passkeys(account: account, source: try config.readAccount())
         guard let signer = listed.first(where: { $0.credentialID == assertion.credentialID }) else {
             throw PasskeySignInError.notOnThatAccount(account: account)
+        }
+        if let prf = assertion.prfOutput {
+            _ = try FeeAccounts(config: config, authenticator: authenticator).remember(prf: prf, for: account)
         }
         return PasskeySignInResult(account: account, signer: signer, passkeys: listed)
     }
 
-    /// La partie pure de §5.9 : une poignée de 64 octets, et le compte qu'elle nomme.
-    static func account(ofUserHandle handle: Data?) throws(PasskeySignInError) -> String {
-        guard let handle, handle.count == PasskeyWebAuthn.userHandleBytes else {
-            throw .notOurPasskey
+    /// La partie pure de §5.9 : le compte qu'une poignée nomme. 64 octets : `salt ‖ compte`, le compte est écrit.
+    /// 32 octets : le sel seul, le compte est celui que le compte de frais de la passkey a déployé avec ce sel.
+    static func account(ofUserHandle handle: Data?, feeAccount: String?, network: Network) throws -> String {
+        switch handle?.count {
+        case PasskeyWebAuthn.userHandleBytes:
+            guard let handle, let account = try? PasskeyWebAuthn.account(ofUserHandle: handle) else {
+                throw PasskeySignInError.handleNamesNoAccount
+            }
+            return account
+        case 32:
+            guard let handle, let feeAccount else { throw FeeAccountError.noPRF }
+            return try ChimpAccountClient.predictedAddress(deployer: feeAccount, salt: handle, network: network)
+        default:
+            throw PasskeySignInError.notOurPasskey
         }
-        guard let account = try? PasskeyWebAuthn.account(ofUserHandle: handle) else {
-            throw .handleNamesNoAccount
-        }
-        return account
     }
 }
 

@@ -1,0 +1,22 @@
+# Acknowledgements
+
+## Fee account
+
+Each holder pays their own network fees from a small Stellar account that only their passkey unlocks.
+Two projects showed the way.
+
+- **[Manatee Wallet](https://github.com/lightsail-network/manatee-wallet)** by Lightsail Network (MIT).
+  Its *Relay account* pays a wallet's fees from a separate balance. Its rules are the model for ours: keep a
+  small balance, return the excess to the main account once the relay account has been quiet for a while,
+  and ask for a top-up when it runs low. See its
+  [README](https://github.com/lightsail-network/manatee-wallet/blob/main/README.md),
+  [`spec/formats.md`](https://github.com/lightsail-network/manatee-wallet/blob/main/spec/formats.md),
+  [`packages/chain/src/wallet/money.ts`](https://github.com/lightsail-network/manatee-wallet/blob/main/packages/chain/src/wallet/money.ts)
+  and [`app/src/wallet/real/relay.ts`](https://github.com/lightsail-network/manatee-wallet/blob/main/app/src/wallet/real/relay.ts).
+  Our thresholds are our own (5 XLM kept, excess of 1 XLM or more returned after 24 quiet ledgers).
+- **Ghostsig** derives a Stellar key from a passkey's PRF output: SLIP-10 ed25519 at the SEP-5 path
+  `m/44'/148'/0'`, in the style of SEP-52. The app uses the same derivation with its own PRF input
+  (`chimpdao:fee:v1`), and its tests pin vectors computed with Ghostsig's `deriveKey`.
+
+No code was copied from either project; the Swift is written for this app. If any is ever ported, its licence
+notice goes with it.

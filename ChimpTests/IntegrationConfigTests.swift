@@ -88,7 +88,7 @@ struct IntegrationConfigTests {
 
     @Test("Le swap n'interroge que les protocoles configurés, Soroswap d'abord")
     func swapAdaptersFollowTheConfig() {
-        let reader = SimulationReader(client: SorobanClient(config: config), source: config.feePayer)
+        let reader = SimulationReader(client: SorobanClient(config: config), source: config.legacyDeployer)
         func ids(_ integrations: IntegrationConfig?) -> [String] {
             ChainSwapService.swapAdapters(for: integrations, hub: nil, reader: reader).map(\.id)
         }

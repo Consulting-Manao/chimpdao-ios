@@ -2,7 +2,7 @@ import Foundation
 import stellarsdk
 
 /// Le vrai service du vault, sur le réseau de la session : tiroirs et cartes lus comme Envoyer (`ChainSendService`),
-/// vault lu et appels construits par `DeFindexAdapter`, signature par la carte, frais par le serveur de frais
+/// vault lu et appels construits par `DeFindexAdapter`, signature par la carte, frais par le compte de frais
 /// (`IntegrationCallClient`). Ne fait aucune crypto lui-même.
 ///
 /// L'arbre déclaré est signé avant toute simulation, par le Main account (ses cartes et passkeys) ou par la seule carte
@@ -18,20 +18,20 @@ final class ChainVaultService: VaultService {
     private let venue: YieldVenue?
     private let vaultConfig: IntegrationConfig.DeFindexVault?
     private let signer: ChipSigner
-    private let feeSigner: FeeSigner
+    private let payer: FeePayer
 
     init(
         session: AppSession,
         drawers: ChainSendService? = nil,
         signer: ChipSigner = NFCChipSigner(),
-        feeSigner: FeeSigner? = nil
+        payer: FeePayer? = nil
     ) {
         self.session = session
         config = session.config
         self.drawers = drawers ?? ChainSendService(session: session, signer: signer)
         client = SorobanClient(config: config)
         integrations = IntegrationCallClient(client: client, config: config)
-        let reader = SimulationReader(client: client, source: config.feePayer, cache: .shared)
+        let reader = SimulationReader(client: client, source: config.legacyDeployer, cache: .shared)
         // Un seul vault pour l'instant (décision du 2026-10-14) : le vault XLM de DeFindex.
         vaultConfig = config.integrations?.defindexVaults.first
         let assets = (try? SACClient.stellarAssets(config: config)) ?? []
@@ -45,7 +45,7 @@ final class ChainVaultService: VaultService {
         }
         adapter = venue.map { DeFindexAdapter(vaults: [$0], reader: reader) }
         self.signer = signer
-        self.feeSigner = feeSigner ?? WorkerFeeSigner(url: config.feeSignerURL)
+        self.payer = payer ?? FeeAccounts.live(config).payer
     }
 
     private func vault() throws -> (DeFindexAdapter, YieldVenue, SendAsset) {
@@ -139,7 +139,7 @@ final class ChainVaultService: VaultService {
         let (adapter, venue, asset) = try vault()
         // Juste avant une signature, l'état du vault et la position sont relus sur la chaîne, rien de `ReadCache`.
         ReadCache.shared.clear()
-        let source = try Account(accountId: config.feePayer, sequenceNumber: 0)
+        let source = try config.readAccount()
         let call: ContractCall
         let shown: SignedTerms
         switch draft.action {
@@ -263,7 +263,7 @@ final class ChainVaultService: VaultService {
         }
         let venue = try vault().1
         let trace = try Self.trace(of: prepared, integration: integration, asset: venue.asset.contract)
-        let hash = try await integrations.submit(integration, signed: approval, trace: trace, feeSigner: feeSigner, onProgress: onProgress)
+        let hash = try await integrations.submit(integration, signed: approval, trace: trace, feeSigner: try await session.feeAccount(payer), onProgress: onProgress)
         let value = try? await client.transactionReturnValue(hash)
         let receipt = VaultReceipt(
             summary: VaultSummary(prepared.draft), transactionHash: hash, sentAt: .now,

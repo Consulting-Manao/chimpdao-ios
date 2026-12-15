@@ -71,11 +71,11 @@ struct ContractLifetime {
     }
 
     /// La transaction qui prolonge l'instance et le code d'un contrat, simulée et assemblée (frais = loyer), non signée.
-    private func extensionTransaction(_ entry: Entry, source: String) async throws -> Transaction {
+    private func extensionTransaction(_ entry: Entry, source: Account) async throws -> Transaction {
         let operation = ExtendFootprintTTLOperation(ledgersToExpire: Self.extensionLedgers)
         let now = UInt64(Date().timeIntervalSince1970)
         let transaction = try Transaction(
-            sourceAccount: try await client.account(source), operations: [operation], memo: Memo.none,
+            sourceAccount: source, operations: [operation], memo: Memo.none,
             preconditions: TransactionPreconditions(timeBounds: TimeBounds(minTime: 0, maxTime: now + SorobanClient.transactionTimeout)),
             maxOperationFee: SorobanClient.inclusionFee
         )
@@ -87,12 +87,12 @@ struct ContractLifetime {
         return transaction
     }
 
-    /// Ce que coûterait la prolongation de chaque contrat, en XLM (simulation, rien n'est envoyé). Source : le payeur de
-    /// frais, un compte qui existe toujours (la simulation ne lit pas son solde).
+    /// Ce que coûterait la prolongation de chaque contrat, en XLM (simulation, rien n'est envoyé). La source n'est jamais
+    /// envoyée : la simulation ne lit ni son solde ni sa séquence.
     func estimate(_ entries: [Entry]) async throws -> [String: Decimal] {
         var costs: [String: Decimal] = [:]
         for entry in entries {
-            let transaction = try await extensionTransaction(entry, source: config.feePayer)
+            let transaction = try await extensionTransaction(entry, source: try config.readAccount())
             costs[entry.contract] = Decimal(transaction.fee) / 10_000_000
         }
         return costs
@@ -104,7 +104,7 @@ struct ContractLifetime {
         guard let admin = try keyStore.keyPair() else { throw FundingError.noAdminKey }
         var hashes: [String] = []
         for entry in entries {
-            let transaction = try await extensionTransaction(entry, source: admin.accountId)
+            let transaction = try await extensionTransaction(entry, source: try await client.account(admin.accountId))
             try transaction.sign(keyPair: admin, network: client.network)
             hashes.append(try await client.submitAndWait(transaction))
         }

@@ -8,8 +8,8 @@ import stellarsdk
 /// nommerait une adresse que plus personne ne sait déployer, et il faudrait en refaire une.
 ///
 /// Tout ce qu'elle contient est **public** : un sel, une adresse, un credential id, une clé publique,
-/// une adresse de compte de frais. Aucun secret — la clé privée de la passkey ne quitte
-/// jamais l'authentificateur.
+/// une adresse de compte de frais. Aucun secret : la clé privée de la passkey ne quitte jamais
+/// l'authentificateur, et la graine du compte de frais est dans le trousseau, pas dans la note.
 struct PasskeyBirthNote: Codable, Equatable, Sendable {
     /// Les 32 octets qui déterminent l'adresse. C'est lui qui rend la reprise possible.
     var salt: Data
@@ -18,8 +18,8 @@ struct PasskeyBirthNote: Codable, Equatable, Sendable {
     var credentialID: Data
     /// Point SEC1 de 65 octets.
     var publicKey: Data
-    /// Le compte de frais qui a servi à prédire l'adresse. S'il change, l'adresse change aussi : une
-    /// reprise sous un autre compte de frais déploierait **ailleurs**, et la passkey serait perdue.
+    /// Le compte de frais dérivé de cette passkey, qui déploie le compte : l'adresse en dépend. Une reprise qui
+    /// dériverait un autre compte de frais déploierait **ailleurs** ; elle est refusée.
     var feePayer: String
 
     var signer: PasskeySigner {
@@ -29,7 +29,7 @@ struct PasskeyBirthNote: Codable, Equatable, Sendable {
 
 /// Pourquoi une naissance a été refusée.
 enum PasskeyBirthError: Error, Equatable, LocalizedError {
-    /// Le compte de frais a changé depuis la note : l'adresse ne serait plus la même (§5.8).
+    /// La passkey ne redonne plus le compte de frais de la note : l'adresse ne serait plus la même (§5.8).
     case feePayerChanged(noted: String, now: String)
     /// L'adresse prédite ne correspond plus à celle de la note, sel identique. Jamais vu en pratique :
     /// signifie que la prédiction elle-même a changé.
@@ -63,7 +63,9 @@ enum PasskeyBirthError: Error, Equatable, LocalizedError {
 enum PasskeyBirthStep: Int, CaseIterable, Sendable {
     /// Créer la passkey : c'est là que la feuille du système et Face ID apparaissent.
     case passkey
-    /// Déployer le compte, aux frais du Worker.
+    /// Attendre les XLM du compte de frais : l'écran montre son adresse.
+    case funding
+    /// Déployer le compte, payé par le compte de frais.
     case deploying
     /// Relire la chaîne : `has_passkey` doit répondre vrai.
     case confirming
@@ -79,23 +81,22 @@ struct PasskeyAccountBirthResult: Equatable, Sendable {
     let resumed: Bool
 }
 
-/// Faire naître un Main account dont le seul signataire est une passkey (§5.8), de bout en bout et
-/// **reprenable**.
+/// Faire naître un Main account avec une passkey (§5.8), de bout en bout et **reprenable**.
 ///
-/// L'ordre compte. La passkey est créée avant le déploiement, parce que le constructeur a besoin de sa
-/// clé publique ; donc la note est écrite **avant** d'envoyer quoi que ce soit, et effacée seulement
-/// une fois que la chaîne confirme. Entre les deux, rien n'est perdu : le sel suffit à tout refaire,
-/// et le déploiement est idempotent sur le sel.
+/// L'ordre compte, et il est imposé par le compte de frais : il se dérive de la passkey (sortie PRF), et c'est lui qui
+/// déploie, donc l'adresse n'est connue qu'**après** la passkey. D'où une poignée qui ne porte que le sel (32 octets) :
+/// une connexion retrouve le compte en redérivant le compte de frais. Ensuite la note est écrite, **avant** que quoi
+/// que ce soit parte, et effacée seulement une fois que la chaîne confirme. Entre les deux, l'attente des XLM peut durer
+/// des jours : une reprise y retombe sans nouvelle passkey, et le déploiement est idempotent sur le sel.
 ///
-/// Les frais passent par le `FeeSigner` habituel : l'app ne détient aucune clé, et la naissance d'un
-/// compte sans carte n'en demande pas plus qu'avec.
+/// Une naissance avec carte (`OnboardingModel`, la carte tapée d'abord) prend le même chemin jusqu'au compte de frais
+/// financé (`feePasskey`, `waitForFunds`), avec le sel de la carte ; son déploiement est celui de `AccountCreator`.
 @MainActor
 struct PasskeyAccountBirth {
     let accounts: ChimpAccountClient
     let client: SorobanClient
     let config: ChimpNetworkConfig
     let authenticator: any PasskeyAuthenticator
-    let feeSigner: FeeSigner
     /// Lecture de la flotte, pour refuser une naissance sur du code que personne n'a publié.
     let fleetReader: FleetReading
     /// Lit et écrit la note. Le magasin local de l'app en vrai, un faux dans les tests.
@@ -103,38 +104,70 @@ struct PasskeyAccountBirth {
     let writeNote: @MainActor (PasskeyBirthNote?) throws -> Void
     /// Appelé à chaque étape franchie. Par défaut, rien.
     var onStep: @MainActor (PasskeyBirthStep) -> Void = { _ in }
+    /// L'adresse du compte de frais à financer, dès qu'elle est connue et qu'il est vide.
+    var onFunding: @MainActor (String) -> Void = { _ in }
+    /// Entre deux lectures du compte de frais pendant l'attente des XLM.
+    var fundingPoll: Duration = .seconds(5)
 
     /// Crée le compte, ou reprend une création interrompue. Sûr à rappeler : il ne déploie jamais deux fois.
     func run() async throws -> PasskeyAccountBirthResult {
-        // La tête de la flotte : c'est le seul code dont on sait qu'il gère les passkeys. L'adresse
-        // n'en dépend pas (elle ne tient qu'au payeur de frais et au
-        // sel), donc la relire à une reprise est sans danger.
+        // La tête de la flotte : le seul code dont on sait qu'il gère les passkeys. L'adresse n'en dépend pas (elle
+        // ne tient qu'au compte de frais et au sel), donc la relire à une reprise est sans danger.
         let wasmHash = try await birthWasmHash()
-        let note = try readNote()
-        let prepared: PasskeyBirthNote
-        if let note {
-            prepared = try prepare(resuming: note)
-        } else {
-            prepared = try await create()
+        let (note, fee, resumed) = try await feePasskey(salt: nil)
+        try await waitForFunds(fee)
+        return try await finish(note, fee: fee, wasmHash: wasmHash, resumed: resumed)
+    }
+
+    // MARK: La passkey et son compte de frais
+
+    /// La passkey d'une naissance et son compte de frais : celle de la note s'il y en a une (pour une carte, avec le
+    /// même sel), sinon une nouvelle, avec `salt` (la carte) ou un sel tiré au hasard.
+    func feePasskey(salt: Data?) async throws -> (note: PasskeyBirthNote, fee: FeeAccount, resumed: Bool) {
+        if let note = try readNote(), salt == nil || note.salt == salt {
+            return (note, try await resume(note), true)
         }
-        return try await finish(prepared, wasmHash: wasmHash, resumed: note != nil)
+        onStep(.passkey)
+        let salt = salt ?? Self.randomSalt()
+        let registration = try await authenticator.createPasskey(userHandle: salt, displayName: Self.displayName)
+        guard registration.relyingPartyIDHash == PasskeyWebAuthn.relyingPartyIDHash() else {
+            throw PasskeyError.invalid("the new passkey belongs to a different site")
+        }
+        // Certains authentificateurs ne rendent la sortie PRF qu'à une assertion (Ghostsig fait de même).
+        let prf: Data
+        if let output = registration.prfOutput { prf = output } else { prf = try await prfOutput(credentialID: registration.credentialID) }
+        let seed = FeeKey.seed(prf: prf)
+        let keyPair = try FeeKey.keyPair(seed: seed)
+        let account = try accounts.predictedAddress(salt: salt, deployer: keyPair.accountId)
+        try FeeKeyStore.save(seed: seed, for: account)
+        let note = PasskeyBirthNote(
+            salt: salt, account: account, credentialID: registration.credentialID,
+            publicKey: registration.publicKey, feePayer: keyPair.accountId
+        )
+        // Écrite **avant** tout envoi : à partir d'ici, une coupure ne perd plus rien.
+        try writeNote(note)
+        return (note, FeeAccount(keyPair: keyPair, network: config.network), false)
     }
 
-    // MARK: Les deux entrées
-
-    /// Reprise : on ne redemande **pas** de passkey, on reprend celle de la note. On vérifie d'abord
-    /// que l'adresse qu'elle nomme est toujours celle que son sel prédit.
-    private func prepare(resuming note: PasskeyBirthNote) throws -> PasskeyBirthNote {
-        try Self.checkResumable(note, feePayer: config.feePayer, predicted: try accounts.predictedAddress(salt: note.salt))
-        return note
+    /// Reprise : pas de nouvelle passkey. Le compte de frais vient du trousseau, ou de la passkey de la note (un autre
+    /// téléphone, une réinstallation), et doit redonner l'adresse de la note.
+    private func resume(_ note: PasskeyBirthNote) async throws -> FeeAccount {
+        let fees = FeeAccounts(config: config, authenticator: authenticator)
+        var fee = fees.known(for: note.account)
+        if fee == nil { fee = try fees.remember(prf: try await prfOutput(credentialID: note.credentialID), for: note.account) }
+        guard let fee else { throw FeeAccountError.noPRF }
+        try Self.checkResumable(note, feePayer: fee.address, predicted: try accounts.predictedAddress(salt: note.salt, deployer: fee.address))
+        return fee
     }
 
-    /// La décision pure de la reprise, sans réseau : la note est-elle encore valable ici ?
-    ///
-    /// Une reprise n'est sûre que sous le **même** compte de frais, parce que l'adresse est
-    /// `predict(compte de frais, sel)`. Si le réseau en a changé, redéployer enverrait le compte à une
-    /// autre adresse que celle que la passkey porte dans sa poignée : on refuse et on le dit, au lieu
-    /// de déployer ailleurs (§5.8).
+    private func prfOutput(credentialID: Data) async throws -> Data {
+        let assertion = try await authenticator.assertion(challenge: Self.randomSalt(), allowedCredentialIDs: [credentialID], prf: FeeKey.prfInput)
+        guard let prf = assertion.prfOutput else { throw FeeAccountError.noPRF }
+        return prf
+    }
+
+    /// La décision pure de la reprise, sans réseau : la passkey redonne-t-elle le compte de frais et l'adresse de la
+    /// note ? Sinon, redéployer enverrait le compte à une autre adresse que celle qu'elle a annoncée (§5.8).
     static func checkResumable(_ note: PasskeyBirthNote, feePayer: String, predicted: String) throws(PasskeyBirthError) {
         guard note.feePayer == feePayer else {
             throw .feePayerChanged(noted: note.feePayer, now: feePayer)
@@ -144,52 +177,38 @@ struct PasskeyAccountBirth {
         }
     }
 
+    /// Attend que le compte de frais existe. Sur testnet, friendbot l'ouvre (demandé à part, sans retenir l'attente) ;
+    /// sur mainnet, la personne y envoie des XLM.
+    func waitForFunds(_ fee: FeeAccount) async throws {
+        guard try await client.feeAccountState(fee.address) == nil else { return }
+        onStep(.funding)
+        onFunding(fee.address)
+        if let request = config.friendbotRequest(for: fee.address) {
+            Task.detached { _ = try? await URLSession.shared.data(for: request) }
+        }
+        repeat { try await Task.sleep(for: fundingPoll) } while try await client.feeAccountState(fee.address) == nil
+    }
+
+    // MARK: Déployer et confirmer
+
+    private func finish(_ note: PasskeyBirthNote, fee: FeeAccount, wasmHash: String, resumed: Bool) async throws -> PasskeyAccountBirthResult {
+        let signer = note.signer
+        onStep(.deploying)
+        let (address, hash) = try await accounts.ensureAccount(passkeys: [signer], salt: note.salt, wasmHash: wasmHash, fee: fee)
+        // La chaîne décide : tant qu'elle n'a pas confirmé, la note reste.
+        onStep(.confirming)
+        guard try await accounts.hasPasskey(account: address, key: signer.publicKey, source: try config.readAccount()) else {
+            throw PasskeyBirthError.passkeyNotOnChain(account: address)
+        }
+        try writeNote(nil)
+        return PasskeyAccountBirthResult(account: address, signer: signer, transactionHash: hash, resumed: resumed)
+    }
+
     /// La décision pure du code de naissance, à partir d'une flotte déjà lue.
     static func checkWasmRecognised(fleet: Fleet, hash: String) throws(PasskeyBirthError) {
         guard ContractUpdates.birthRecognised(target: fleet.account, hash: hash) else {
             throw .wasmNotRecognised(hash)
         }
-    }
-
-    /// Première fois : vérifier le code, tirer un sel, prédire l'adresse, créer la passkey, écrire la note.
-    private func create() async throws -> PasskeyBirthNote {
-        onStep(.passkey)
-        let salt = Self.randomSalt()
-        let account = try accounts.predictedAddress(salt: salt)
-        let handle = try PasskeyWebAuthn.userHandle(salt: salt, account: account)
-        let registration = try await authenticator.createPasskey(userHandle: handle, displayName: Self.displayName)
-
-        guard registration.relyingPartyIDHash == PasskeyWebAuthn.relyingPartyIDHash() else {
-            throw PasskeyError.invalid("the new passkey belongs to a different site")
-        }
-        let note = PasskeyBirthNote(
-            salt: salt,
-            account: account,
-            credentialID: registration.credentialID,
-            publicKey: registration.publicKey,
-            feePayer: config.feePayer
-        )
-        // Écrite **avant** le déploiement : à partir d'ici, une coupure ne perd plus rien.
-        try writeNote(note)
-        return note
-    }
-
-    // MARK: Déployer et confirmer
-
-    private func finish(_ note: PasskeyBirthNote, wasmHash: String, resumed: Bool) async throws -> PasskeyAccountBirthResult {
-        let signer = note.signer
-        onStep(.deploying)
-        let (address, hash) = try await accounts.ensureAccount(
-            passkeys: [signer], salt: note.salt, wasmHash: wasmHash, feeSigner: feeSigner
-        )
-        // La chaîne décide : tant qu'elle n'a pas confirmé, la note reste.
-        onStep(.confirming)
-        let source = try await client.account(config.feePayer)
-        guard try await accounts.hasPasskey(account: address, key: signer.publicKey, source: source) else {
-            throw PasskeyBirthError.passkeyNotOnChain(account: address)
-        }
-        try writeNote(nil)
-        return PasskeyAccountBirthResult(account: address, signer: signer, transactionHash: hash, resumed: resumed)
     }
 
     /// Le code sur lequel faire naître : la tête publiée par la flotte.

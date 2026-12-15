@@ -30,6 +30,8 @@ final class PasskeyOnboardingModel: FirstNameEditing {
     /// Étape atteinte, pour l'afficher. La dernière atteinte est gardée même après un échec, pour
     /// montrer *où* ça a cassé plutôt qu'une liste vierge.
     private(set) var step: PasskeyBirthStep?
+    /// Le compte de frais à financer, pendant l'attente de ses XLM.
+    private(set) var fundingAddress: String?
 
     private let session: AppSession
     private let authenticator: any PasskeyAuthenticator
@@ -60,22 +62,10 @@ final class PasskeyOnboardingModel: FirstNameEditing {
     func create() async {
         phase = .working
         step = nil
-        let config = session.config
-        let client = SorobanClient(config: config)
-        let birth = PasskeyAccountBirth(
-            accounts: ChimpAccountClient(client: client, config: config),
-            client: client,
-            config: config,
-            authenticator: authenticator,
-            feeSigner: WorkerFeeSigner(url: config.feeSignerURL),
-            fleetReader: ChainFleetReader(
-                reader: SimulationReader(client: client, source: config.feePayer),
-                factory: config.contracts.factory
-            ),
-            readNote: { [session] in session.passkeyBirthNote },
-            writeNote: { [session] in try session.savePasskeyBirthNote($0) },
-            onStep: { [weak self] in self?.step = $0 }
-        )
+        fundingAddress = nil
+        var birth = PasskeyAccountBirth.live(session: session, authenticator: authenticator)
+        birth.onStep = { [weak self] in self?.step = $0 }
+        birth.onFunding = { [weak self] in self?.fundingAddress = $0 }
         do {
             let born = try await birth.run()
             try session.signIn(account: born.account, passkeys: [born.signer], firstName: trimmedFirstName)
@@ -161,6 +151,7 @@ extension PasskeyOnboardingModel {
     static func label(_ step: PasskeyBirthStep) -> LocalizedStringKey {
         switch step {
         case .passkey: "Setting up Face ID"
+        case .funding: "Activating your fee account"
         case .deploying: "Opening your account"
         case .confirming: "Checking it's really yours"
         }
@@ -258,6 +249,8 @@ struct PasskeyCreatingView: View {
                     })
                     if let failure = model.failure {
                         ChimpySays(text: untranslated(failure), pose: .head)
+                    } else if model.step == .funding, let address = model.fundingAddress {
+                        FeeAccountFundingView(address: address)
                     } else {
                         ChimpySays(text: "Hang on, I'm setting everything up. It takes a few seconds.", pose: .banana)
                     }

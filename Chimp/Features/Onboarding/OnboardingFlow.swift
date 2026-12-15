@@ -171,14 +171,17 @@ extension OnboardingModel {
         )
     }
 
-    /// Cérémonie réelle : NFC, réseau de la session, serveur de frais. En Debug et Testing, la répétition à blanc est proposée en plus.
+    /// Cérémonie réelle : NFC, réseau de la session, passkey et compte de frais. En Debug et Testing, la répétition à blanc est proposée en plus.
     private static func liveSetup(choice: CardChoice, session: AppSession) throws -> AccountSetupModel {
         let service = ChainAccountSetupService(config: session.config)
         let creator = AccountCreator(chain: ChainAccountCreation(config: session.config))
+        let fees = PasskeyAccountBirth.cardFees(session: session)
         #if CHIMP_ADMIN
-        return try AccountSetupModel(choice: choice, service: service, creator: creator, signer: NFCChipSigner(), session: session, rehearsal: service)
+        return try AccountSetupModel(
+            choice: choice, service: service, creator: creator, signer: NFCChipSigner(), session: session, rehearsal: service, feeSetup: fees
+        )
         #else
-        return try AccountSetupModel(choice: choice, service: service, creator: creator, signer: NFCChipSigner(), session: session)
+        return try AccountSetupModel(choice: choice, service: service, creator: creator, signer: NFCChipSigner(), session: session, feeSetup: fees)
         #endif
     }
 }

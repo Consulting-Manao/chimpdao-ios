@@ -57,7 +57,7 @@ struct ChainOnboardingService: OnboardingService {
     /// Soldes XLM et USDC de la Pocket, en unités de l'actif. `nil` si un solde n'a rendu aucune valeur.
     private func pocketBalances(_ pocket: String) async throws -> [AssetAmount]? {
         let client = SorobanClient(config: config)
-        let source = try await client.account(config.feePayer)
+        let source = try config.readAccount()
         let sac = SACClient(client: client)
         let assets = [
             Asset(type: AssetType.ASSET_TYPE_NATIVE)!,

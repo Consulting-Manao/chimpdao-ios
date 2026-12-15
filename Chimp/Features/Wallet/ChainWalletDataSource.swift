@@ -186,7 +186,7 @@ final class ChainWalletReader: WalletChain {
     /// Compte source des simulations : le payeur de frais, sans lire sa séquence (une simulation ne la consomme ni ne la
     /// vérifie ; même choix que Swap, Grow et l'oracle). Un aller-retour réseau de moins avant chaque Wallet.
     private func source() throws -> Account {
-        try Account(accountId: config.feePayer, sequenceNumber: 0)
+        try config.readAccount()
     }
 
     /// Gardées comme les soldes (le terminal ne garde que soldes, Pocket et positions) : une carte ajoutée ou retirée

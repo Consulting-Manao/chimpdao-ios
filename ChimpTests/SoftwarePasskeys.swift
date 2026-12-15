@@ -6,6 +6,8 @@ import Foundation
 @MainActor
 final class SoftwarePasskeys: PasskeyAuthenticator {
     private var keys: [Data: P256.Signing.PrivateKey] = [:]
+    /// Le `user.id` de chaque passkey créée, rendu à l'assertion comme le fait iOS.
+    private var handles: [Data: Data] = [:]
     /// La passkey qui répond quand plusieurs sont permises ; sinon la première.
     var answerWith: Data?
     private(set) var signedWith: [Data] = []
@@ -22,14 +24,17 @@ final class SoftwarePasskeys: PasskeyAuthenticator {
         let key = P256.Signing.PrivateKey()
         let credentialID = Data((0..<16).map { _ in UInt8.random(in: 0...255) })
         keys[credentialID] = key
+        handles[credentialID] = userHandle
         return PasskeyAttestation.Registration(
             publicKey: key.publicKey.x963Representation, credentialID: credentialID,
-            relyingPartyIDHash: PasskeyWebAuthn.relyingPartyIDHash()
+            relyingPartyIDHash: PasskeyWebAuthn.relyingPartyIDHash(), prfOutput: prfOutput(key, FeeKey.prfInput)
         )
     }
 
-    func assertion(challenge: Data, allowedCredentialIDs: [Data]) async throws(PasskeyError) -> PasskeyAssertion {
-        let allowed = allowedCredentialIDs.compactMap { id in keys[id].map { (id, $0) } }
+    func assertion(challenge: Data, allowedCredentialIDs: [Data], prf: Data?) async throws(PasskeyError) -> PasskeyAssertion {
+        // Liste vide : la connexion découvrable, où toutes les passkeys de l'authentificateur sont proposées.
+        let ids = allowedCredentialIDs.isEmpty ? Array(keys.keys) : allowedCredentialIDs
+        let allowed = ids.compactMap { id in keys[id].map { (id, $0) } }
         guard let (credentialID, key) = allowed.first(where: { $0.1.publicKey.x963Representation == answerWith }) ?? allowed.first else {
             throw .invalid("no allowed passkey on this authenticator")
         }
@@ -41,7 +46,13 @@ final class SoftwarePasskeys: PasskeyAuthenticator {
         signedWith.append(key.publicKey.x963Representation)
         return PasskeyAssertion(
             credentialID: credentialID, authenticatorData: authenticatorData, clientDataJSON: clientDataJSON,
-            signature: try PasskeyWebAuthn.lowSSignature(fromDER: der), userHandle: nil
+            signature: try PasskeyWebAuthn.lowSSignature(fromDER: der), userHandle: handles[credentialID],
+            prfOutput: prf.map { prfOutput(key, $0) }
         )
+    }
+
+    /// Comme un authentificateur : un secret par passkey, la même sortie pour la même entrée.
+    private func prfOutput(_ key: P256.Signing.PrivateKey, _ input: Data) -> Data {
+        Data(HMAC<SHA256>.authenticationCode(for: input, using: SymmetricKey(data: key.rawRepresentation)))
     }
 }

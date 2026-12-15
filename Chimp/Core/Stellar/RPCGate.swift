@@ -6,8 +6,7 @@ import Foundation
 /// affichait « isn't answering » jusqu'au Retry.
 ///
 /// Une seule porte pour tout le RPC. Au plus `inFlightLimit` requêtes en vol : une rafale part par vagues au lieu de
-/// partir d'un bloc, à la première lecture comme à la réouverture. Après un 429, la porte reste fermée le délai demandé (celui
-/// du serveur de frais, `WorkerFeeSigner.retryDelay`) puis la même requête repart. Une requête attend au plus
+/// partir d'un bloc, à la première lecture comme à la réouverture. Après un 429, la porte reste fermée le délai demandé (`retryDelay`) puis la même requête repart. Une requête attend au plus
 /// `waitBudget` après son entrée (file et 429 compris), puis a `SorobanClient.callTimeout` pour son aller-retour : la
 /// session de l'app lui laisse les deux (`sessionTimeout`). Le délai de la session court dès l'entrée dans la porte
 /// (vérifié : URLSession le compte aussi pour un `URLProtocol`) ; avec 15 s seulement, une rafale en file tombait en
@@ -43,6 +42,14 @@ actor RPCGate {
         self.now = now
     }
 
+    /// `retry-after` n'est pris que s'il vaut plus de 0 (plafonné à 10 s) ; absent, nul ou illisible : 5 s.
+    nonisolated static func retryDelay(retryAfter: String?) -> Duration {
+        guard let value = retryAfter.flatMap({ Double($0.trimmingCharacters(in: .whitespaces)) }), value > 0, value.isFinite else {
+            return .seconds(5)
+        }
+        return .milliseconds(Int(min(value, 10) * 1000))
+    }
+
     func send(_ request: URLRequest) async throws -> (Data, URLResponse) {
         let deadline = now() + Self.waitBudget
         // Une place libérée passe directement à la requête suivante (`inFlight` ne bouge pas).
@@ -52,7 +59,7 @@ actor RPCGate {
             if let opensAt, opensAt > now() { try await sleep(opensAt - now()) }
             let (data, response) = try await transport(request)
             guard let http = response as? HTTPURLResponse, http.statusCode == 429 else { return (data, response) }
-            let reopen = max(opensAt ?? now(), now() + WorkerFeeSigner.retryDelay(retryAfter: http.value(forHTTPHeaderField: "retry-after")))
+            let reopen = max(opensAt ?? now(), now() + Self.retryDelay(retryAfter: http.value(forHTTPHeaderField: "retry-after")))
             guard reopen <= deadline else { return (data, response) }
             opensAt = reopen
         }

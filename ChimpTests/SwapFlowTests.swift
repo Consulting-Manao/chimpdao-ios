@@ -435,7 +435,7 @@ struct SwapFlowTests {
         #expect(model.canTryAgain)
     }
 
-    /// Revue de sécurité F3, partie 2 : signature retenue par le serveur de frais, puis « Try again ».
+    /// Revue de sécurité F3, partie 2 : signature partie sans réponse, puis « Try again ».
     @Test("F3 : swap retenu puis « Try again » : la même autorisation est renvoyée, une seule exécution possible")
     func withheldThenTryAgain() async throws {
         let (model, service) = await reviewReady(result: .withheld)

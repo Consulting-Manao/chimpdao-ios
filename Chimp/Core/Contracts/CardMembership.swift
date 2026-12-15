@@ -59,7 +59,7 @@ struct CardMembershipClient {
     /// prendre la carte d'un autre compte (« There is no safe default »). Sur une Pocket, `has_card` « trappe » : c'est
     /// une réponse (« pas un compte »), pas une panne.
     func checkAddable(_ key: ChipPublicKey, to account: String) async throws -> AddableCard {
-        let source = try await client.account(config.feePayer)
+        let source = try config.readAccount()
         let state = try await ChainCardResolver.readCardState(
             key, source: try PocketClient.copy(source),
             factory: PocketFactoryClient(client: client, contract: config.contracts.factory),
@@ -93,12 +93,12 @@ struct CardMembershipClient {
         )
     }
 
-    /// Après le tap : signature posée, simulation (`recovery_id`), frais par le serveur de frais, envoi. Renvoie le hash.
+    /// Après le tap : signature posée, simulation (`recovery_id`), frais par le compte de frais, envoi. Renvoie le hash.
     func submitLink(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve,
-                    signed: ChipSignedDigest, feeSigner: FeeSigner) async throws -> String {
+                    signed: ChipSignedDigest, feeSigner: FeeAccount) async throws -> String {
         let prepared = try await PocketClient(client: client).prepareSigned(
             declared: declared, pocket: pocket, function: "set_owner", arguments: try PocketClient.setOwnerArguments(newOwner: account),
-            curve: curve, signed: signed, feePayer: config.feePayer
+            curve: curve, signed: signed, source: try await client.source(paidBy: feeSigner)
         )
         return try await client.refitAndSubmit(prepared.transaction, feeSigner: feeSigner)
     }
@@ -121,10 +121,10 @@ struct CardMembershipClient {
     }
 
     /// Après `set_owner` : la politique `Manual`, puis `apply_upgrade_policy`, sans signature.
-    func submitPolicy(_ declared: DeclaredAuthorization, pocket: String, curve: ChipCurve, signed: ChipSignedDigest, feeSigner: FeeSigner) async throws {
+    func submitPolicy(_ declared: DeclaredAuthorization, pocket: String, curve: ChipCurve, signed: ChipSignedDigest, feeSigner: FeeAccount) async throws {
         let prepared = try await PocketClient(client: client).prepareSigned(
             declared: declared, pocket: pocket, function: "set_upgrade_policy", arguments: Self.manualPolicyArguments,
-            curve: curve, signed: signed, feePayer: config.feePayer
+            curve: curve, signed: signed, source: try await client.source(paidBy: feeSigner)
         )
         _ = try await client.refitAndSubmit(prepared.transaction, feeSigner: feeSigner)
         try await ContractUpdateClient(client: client, config: config).applyUpgradePolicy(pocket, feeSigner: feeSigner)
@@ -151,7 +151,7 @@ struct CardMembershipClient {
 
     /// Avant l'approbation : cartes et passkeys du compte, puis l'entrée `add_card` déclarée.
     func prepareAddCard(account: String, newCard: ChipPublicKey, curve: ChipCurve) async throws -> PreparedAddCard {
-        var approvers = try await accounts.approvers(account: account, source: try await client.account(config.feePayer))
+        var approvers = try await accounts.approvers(account: account, source: try config.readAccount())
         approvers.cards.removeAll { $0 == newCard }
         let authorization = try await AuthorizedCall.declare(
             try SorobanAuth.contractInvocation(contract: account, function: "add_card", arguments: Self.addCardArguments(publicKey: newCard, curve: curve)),
@@ -167,11 +167,11 @@ struct CardMembershipClient {
         SorobanAuth.needsRefresh(expirationLedger: prepared.authorization.expirationLedger, currentLedger: try await client.latestLedger())
     }
 
-    /// Après l'approbation : elle va dans l'entrée (`AuthorizedCall.assembled`), frais par le serveur de frais, envoi.
+    /// Après l'approbation : elle va dans l'entrée (`AuthorizedCall.assembled`), frais par le compte de frais, envoi.
     /// Renvoie le hash.
-    func submitAddCard(_ prepared: PreparedAddCard, signed: Approval, feeSigner: FeeSigner) async throws -> String {
+    func submitAddCard(_ prepared: PreparedAddCard, signed: Approval, feeSigner: FeeAccount) async throws -> String {
         let transaction = try await AuthorizedCall.assembled(
-            client: client, source: try await client.account(config.feePayer),
+            client: client, source: try await client.source(paidBy: feeSigner),
             contract: prepared.account, function: "add_card",
             arguments: Self.addCardArguments(publicKey: prepared.newCard, curve: prepared.newCurve),
             entry: prepared.authorization.entry, approval: signed, approvers: prepared.approvers
@@ -209,7 +209,7 @@ struct CardMembershipClient {
     /// Avant l'approbation : cartes et passkeys du compte (la carte doit y être, et ne pas être le dernier signataire :
     /// `LastSigner`), puis l'entrée `remove_card` déclarée. Rien n'est signé ni envoyé.
     func prepareRemoveCard(account: String, card: ChipPublicKey, signer: RemovalSigner) async throws -> PreparedRemoveCard {
-        let members = try await accounts.approvers(account: account, source: try await client.account(config.feePayer))
+        let members = try await accounts.approvers(account: account, source: try config.readAccount())
         let accepted = try Self.removalApprovers(members, card: card, signer: signer)
         let authorization = try await AuthorizedCall.declare(
             try SorobanAuth.contractInvocation(contract: account, function: "remove_card", arguments: Self.removeCardArguments(publicKey: card)),
@@ -236,11 +236,11 @@ struct CardMembershipClient {
     }
 
     /// Après l'approbation : elle va dans l'entrée (`AuthorizedCall.assembled`, refusée sans rien envoyer si elle ne vient
-    /// pas de `approvers`), frais par le serveur de frais, envoi. Renvoie le hash.
-    func submitRemoveCard(_ prepared: PreparedRemoveCard, signed: Approval, feeSigner: FeeSigner) async throws -> String {
+    /// pas de `approvers`), frais par le compte de frais, envoi. Renvoie le hash.
+    func submitRemoveCard(_ prepared: PreparedRemoveCard, signed: Approval, feeSigner: FeeAccount) async throws -> String {
         do {
             let transaction = try await AuthorizedCall.assembled(
-                client: client, source: try await client.account(config.feePayer),
+                client: client, source: try await client.source(paidBy: feeSigner),
                 contract: prepared.account, function: "remove_card",
                 arguments: Self.removeCardArguments(publicKey: prepared.removedCard),
                 entry: prepared.authorization.entry, approval: signed, approvers: prepared.approvers
@@ -266,10 +266,10 @@ struct CardMembershipClient {
     // MARK: Relectures
 
     func pocketOwner(_ pocket: String) async throws -> String {
-        try await PocketClient(client: client).owner(of: pocket, source: try await client.account(config.feePayer))
+        try await PocketClient(client: client).owner(of: pocket, source: try config.readAccount())
     }
 
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool {
-        try await accounts.hasCard(account: account, publicKey: publicKey, source: try await client.account(config.feePayer))
+        try await accounts.hasCard(account: account, publicKey: publicKey, source: try config.readAccount())
     }
 }

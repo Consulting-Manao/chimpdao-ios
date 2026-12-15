@@ -11,22 +11,22 @@ struct PasskeySignInTests {
 
     // MARK: La poignée nomme le compte, et rien d'autre ne le dit
 
-    @Test func aSixtyFourByteHandleNamesItsAccount() throws {
-        let handle = try PasskeyWebAuthn.userHandle(salt: Data(repeating: 0x5a, count: 32), account: account)
-        #expect(try PasskeySignIn.account(ofUserHandle: handle) == account)
+    /// Les deux poignées : `salt ‖ compte` (passkey ajoutée à un compte qui existe) nomme son compte ; le sel seul
+    /// (naissance) le fait nommer par le compte de frais que la passkey dérive, et sans sortie PRF rien n'est deviné.
+    @Test func bothHandlesNameTheirAccount() throws {
+        let salt = Data(repeating: 0x5a, count: 32)
+        let handle = try PasskeyWebAuthn.userHandle(salt: salt, account: account)
+        #expect(try PasskeySignIn.account(ofUserHandle: handle, feeAccount: nil, network: .testnet) == account)
+        let fee = "GCCEZQBG5KTHWXPU3FJWHWISNIUHENXKXZKY4QMVA4BL3ZRLGIBPLRFY"
+        #expect(try PasskeySignIn.account(ofUserHandle: salt, feeAccount: fee, network: .testnet)
+            == ChimpAccountClient.predictedAddress(deployer: fee, salt: salt, network: .testnet))
+        #expect(throws: FeeAccountError.noPRF) { try PasskeySignIn.account(ofUserHandle: salt, feeAccount: nil, network: .testnet) }
     }
 
-    /// Une passkey d'une autre app : sa poignée n'a pas nos 64 octets.
-    @Test(arguments: [0, 32, 63, 65, 128]) func aHandleOfAnotherShapeIsRefused(length: Int) {
+    /// Une passkey d'une autre app, ou sans poignée : on ne devine pas le compte.
+    @Test(arguments: [0, 31, 63, 65, 128]) func aHandleOfAnotherShapeIsRefused(length: Int) {
         #expect(throws: PasskeySignInError.notOurPasskey) {
-            try PasskeySignIn.account(ofUserHandle: Data(repeating: 0x11, count: length))
-        }
-    }
-
-    /// Aucune poignée du tout (l'authentificateur n'en rend pas) : on ne devine pas le compte.
-    @Test func noHandleAtAllIsRefused() {
-        #expect(throws: PasskeySignInError.notOurPasskey) {
-            try PasskeySignIn.account(ofUserHandle: nil)
+            try PasskeySignIn.account(ofUserHandle: length == 0 ? nil : Data(repeating: 0x11, count: length), feeAccount: nil, network: .testnet)
         }
     }
 

@@ -15,7 +15,7 @@ protocol AddCardService {
     func declarePolicy(pocket: String) async throws -> DeclaredAuthorization?
     func latestLedger() async throws -> UInt32
     /// Envoie `set_upgrade_policy(Manual)` puis son apply, une fois `set_owner` parti.
-    func submitPolicy(_ declared: DeclaredAuthorization, pocket: String, curve: ChipCurve, signed: ChipSignedDigest) async throws
+    func submitPolicy(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve, signed: ChipSignedDigest) async throws
     /// Envoie `set_owner` ; renvoie le hash.
     func submitLink(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve, signed: ChipSignedDigest) async throws -> String
     func pocketOwner(_ pocket: String) async throws -> String
@@ -27,14 +27,14 @@ protocol AddCardService {
     func submitAddCard(_ prepared: CardMembershipClient.PreparedAddCard, signed: Approval) async throws -> String
 }
 
-/// Branché sur `Core/` : lectures et simulations sur le réseau de la session, envois **uniquement** via le serveur de frais.
+/// Branché sur `Core/` : lectures et simulations sur le réseau de la session, envois **uniquement** par le compte de frais.
 struct ChainAddCardService: AddCardService {
     let config: ChimpNetworkConfig
-    let feeSigner: FeeSigner
+    let payer: FeePayer
 
-    init(config: ChimpNetworkConfig, feeSigner: FeeSigner? = nil) {
+    init(config: ChimpNetworkConfig, payer: FeePayer? = nil) {
         self.config = config
-        self.feeSigner = feeSigner ?? WorkerFeeSigner(url: config.feeSignerURL)
+        self.payer = payer ?? FeeAccounts.live(config).payer
     }
 
     private var membership: CardMembershipClient { CardMembershipClient(client: SorobanClient(config: config), config: config) }
@@ -64,12 +64,12 @@ struct ChainAddCardService: AddCardService {
         try await SorobanClient(config: config).latestLedger()
     }
 
-    func submitPolicy(_ declared: DeclaredAuthorization, pocket: String, curve: ChipCurve, signed: ChipSignedDigest) async throws {
-        try await membership.submitPolicy(declared, pocket: pocket, curve: curve, signed: signed, feeSigner: feeSigner)
+    func submitPolicy(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve, signed: ChipSignedDigest) async throws {
+        try await membership.submitPolicy(declared, pocket: pocket, curve: curve, signed: signed, feeSigner: try await payer(account))
     }
 
     func submitLink(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve, signed: ChipSignedDigest) async throws -> String {
-        try await membership.submitLink(declared, pocket: pocket, account: account, curve: curve, signed: signed, feeSigner: feeSigner)
+        try await membership.submitLink(declared, pocket: pocket, account: account, curve: curve, signed: signed, feeSigner: try await payer(account))
     }
 
     func pocketOwner(_ pocket: String) async throws -> String {
@@ -89,7 +89,7 @@ struct ChainAddCardService: AddCardService {
     }
 
     func submitAddCard(_ prepared: CardMembershipClient.PreparedAddCard, signed: Approval) async throws -> String {
-        try await membership.submitAddCard(prepared, signed: signed, feeSigner: feeSigner)
+        try await membership.submitAddCard(prepared, signed: signed, feeSigner: try await payer(prepared.account))
     }
 }
 
@@ -108,8 +108,8 @@ final class MockAddCardService: AddCardService, @unchecked Sendable {
         case notEnrolled
         /// Le réseau tombe pendant `add_card` (une fois) : « Try again » reprend.
         case networkWhileAdding
-        /// Le serveur de frais est occupé pendant le lien (une fois).
-        case feeHelperBusy
+        /// Le compte de frais n'est pas financé pendant le lien (une fois).
+        case feeAccountEmpty
 
         var id: String { rawValue }
     }
@@ -170,16 +170,16 @@ final class MockAddCardService: AddCardService, @unchecked Sendable {
 
     func declarePolicy(pocket: String) async throws -> DeclaredAuthorization? { nil }
 
-    func submitPolicy(_ declared: DeclaredAuthorization, pocket: String, curve: ChipCurve, signed: ChipSignedDigest) async throws {}
+    func submitPolicy(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve, signed: ChipSignedDigest) async throws {}
 
     func latestLedger() async throws -> UInt32 { ledger }
 
     func submitLink(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve, signed: ChipSignedDigest) async throws -> String {
         try await Task.sleep(for: delay)
         linkCount += 1
-        if scenario == .feeHelperBusy, failuresLeft > 0 {
+        if scenario == .feeAccountEmpty, failuresLeft > 0 {
             failuresLeft -= 1
-            throw FeeSignerError.busy
+            throw FeeAccountError.notFunded("GCCEZQBG5KTHWXPU3FJWHWISNIUHENXKXZKY4QMVA4BL3ZRLGIBPLRFY")
         }
         owner[pocket] = account
         return String(repeating: "c", count: 64)

@@ -12,6 +12,8 @@ struct SendPrefill: Hashable {
         case sendBack
         /// Code QR scanné en C1 (adresse seule ou lien SEP-7).
         case scan
+        /// Recharge du compte de frais depuis le bandeau du Wallet.
+        case feeRefill
     }
 
     /// Adresse G, M ou C, telle qu'elle sera vérifiée par `StellarAddressParser`.

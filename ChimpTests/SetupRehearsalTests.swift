@@ -22,9 +22,9 @@ struct SetupRehearsalTests {
     func recoverySalt() throws {
         let salt = try ChimpAccountClient.recoverySalt(publicKey: k1Key, escapedFrom: oldAccount)
         #expect(salt.hexString == "bc2a3bacf6eacb2bca646af01c61dead45ed36bae5e3c8937c4a400927c0596d")
-        #expect(try ChimpAccountClient.predictedAddress(feePayer: config.feePayer, salt: salt, network: .testnet)
+        #expect(try ChimpAccountClient.predictedAddress(deployer: config.legacyDeployer, salt: salt, network: .testnet)
             == "CCSARAU5RPPNBHNU33XOBHFNWTUIXXKX3QV3ELRPVFD2F3H4EKOM4WCS")
-        #expect(throws: (any Error).self) { try ChimpAccountClient.recoverySalt(publicKey: k1Key, escapedFrom: config.feePayer) }
+        #expect(throws: (any Error).self) { try ChimpAccountClient.recoverySalt(publicKey: k1Key, escapedFrom: config.legacyDeployer) }
     }
 
     @Test("Sel de la cérémonie : carte neuve = sha256(clé) ; orpheline = recoverySalt ; ancien compte inconnu = sel aléatoire tiré une fois")
@@ -53,7 +53,7 @@ struct SetupRehearsalTests {
     func deployWithSalt() throws {
         let salt = try ChimpAccountClient.recoverySalt(publicKey: k1Key, escapedFrom: oldAccount)
         let operation = try ChimpAccountClient.deployOperation(
-            wasmHash: "6907d84f6499c168da9f5c52d5bcbde644f1796e168bf14c294ebc6c1412f5a4", feePayer: config.feePayer, card: ChipKeyInfo(kind: .infineon2Go, publicKey: k1Key, pinActive: true),
+            wasmHash: "6907d84f6499c168da9f5c52d5bcbde644f1796e168bf14c294ebc6c1412f5a4", deployer: config.legacyDeployer, card: ChipKeyInfo(kind: .infineon2Go, publicKey: k1Key, pinActive: true),
             passkeys: [], factory: config.contracts.factory, salt: salt
         )
         guard case .createContractV2(let args) = operation.hostFunction,
@@ -413,7 +413,7 @@ private final class RehearsalInfineon: APDUTransport, @unchecked Sendable {
 
 /// Service dont la préparation échoue (réseau).
 private struct FailingPrepareService: AccountSetupService {
-    func prepare(card: ChipKeyInfo, pocket: String, accountSalt: Data) async throws -> AccountSetupPlan {
+    func prepare(card: ChipKeyInfo, pocket: String, accountSalt: Data, fees: CardBirthFees?) async throws -> AccountSetupPlan {
         throw StellarError.rpc("The request timed out.")
     }
 

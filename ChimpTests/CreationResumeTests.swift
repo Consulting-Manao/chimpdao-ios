@@ -13,7 +13,7 @@ struct CreationResumeTests {
     private let pocket = "CALWOI2Z6NZ5ULEYRXZZTN7M35CMWMS6YJXTQTVPIOQXKEKWKTVELEMX"
 
     private func plan() throws -> AccountSetupPlan {
-        let account = try ChimpAccountClient.predictedAddress(feePayer: ChimpNetworkConfig.testnet.feePayer, publicKey: k1Key, network: .testnet)
+        let account = try ChimpAccountClient.predictedAddress(deployer: ChimpNetworkConfig.testnet.legacyDeployer, publicKey: k1Key, network: .testnet)
         let setOwner = try PocketClient.declareSetOwner(
             pocket: pocket, newOwner: account, passphrase: ChimpNetworkConfig.testnet.passphrase, currentLedger: 880, nonce: 1
         )
@@ -167,7 +167,7 @@ private final class ResumeChain: AccountCreationChain, @unchecked Sendable {
 
     init(deployed: Bool, linked: Bool, hasTheCard: Bool, linkLands: Bool = true) {
         account = try! ChimpAccountClient.predictedAddress(
-            feePayer: ChimpNetworkConfig.testnet.feePayer, publicKey: MockChipReader.secp256k1Key, network: .testnet
+            deployer: ChimpNetworkConfig.testnet.legacyDeployer, publicKey: MockChipReader.secp256k1Key, network: .testnet
         )
         self.deployed = deployed
         self.hasTheCard = hasTheCard

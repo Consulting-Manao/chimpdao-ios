@@ -8,9 +8,12 @@ struct PasskeyAssertion: Equatable, Sendable {
     let clientDataJSON: Data
     /// `r ‖ s` brut, déjà normalisé en low-S (§5.6).
     let signature: Data
-    /// La poignée de 64 octets, quand l'authentificateur la rend. Indispensable à la connexion
+    /// La poignée (32 ou 64 octets), quand l'authentificateur la rend. Indispensable à la connexion
     /// « découvrable » (§5.9), où c'est elle qui nomme le compte.
     let userHandle: Data?
+    /// La sortie PRF demandée (`FeeKey.prfInput`), sinon `nil`. Secret racine du compte de frais : jamais écrite,
+    /// jamais affichée.
+    var prfOutput: Data? = nil
 }
 
 /// Créer une passkey, et lui faire signer un paiement de 32 octets.
@@ -29,12 +32,20 @@ struct PasskeyAssertion: Equatable, Sendable {
 ///   Les confondre reviendrait à prendre un déverrouillage pour une signature.
 @MainActor
 protocol PasskeyAuthenticator: Sendable {
-    /// Crée une passkey découvrable, vérifiée par l'utilisateur, sur `chimpdao.xyz`.
-    /// `userHandle` fait 64 octets : `salt ‖ compte` (§5.3).
+    /// Crée une passkey découvrable, vérifiée par l'utilisateur, sur `chimpdao.xyz`, et demande sa sortie PRF
+    /// (`FeeKey.prfInput`). `userHandle` : le sel seul (32 octets) à la naissance, `salt ‖ compte` (64) pour une
+    /// passkey ajoutée à un compte qui existe (§5.3).
     func createPasskey(userHandle: Data, displayName: String) async throws(PasskeyError) -> PasskeyAttestation.Registration
 
-    /// Fait signer `challenge` (le paiement de 32 octets de §4) par une des passkeys autorisées.
-    func assertion(challenge: Data, allowedCredentialIDs: [Data]) async throws(PasskeyError) -> PasskeyAssertion
+    /// Fait signer `challenge` (le paiement de 32 octets de §4) par une des passkeys autorisées, et rend la sortie PRF
+    /// de `prf` si on la demande.
+    func assertion(challenge: Data, allowedCredentialIDs: [Data], prf: Data?) async throws(PasskeyError) -> PasskeyAssertion
+}
+
+extension PasskeyAuthenticator {
+    func assertion(challenge: Data, allowedCredentialIDs: [Data]) async throws(PasskeyError) -> PasskeyAssertion {
+        try await assertion(challenge: challenge, allowedCredentialIDs: allowedCredentialIDs, prf: nil)
+    }
 }
 
 #if DESIGN_CATALOG || CHIMP_MOCKS
@@ -63,8 +74,8 @@ final class MockPasskeyAuthenticator: PasskeyAuthenticator {
     func createPasskey(userHandle: Data, displayName: String) async throws(PasskeyError) -> PasskeyAttestation.Registration {
         createdCount += 1
         lastUserHandle = userHandle
-        guard userHandle.count == PasskeyWebAuthn.userHandleBytes else {
-            throw .invalid("user handle must be \(PasskeyWebAuthn.userHandleBytes) bytes, got \(userHandle.count)")
+        guard PasskeyWebAuthn.handleLengths.contains(userHandle.count) else {
+            throw .invalid("user handle must be 32 or 64 bytes, got \(userHandle.count)")
         }
         switch registration {
         case .success(let value): return value
@@ -72,7 +83,7 @@ final class MockPasskeyAuthenticator: PasskeyAuthenticator {
         }
     }
 
-    func assertion(challenge: Data, allowedCredentialIDs: [Data]) async throws(PasskeyError) -> PasskeyAssertion {
+    func assertion(challenge: Data, allowedCredentialIDs: [Data], prf: Data?) async throws(PasskeyError) -> PasskeyAssertion {
         assertedCount += 1
         lastChallenge = challenge
         lastAllowedCredentialIDs = allowedCredentialIDs

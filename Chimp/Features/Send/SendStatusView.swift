@@ -144,8 +144,7 @@ struct SendStatusView: View {
     static func message(for reason: SendFailureReason) -> LocalizedStringKey {
         switch reason {
         case .network: "Stellar couldn't be reached."
-        case .feeHelperBusy: "ChimpDAO's fee helper was busy."
-        case .feeHelperRefused: "ChimpDAO's fee helper said no."
+        case .feeAccount: "Your fee account couldn't pay for it."
         case .signatureRejected: "The card's signature didn't check out."
         case .refused: "Stellar refused it."
         }

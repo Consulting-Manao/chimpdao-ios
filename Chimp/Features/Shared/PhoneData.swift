@@ -12,5 +12,6 @@ enum PhoneData {
         if FileManager.default.fileExists(atPath: folder.path) { try FileManager.default.removeItem(at: folder) }
         if let domain { defaults.removePersistentDomain(forName: domain) }
         LedgerClock.forgetShared()
+        FeeKeyStore.eraseAll()
     }
 }

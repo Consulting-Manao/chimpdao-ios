@@ -1,4 +1,5 @@
 import AuthenticationServices
+import CryptoKit
 import Foundation
 import UIKit
 
@@ -41,8 +42,8 @@ final class SystemPasskeyAuthenticator: NSObject, PasskeyAuthenticator {
     // MARK: Création
 
     func createPasskey(userHandle: Data, displayName: String) async throws(PasskeyError) -> PasskeyAttestation.Registration {
-        guard userHandle.count == PasskeyWebAuthn.userHandleBytes else {
-            throw .invalid("user handle must be \(PasskeyWebAuthn.userHandleBytes) bytes, got \(userHandle.count)")
+        guard PasskeyWebAuthn.handleLengths.contains(userHandle.count) else {
+            throw .invalid("user handle must be 32 or 64 bytes, got \(userHandle.count)")
         }
         guard pending == nil else { throw .invalid("another passkey prompt is already open") }
 
@@ -55,6 +56,9 @@ final class SystemPasskeyAuthenticator: NSObject, PasskeyAuthenticator {
             userID: userHandle
         )
         request.userVerificationPreference = .required
+        // La sortie PRF dès la création : elle donne le compte de frais sans seconde feuille, quand l'authentificateur
+        // la rend à ce moment-là (sinon, une assertion la donnera).
+        request.prf = .inputValues(.saltInput1(FeeKey.prfInput))
 
         let result = await withCheckedContinuation { (continuation: CheckedContinuation<Result<PasskeyAttestation.Registration, PasskeyError>, Never>) in
             pending = .registration(continuation)
@@ -68,7 +72,7 @@ final class SystemPasskeyAuthenticator: NSObject, PasskeyAuthenticator {
 
     // MARK: Signature
 
-    func assertion(challenge: Data, allowedCredentialIDs: [Data]) async throws(PasskeyError) -> PasskeyAssertion {
+    func assertion(challenge: Data, allowedCredentialIDs: [Data], prf: Data?) async throws(PasskeyError) -> PasskeyAssertion {
         guard challenge.count == 32 else {
             throw .invalid("the payload to sign must be 32 bytes, got \(challenge.count)")
         }
@@ -82,6 +86,7 @@ final class SystemPasskeyAuthenticator: NSObject, PasskeyAuthenticator {
         request.allowedCredentials = allowedCredentialIDs.map {
             ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: $0)
         }
+        if let prf { request.prf = .inputValues(.saltInput1(prf)) }
 
         let result = await withCheckedContinuation { (continuation: CheckedContinuation<Result<PasskeyAssertion, PasskeyError>, Never>) in
             pending = .assertion(continuation, challenge: challenge, allowed: allowedCredentialIDs)
@@ -176,7 +181,8 @@ extension SystemPasskeyAuthenticator: ASAuthorizationControllerDelegate {
             return .failure(.invalid("the new passkey came back without its attestation, so without its public key"))
         }
         do {
-            let registration = try PasskeyAttestation.registration(fromAttestationObject: attestation)
+            var registration = try PasskeyAttestation.registration(fromAttestationObject: attestation)
+            registration.prfOutput = credential.prf?.first.map(Self.bytes)
             guard registration.relyingPartyIDHash == PasskeyWebAuthn.relyingPartyIDHash(relyingPartyID) else {
                 return .failure(.invalid("the new passkey belongs to a different site"))
             }
@@ -212,11 +218,16 @@ extension SystemPasskeyAuthenticator: ASAuthorizationControllerDelegate {
                 authenticatorData: credential.rawAuthenticatorData,
                 clientDataJSON: credential.rawClientDataJSON,
                 signature: signature,
-                userHandle: credential.userID.isEmpty ? nil : credential.userID
+                userHandle: credential.userID.isEmpty ? nil : credential.userID,
+                prfOutput: credential.prf.map { Self.bytes($0.first) }
             ))
         } catch {
             return .failure(error)
         }
+    }
+
+    private static func bytes(_ key: SymmetricKey) -> Data {
+        key.withUnsafeBytes { Data($0) }
     }
 
     /// Les erreurs d'`AuthenticationServices`, nommées (§10 « Client-side faults »).

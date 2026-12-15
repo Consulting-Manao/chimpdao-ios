@@ -14,7 +14,7 @@ struct WalletBalanceReadStory {
     func oneRequestMatchesTheSimulations() async throws {
         let config = ChimpNetworkConfig.testnet
         let sac = SACClient(client: SorobanClient(config: config))
-        let source = try Account(accountId: config.feePayer, sequenceNumber: 0)
+        let source = try Account(accountId: config.legacyDeployer, sequenceNumber: 0)
         let holder = try #require(config.integrations?.xoxno?.pool)
         let tokens = try SACClient.stellarAssets(config: config).map(\.contract)
 

@@ -461,6 +461,14 @@ final class OnboardingModel {
     func confirmCreate(_ mode: AccountSetupModel.RunMode) {
         guard let setup, !setup.isBusy else { return }
         setup.choose(mode)
+        guard setup.needsFees else { return continueToTap(setup, mode: mode) }
+        Task {
+            guard await setup.prepareFees() else { return }
+            continueToTap(setup, mode: mode)
+        }
+    }
+
+    private func continueToTap(_ setup: AccountSetupModel, mode: AccountSetupModel.RunMode) {
         if setup.canFinish {
             setup.openTapSheet(mode)
         } else {
@@ -606,7 +614,7 @@ final class OnboardingModel {
     func refreshPasskeyAvailability() async {
         let config = session.config
         let reader = ChainFleetReader(
-            reader: SimulationReader(client: SorobanClient(config: config), source: config.feePayer),
+            reader: SimulationReader(client: SorobanClient(config: config), source: config.legacyDeployer),
             factory: config.contracts.factory
         )
         guard let fleet = try? await FleetClient.readFleet(reader) else { return }

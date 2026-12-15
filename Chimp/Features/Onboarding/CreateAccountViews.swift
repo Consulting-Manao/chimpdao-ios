@@ -20,6 +20,9 @@ struct CreateAccountConfirmView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
                     ChimpReviewSteps(steps: steps)
+                    if case .feeAccount(let address?) = model.phase {
+                        FeeAccountFundingView(address: address)
+                    }
                     if model.pinMode == .choose {
                         ChimpNoticeBanner(text: "Your PIN can't be removed from the card. Have a pen ready: the card shows an unlock code only once.", marker: .error)
                     }
@@ -61,9 +64,10 @@ struct CreateAccountConfirmView: View {
 
     private var steps: [Text] {
         var steps = [
+            Text("You create a passkey. It signs for the account like a card, and unlocks your fee account."),
             model.network == .testnet
-                ? Text("Your Main account is created on Stellar Testnet. Network fees are paid by ChimpDAO.")
-                : Text("Your Main account is created on Stellar. Network fees are paid by ChimpDAO."),
+                ? Text("Your fee account is funded with test XLM, and your Main account is created on Stellar Testnet.")
+                : Text("You send \(FeeAccount.activationXLM) XLM to your fee account, which pays the network fees. Your Main account is created on Stellar."),
             Text("\(model.displayCardName) becomes its first card."),
         ]
         switch model.pinMode {
@@ -218,8 +222,7 @@ struct CreatingAccountView: View {
     static func message(for kind: CreationProblem.Kind) -> LocalizedStringKey {
         switch kind {
         case .network: "I couldn't reach Stellar. Check your connection and try again: I'll pick up where I stopped."
-        case .feeHelperBusy: "ChimpDAO's fee helper is busy right now. Try again in a moment."
-        case .feeHelperRefused: "ChimpDAO's fee helper said no. Please send the technical details to support."
+        case .feeAccount: "Your fee account couldn't pay for this. The details below say why."
         case .notConfirmed: "It was sent, but Stellar hasn't confirmed it yet. Check again in a moment. Don't worry, nothing is sent twice."
         case .signatureExpired: "The card's signature is too old now. Tap your card once more to finish."
         case .cardCheckFailed: "The card's signature didn't check out. Tap the same card again."
