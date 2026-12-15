@@ -236,7 +236,10 @@ final class PasskeyChangeModel {
     private func passkeyToAdd() async throws -> PasskeySigner {
         let listed = try await service.passkeys(of: account)
         if let note = session.passkeyToAdd, note.account == account {
-            if !listed.contains(where: { $0.publicKey == note.publicKey }) { return note.signer }
+            if !listed.contains(where: { $0.publicKey == note.publicKey }) {
+                if listed.isEmpty { try await feeAccount(of: note.credentialID, prf: nil) }
+                return note.signer
+            }
             try session.savePasskeyToAdd(nil)
         }
         guard listed.count < PasskeyWebAuthn.maxPasskeys else { throw PasskeyLimit.full }
@@ -246,14 +249,25 @@ final class PasskeyChangeModel {
         guard registration.relyingPartyIDHash == PasskeyWebAuthn.relyingPartyIDHash() else {
             throw PasskeyError.invalid("the new passkey belongs to a different site")
         }
-        // Un compte qui n'avait que des cartes gagne ici son compte de frais : celui de cette passkey paiera l'ajout.
-        let fees = FeeAccounts(config: session.config, authenticator: authenticator)
-        if fees.known(for: account) == nil, let prf = registration.prfOutput {
-            _ = try fees.remember(prf: prf, for: account)
-        }
         let note = PasskeyToAdd(account: account, credentialID: registration.credentialID, publicKey: registration.publicKey)
         try session.savePasskeyToAdd(note)
+        if listed.isEmpty { try await feeAccount(of: registration.credentialID, prf: registration.prfOutput) }
         return note.signer
+    }
+
+    /// Un compte qui n'avait que des cartes gagne ici son compte de frais : celui de sa première passkey, qui paiera
+    /// l'ajout. Notée avant : une reprise redemande la sortie PRF à la même passkey, jamais à une seconde. Un compte qui
+    /// a déjà des passkeys garde le compte de frais de l'une d'elles (`FeeAccounts.payer`).
+    private func feeAccount(of credentialID: Data, prf: Data?) async throws {
+        let fees = FeeAccounts(config: session.config, authenticator: authenticator)
+        guard fees.known(for: account) == nil else { return }
+        var prf = prf
+        if prf == nil {
+            prf = try await authenticator.assertion(
+                challenge: PasskeyAccountBirth.randomSalt(), allowedCredentialIDs: [credentialID], prf: FeeKey.prfInput
+            ).prfOutput
+        }
+        _ = try fees.remember(prf: prf, for: account)
     }
 
     func pinEntered(_ value: String) {
