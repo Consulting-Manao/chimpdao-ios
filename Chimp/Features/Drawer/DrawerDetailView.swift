@@ -17,8 +17,8 @@ struct DrawerDetailView: View {
     var actions: DrawerDetailActions
     /// Les positions du vault, lues par l'onglet Grow (une par tiroir). `nil` : Grow éteint sur ce réseau.
     var grow: GrowModel?
-    /// Où en est le code de chaque contrat du compte. `nil` : pas de ligne de mise à jour (aperçus).
-    var updates: UpdatesModel?
+    /// Où en est le code de chaque contrat du compte.
+    var updates: UpdatesModel
 
     @Environment(\.locale) private var locale
     @Environment(\.chimpCardArt) private var cardArt
@@ -45,7 +45,8 @@ struct DrawerDetailView: View {
                 async let wallet: Void = model.refresh()
                 async let vault: Void? = grow?.refresh()
                 async let signers: Void? = passkeys?.load()
-                _ = await (wallet, vault, signers)
+                async let code: Void = updates.refresh(cards: model.wallet.cards)
+                _ = await (wallet, vault, signers, code)
             }
             .chimpPullBackground(scene.banner { cardArt($0) }, patternOpacity: 0.14)
             .ignoresSafeArea(edges: .top)
@@ -312,13 +313,15 @@ struct DrawerDetailView: View {
 
     /// La mise à jour du contrat de ce tiroir (Main ou le wallet de la carte), seulement quand elle est prête.
     private var onUpdate: (() -> Void)? {
-        guard let address = model.content?.address, updates?.isReady(address) == true else { return nil }
+        guard let address = model.content?.address, updates.isReady(address) else { return nil }
         return { actions.onUpdate(address) }
     }
 
-    /// « Code » : la version, l'explorateur, la mise à jour et la politique de ce contrat, une fois lu.
+    /// « Code » : la version, l'explorateur, la mise à jour et la politique de ce contrat. Toujours là, lu ou pas encore :
+    /// seule sa valeur attend la chaîne.
     private var codeRow: ChimpGroupedRow? {
-        guard let address = model.content?.address, let row = updates?.rows.first(where: { $0.address == address }) else { return nil }
+        guard let address = model.content?.address else { return nil }
+        let row = updates.rows.first { $0.address == address }
         return ChimpGroupedRow(id: "code", title: "Code", value: CodeView.summary(row)) { actions.onCode(address) }
     }
 

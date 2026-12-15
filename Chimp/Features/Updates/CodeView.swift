@@ -25,6 +25,7 @@ struct CodeView: View {
         }
         .blocksSwipeBack(flow?.blocksLeaving == true)
         .toolbar(.hidden, for: .navigationBar)
+        .task { await refresh() }
         .onChange(of: flow?.screen) { _, screen in
             guard case .done = screen else { return }
             Task {

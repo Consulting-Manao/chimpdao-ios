@@ -71,8 +71,9 @@ struct MainTabView: View {
             // J2 : à l'ouverture de l'app (lancement ou retour), sur le Wallet seul, sans opération en attente.
             .task { checkNightOwl() }
             .onChange(of: scenePhase) { _, phase in if phase == .active { checkNightOwl() } }
-            // Mises à jour des contrats : lues avec les soldes, annoncées une fois par version de ChimpDAO.
-            .task { await loadUpdates() }
+            // Mises à jour des contrats : relues dès que le Wallet connaît (ou change) les wallets des cartes, annoncées une
+            // fois par version de ChimpDAO.
+            .task(id: walletModel.cards.compactMap(\.pocket)) { await loadUpdates() }
             .task(id: walletModel.cards.map(\.id)) { await loadCardArt() }
             .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await loadUpdates() } } }
             .chimpSheet(isPresented: $isShowingUpdateNotice, height: 560, fitsContent: true) {
