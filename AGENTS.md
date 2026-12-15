@@ -34,16 +34,13 @@ a fresh `-derivedDataPath`, and do not run the same suite twice to "be sure".
 ## Uploading a build
 
 ```bash
-PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH xcodebuild -project Chimp.xcodeproj -scheme "Chimp Test" \
-  -configuration Beta -destination 'generic/platform=iOS' -archivePath <path>.xcarchive \
-  -allowProvisioningUpdates archive
-PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH xcodebuild -exportArchive -archivePath <path>.xcarchive \
-  -exportOptionsPlist <options>.plist -exportPath <dir> -allowProvisioningUpdates
+make testflight   # Chimp Test (Beta) to TestFlight
+make appstore     # Chimp Mainnet, the build submitted for review
 ```
 
-- Export options: `method` = `app-store-connect`, `destination` = `upload`, `signingStyle` = `automatic`,
-  `teamID` = `PNT7K5H3H3`.
+Each target checks a clean tree on `main`, runs `scripts/test.sh` and its ReleaseTests run, pushes `main` (Radicle,
+`rad sync --announce`, then the GitHub mirror), archives into `~/Library/Developer/Xcode/Archives/<date>/` and uploads
+with `scripts/ExportOptions.plist`. Run it; don't retype the steps.
+
 - The build number is stamped at archive time (UTC `yyMMdd.HHmm`); never edit `CFBundleVersion`.
-- `/usr/bin` must come first in `PATH`: Homebrew's rsync makes the export fail with "Copy failed".
-- Archive from a clean tree on `main`, after `scripts/test.sh` and its ReleaseTests run pass; push `main` to Radicle (`rad`, then
-  `rad sync --announce`). GitHub (`origin`) is only a mirror.
+- `/usr/bin` comes first in `PATH` (the Makefile sets it): Homebrew's rsync makes the export fail with "Copy failed".

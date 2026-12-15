@@ -6,3 +6,6 @@
 
 # Xcode per-user state
 xcuserdata/
+
+# Exports des builds (`make testflight`, `make appstore`)
+build/
