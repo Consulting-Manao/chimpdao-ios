@@ -148,8 +148,9 @@ final class DrawerDetailModel {
         }
     }
 
+    /// « Tirer pour rafraîchir » : comme sur le Wallet, tout est relu sur la chaîne, Grow compris.
     func refresh() async {
-        await wallet.refresh()
+        await wallet.pullToRefresh()
     }
 
     /// Les passkeys de Main (sa page seulement).

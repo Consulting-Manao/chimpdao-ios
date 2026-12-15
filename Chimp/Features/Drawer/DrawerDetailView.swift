@@ -43,11 +43,11 @@ struct DrawerDetailView: View {
             .scrollBounceBehavior(.basedOnSize)
             .refreshable {
                 ChimpSoundPlayer.shared.play(.branch)
+                // La lecture du Wallet relit Grow avec elle, sans mémoire courte (`ReadCache`) : tout est neuf.
                 async let wallet: Void = model.refresh()
-                async let vault: Void? = grow?.refresh()
                 async let signers: Void? = passkeys?.load()
                 async let code: Void = updates.refresh(cards: model.wallet.cards)
-                _ = await (wallet, vault, signers, code)
+                _ = await (wallet, signers, code)
             }
             .chimpPullBackground(scene.banner { cardArt($0) }, patternOpacity: 0.14)
             .ignoresSafeArea(edges: .top)
@@ -94,6 +94,12 @@ struct DrawerDetailView: View {
 
             if model.wallet.isShowingStaleData {
                 ChimpNoticeBanner(text: "Couldn't refresh. Showing the last balances.", marker: .error)
+                    .padding(.horizontal, ChimpSpacing.screenMargin)
+                    .padding(.top, ChimpSpacing.l)
+            }
+            if model.wallet.content?.isMissingPositions == true {
+                // Un lieu de Grow muet ou une position à renouveler : dit, jamais une section « Growing » vide en silence.
+                ChimpNoticeBanner(text: "Some of what's growing can't be read right now, so it isn't in these amounts.", marker: .error)
                     .padding(.horizontal, ChimpSpacing.screenMargin)
                     .padding(.top, ChimpSpacing.l)
             }
