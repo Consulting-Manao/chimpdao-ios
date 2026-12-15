@@ -53,29 +53,23 @@ struct TourView: View {
     }
 }
 
-/// Une page : titre, illustration, deux phrases, bulle de Chimpy. Défile seulement si elle ne tient pas.
+/// Une page : titre, illustration, deux phrases, bulle de Chimpy. Prend la première mise en page qui tient : la
+/// maquette, puis sans ses hauteurs fixes, puis l'illustration réduite ; elle ne défile qu'en dernier recours
+/// (grandes tailles de texte).
 private struct TourPage: View {
     let index: Int
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    /// En dessous de cette hauteur (iPhone SE), la page se resserre : sans les hauteurs fixes de la maquette,
-    /// illustration réduite.
-    private static let compactHeight: CGFloat = 560
-
     var body: some View {
-        GeometryReader { proxy in
-            if dynamicTypeSize.isAccessibilitySize {
-                // Grandes tailles de texte : la page défile.
-                ScrollView { content(compact: true) }.scrollIndicators(.hidden)
-            } else {
-                content(compact: proxy.size.height < Self.compactHeight)
-                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
-            }
+        ViewThatFits(in: .vertical) {
+            content(compact: false, scale: 1)
+            content(compact: true, scale: 1)
+            content(compact: true, scale: 0.8)
+            content(compact: true, scale: 0.6)
+            ScrollView { content(compact: true, scale: 0.6) }.scrollIndicators(.hidden)
         }
     }
 
-    private func content(compact: Bool) -> some View {
+    private func content(compact: Bool, scale: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
                 .chimpFont(.tourTitle)
@@ -85,7 +79,7 @@ private struct TourPage: View {
                 .padding(.top, compact ? ChimpSpacing.xs : ChimpSpacing.m)
                 .accessibilityAddTraits(.isHeader)
 
-            ChimpScaled(scale: compact ? compactScale : 1) { illustration }
+            ChimpScaled(scale: scale) { illustration }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             VStack(alignment: .leading, spacing: ChimpSpacing.xs) {
@@ -106,11 +100,6 @@ private struct TourPage: View {
         .padding(.horizontal, ChimpSpacing.xxxl)
         // La vue à pages rogne le bas de son contenu : on garde la bulle (et son ombre) à l'écart du bord.
         .padding(.bottom, ChimpSpacing.s)
-    }
-
-    /// Réduction de l'illustration sur petit écran : la page 4 (« Which card can pay? ») est la plus haute.
-    private var compactScale: CGFloat {
-        index == 3 ? 0.6 : 0.78
     }
 
     private var title: LocalizedStringKey {
