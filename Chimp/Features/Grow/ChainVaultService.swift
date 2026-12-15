@@ -137,6 +137,8 @@ final class ChainVaultService: VaultService {
 
     func prepare(_ draft: VaultDraft) async throws -> PreparedVault {
         let (adapter, venue, asset) = try vault()
+        // Juste avant une signature, l'état du vault et la position sont relus sur la chaîne, rien de `ReadCache`.
+        ReadCache.shared.clear()
         let source = try Account(accountId: config.feePayer, sequenceNumber: 0)
         let call: ContractCall
         let shown: SignedTerms

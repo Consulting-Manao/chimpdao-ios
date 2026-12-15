@@ -51,9 +51,11 @@ struct SACClient {
     /// `Balance(holder)` de chaque jeton, `{amount, authorized, clawback}` pour un SAC (relevée sur mainnet le
     /// 2026-12-15), et l'instance de chaque jeton, qui dit s'il est un SAC. Le RPC rend aussi une entrée archivée (il
     /// n'omet que celles qui n'existent pas, `ledgerentries.go` de stellar-rpc) : pour un SAC, pas d'entrée veut dire
-    /// zéro. Un jeton qui n'est pas un SAC est lu par `balance`, en simulation.
+    /// zéro. Un jeton qui n'est pas un SAC, ou un compte G (son solde est dans le compte ou sa trustline, pas dans le
+    /// SAC), est lu par `balance`, en simulation.
     func balances(tokens: [String], holder: String, source: Account) async throws -> [Decimal?] {
         let holderAddress = try Self.address(holder)
+        let isContract = holder.hasPrefix("C")
         let balanceKeys = try tokens.map { token in
             try Self.encoded(.contractData(LedgerKeyContractDataXDR(
                 contract: try SCAddressXDR(contractId: token), key: .vec([.symbol("Balance"), .address(holderAddress)]), durability: .persistent
@@ -64,7 +66,7 @@ struct SACClient {
         for entry in try await client.ledgerEntries(balanceKeys + instanceKeys) { entries[entry.key] = entry.valueXdr }
         return try await withThrowingTaskGroup(of: (Int, Decimal?).self) { group in
             for (index, token) in tokens.enumerated() {
-                guard let instance = entries[instanceKeys[index]], FleetClient.executable(from: instance) == .asset else {
+                guard isContract, let instance = entries[instanceKeys[index]], FleetClient.executable(from: instance) == .asset else {
                     group.addTask { (index, try await balance(token: token, holder: holder, source: source)) }
                     continue
                 }
