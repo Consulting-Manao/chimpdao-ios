@@ -63,9 +63,8 @@ struct ChimpPinPad<Middle: View>: View {
     /// Contenu optionnel entre les points et le pavé (ex. : bulle de Chimpy en A6).
     @ViewBuilder var middle: Middle
 
-    // TODO(jalon 4) : texte provisoire. Que doit faire l'utilisateur d'une carte bloquée (PUK ?) ?
-    // À écrire quand le déblocage sera décidé avec Pamphile.
-    static var defaultBlockedHelp: LocalizedStringKey { "Unlocking a card isn't available yet." }
+    /// Le déblocage vit sur la page de la carte (« Unlock this card »), pas dans le pavé : il a besoin du code de déblocage.
+    static var defaultBlockedHelp: LocalizedStringKey { "Open the card's page and choose Unlock this card. You'll need your unlock code." }
 
     @State private var isShowingError = false
     @State private var shakeTrigger = 0

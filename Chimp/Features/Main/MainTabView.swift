@@ -139,18 +139,18 @@ struct MainTabView: View {
                             // N2 : ROZO, intermédiaire de confiance (D4) ; l'arrivée apparaît ensuite dans l'Activity.
                             RozoTransferDestination(config: config, session: session, onBack: { if !walletPath.isEmpty { walletPath.removeLast() } }, onDone: closeFlow)
                         case .send(let drawerID):
-                            // Le vrai envoi (testnet) ; au retour, les soldes du Wallet sont relus. Un swap ou un dépôt en
+                            // Le vrai envoi ; au retour, les soldes du Wallet sont relus. Un swap ou un dépôt en
                             // attente : son état d'abord (une seule opération à l'issue incertaine à la fois).
                             pendingFirst(onExit: closeFlow) {
                                 SendFlowRoot(service: ChainSendService(session: session), fromDrawerID: drawerID, onExit: closeFlow)
                             }
                         case .move(let drawerID):
-                            // E1 : le même parcours, entre ses propres tiroirs (testnet).
+                            // E1 : le même parcours, entre ses propres tiroirs.
                             pendingFirst(onExit: closeFlow) {
                                 SendFlowRoot(service: ChainSendService(session: session), kind: .move, fromDrawerID: drawerID, onExit: closeFlow)
                             }
                         case .swap(let drawerID):
-                            // E3 : le vrai swap (testnet), dans le tiroir choisi d'avance ou dans Main. Un envoi en
+                            // E3 : le vrai swap, dans le tiroir choisi d'avance ou dans Main. Un envoi en
                             // attente : E3f (« Check again » à la place du bouton).
                             pendingFirst(onExit: closeFlow) {
                                 SwapFlowRoot(service: ChainSwapService(session: session), fromDrawerID: drawerID, onExit: closeFlow)
@@ -174,7 +174,7 @@ struct MainTabView: View {
                                 SwapFlowRoot(service: ChainSwapService(session: session), prefill: prefill, onExit: closeFlow)
                             }
                         case .vault(let action, let drawerID):
-                            // F3 / F7 : mettre ou retirer (testnet), depuis ce tiroir. Un envoi en attente : F3c.
+                            // F3 / F7 : mettre ou retirer, depuis ce tiroir. Un envoi en attente : F3c.
                             pendingFirst(onExit: closeFlow) {
                                 VaultFlowRoot(
                                     service: ChainVaultService(session: session), action: action, drawerID: drawerID,
@@ -188,7 +188,7 @@ struct MainTabView: View {
                             // G2 depuis la tuile « GROWING » d'un tiroir.
                             walletPot(.defindex, address: address)
                         case .removeCard(let mode, let key):
-                            // G6 / G7 : retirer une carte ou la déclarer perdue (testnet), depuis sa page (B3).
+                            // G6 / G7 : retirer une carte ou la déclarer perdue, depuis sa page (B3).
                             RemoveCardDestination(mode: mode, key: key, wallet: walletModel, session: session) { removed in
                                 if removed {
                                     walletPath.removeAll()
@@ -209,9 +209,14 @@ struct MainTabView: View {
                             }
                         case .changePIN(let key):
                             // Changer le PIN d'une Infineon, depuis sa page (B3).
-                            ChangePINDestination(key: key, wallet: walletModel, session: session) {
+                            PINCardDestination(key: key, wallet: walletModel, session: session, onExit: {
                                 if !walletPath.isEmpty { walletPath.removeLast() }
-                            }
+                            }) { ChangePINScreen(card: $0, onExit: $1) }
+                        case .unlockCard(let key):
+                            // Débloquer le PIN d'une Infineon, depuis sa page.
+                            PINCardDestination(key: key, wallet: walletModel, session: session, onExit: {
+                                if !walletPath.isEmpty { walletPath.removeLast() }
+                            }) { UnlockCardScreen(card: $0, onExit: $1) }
                         case .drawer(let selection):
                             // B2 / B3 : le détail d'un tiroir, sur les soldes déjà lus par le Wallet.
                             DrawerDestination(
@@ -219,7 +224,7 @@ struct MainTabView: View {
                                 updates: updatesModel, session: session, actions: drawerActions
                             )
                         case .addCard:
-                            // G1 → G3 : ajouter une carte au compte (testnet) ; au retour, le Wallet relit ses cartes.
+                            // G1 → G3 : ajouter une carte au compte ; au retour, le Wallet relit ses cartes.
                             AddCardDestination(session: session) {
                                 walletPath.removeAll()
                                 Task { await walletModel.refresh() }
@@ -465,7 +470,7 @@ struct MainTabView: View {
                 content()
             }
         }
-        // Règle 8 : dans un parcours qui fait signer, les montants restent visibles même si l'œil est fermé.
+        // dans un parcours qui fait signer, les montants restent visibles même si l'œil est fermé.
         .chimpShowsAmounts()
     }
 
@@ -509,6 +514,7 @@ struct MainTabView: View {
             onMove: { walletPath.append(.move($0)) },
             onSwap: { walletPath.append(.swap($0)) },
             onChangePIN: { walletPath.append(.changePIN($0)) },
+            onUnlock: { walletPath.append(.unlockCard($0)) },
             onRemove: { walletPath.append(.removeCard($0, $1)) },
             onAddCard: { walletPath = [.addCard] },
             onGrow: showDrawerInGrow,
@@ -559,6 +565,8 @@ enum WalletRoute: Hashable {
     case removeCard(RemoveCardModel.Mode, String)
     /// Changer le PIN de la carte de cette clé.
     case changePIN(String)
+    /// Débloquer le PIN de la carte de cette clé.
+    case unlockCard(String)
     /// Ajouter une passkey à Main, ou en retirer une.
     case passkey(PasskeyChangeModel.Mode)
     /// F3 (mettre) ou F7 (retirer), depuis ce tiroir (identifiant).
@@ -712,24 +720,26 @@ private struct RemoveCardDestination: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-        // Règle 8 : ce que le retrait fait de l'argent de la carte reste lisible, même si l'œil est fermé.
+        // ce que le retrait fait de l'argent de la carte reste lisible, même si l'œil est fermé.
         .chimpShowsAmounts()
     }
 }
 
-/// Changer le PIN, depuis la page d'une carte. Carte inconnue ou DUOX : rien (retour).
-private struct ChangePINDestination: View {
+/// Un écran du PIN d'une carte (changer, débloquer), depuis sa page. Carte inconnue ou DUOX : rien (retour).
+private struct PINCardDestination<Content: View>: View {
     let card: PINCard?
     let onExit: () -> Void
+    let content: (PINCard, @escaping () -> Void) -> Content
 
-    init(key: String, wallet: WalletViewModel, session: AppSession, onExit: @escaping () -> Void) {
+    init(key: String, wallet: WalletViewModel, session: AppSession, onExit: @escaping () -> Void, @ViewBuilder content: @escaping (PINCard, @escaping () -> Void) -> Content) {
         card = DrawerDetailModel(selection: .card(key), wallet: wallet, session: session).pinCard
         self.onExit = onExit
+        self.content = content
     }
 
     var body: some View {
         if let card {
-            ChangePINScreen(card: card, onExit: onExit)
+            content(card, onExit)
         } else {
             Color(.chimpBackground).onAppear(perform: onExit)
         }
@@ -818,9 +828,11 @@ private extension View {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 #Preview {
     MainTabView(
         session: AppSession(store: InMemoryLocalWalletStore(), config: .testnet),
         cardArt: CardArtStore(reader: MockCardArtReader())
     )
 }
+#endif

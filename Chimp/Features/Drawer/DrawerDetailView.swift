@@ -327,6 +327,7 @@ struct DrawerDetailView: View {
         // Pas dans la maquette : changer le PIN (Infineon seulement ; une DUOX n'a pas de PIN).
         if model.pinCard != nil, case .card(let key) = model.selection {
             rows.append(ChimpGroupedRow(id: "pin", title: "Change PIN") { actions.onChangePIN(key) })
+            rows.append(ChimpGroupedRow(id: "unlock", title: "Unlock this card") { actions.onUnlock(key) })
         }
         if let codeRow { rows.append(codeRow) }
         rows.append(ChimpGroupedRow(id: "remove", title: "Remove from account") { openRemoval(.remove) })
@@ -368,6 +369,8 @@ struct DrawerDetailActions {
     var onSwap: (String) -> Void = { _ in }
     /// Changer le PIN de cette carte (clé).
     var onChangePIN: (String) -> Void = { _ in }
+    /// Débloquer le PIN de cette carte (clé).
+    var onUnlock: (String) -> Void = { _ in }
     /// G6 (retirer) ou G7 (carte perdue) pour cette carte (clé).
     var onRemove: (RemoveCardModel.Mode, String) -> Void = { _, _ in }
     /// G5 « Add a card ».

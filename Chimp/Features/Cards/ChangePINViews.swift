@@ -150,63 +150,27 @@ struct ChangePINFlowView: View {
     // MARK: Réponse perdue
 
     private var unknownOutcome: some View {
-        VStack(spacing: 0) {
-            ChimpHeader(title: "Did it work?", subtitle: "\(model.card.name) · N°\(model.card.number)")
-            ScrollView {
-                VStack(alignment: .leading, spacing: ChimpSpacing.l) {
-                    ChimpySays(text: "The card moved away before it answered. I can't tell if your new PIN was saved.", pose: .head)
-                    Text("Tap the card once more: I'll try your new PIN. If the old one is still the right one, the card counts it as one wrong try.")
-                        .chimpFont(.bodyM)
-                        .lineSpacing(4)
-                        .foregroundStyle(.chimpTextSecondary)
-                    if let problem = model.problem {
-                        ChimpTechnicalDetails(details: problem.technicalDetails)
-                    }
-                }
-                .padding(.horizontal, ChimpSpacing.xxl)
-                .padding(.top, ChimpSpacing.xl)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            VStack(spacing: ChimpSpacing.xs) {
-                ChimpButton("Check with my new PIN", isLoading: model.isBusy) { Task { await model.checkNewPIN() } }
-                ChimpButton("Not now", kind: .link, action: onExit)
-                    .disabled(model.isBusy)
-            }
-            .padding(.horizontal, ChimpSpacing.xxl)
-            .padding(.vertical, ChimpSpacing.l)
-        }
-        .background(Color(.chimpBackground))
+        PINUnknownOutcomeView(
+            card: model.card,
+            chimpy: "The card moved away before it answered. I can't tell if your new PIN was saved.",
+            detail: "Tap the card once more: I'll try your new PIN. If the old one is still the right one, the card counts it as one wrong try.",
+            action: "Check with my new PIN",
+            technicalDetails: model.problem?.technicalDetails,
+            isBusy: model.isBusy,
+            onCheck: { Task { await model.checkNewPIN() } },
+            onExit: onExit
+        )
     }
 
     // MARK: Fin
 
     private func done(codeLost: Bool) -> some View {
-        VStack(spacing: ChimpSpacing.l) {
-            Spacer(minLength: ChimpSpacing.l)
-            Image(.chimpyBanana)
-                .resizable()
-                .scaledToFit()
-                .frame(maxHeight: 200)
-                .accessibilityHidden(true)
-            Text("\(model.card.name)'s PIN is changed")
-                .chimpFont(.displayL)
-                .foregroundStyle(.chimpTextPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text("Use your new PIN from now on. The old one doesn't work anymore.")
-                .chimpFont(.bodyL)
-                .lineSpacing(4)
-                .foregroundStyle(.chimpTextSecondary)
-            if codeLost {
-                ChimpNoticeBanner(text: "Its new unlock code couldn't be shown. Change the PIN once more to get one.", marker: .error)
-            }
-            Spacer(minLength: ChimpSpacing.l)
-            ChimpButton("Done", action: onExit)
-        }
-        .multilineTextAlignment(.center)
-        .padding(.horizontal, ChimpSpacing.xxl)
-        .padding(.bottom, ChimpSpacing.l)
-        .frame(maxWidth: .infinity)
-        .background(Color(.chimpBackground))
+        PINDoneView(
+            title: "\(model.card.name)'s PIN is changed",
+            detail: "Use your new PIN from now on. The old one doesn't work anymore.",
+            notice: codeLost ? "Its new unlock code couldn't be shown. Change the PIN once more to get one." : nil,
+            onExit: onExit
+        )
     }
 
     /// Textes proposés.
@@ -216,5 +180,83 @@ struct ChangePINFlowView: View {
         case .otherCard: "That's not \(card). Tap \(card) to change its PIN. Nothing was changed."
         case .noPIN: "This card has no PIN to change. Nothing was changed."
         }
+    }
+}
+
+/// « Did it work? » : la réponse de la carte s'est perdue ; un tap pour savoir où elle en est (changer le PIN, débloquer).
+struct PINUnknownOutcomeView: View {
+    let card: PINCard
+    let chimpy: LocalizedStringKey
+    let detail: LocalizedStringKey
+    let action: LocalizedStringKey
+    let technicalDetails: String?
+    let isBusy: Bool
+    let onCheck: () -> Void
+    let onExit: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ChimpHeader(title: "Did it work?", subtitle: "\(card.name) · N°\(card.number)")
+            ScrollView {
+                VStack(alignment: .leading, spacing: ChimpSpacing.l) {
+                    ChimpySays(text: chimpy, pose: .head)
+                    Text(detail)
+                        .chimpFont(.bodyM)
+                        .lineSpacing(4)
+                        .foregroundStyle(.chimpTextSecondary)
+                    if let technicalDetails {
+                        ChimpTechnicalDetails(details: technicalDetails)
+                    }
+                }
+                .padding(.horizontal, ChimpSpacing.xxl)
+                .padding(.top, ChimpSpacing.xl)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            VStack(spacing: ChimpSpacing.xs) {
+                ChimpButton(action, isLoading: isBusy, action: onCheck)
+                ChimpButton("Not now", kind: .link, action: onExit)
+                    .disabled(isBusy)
+            }
+            .padding(.horizontal, ChimpSpacing.xxl)
+            .padding(.vertical, ChimpSpacing.l)
+        }
+        .background(Color(.chimpBackground))
+    }
+}
+
+/// Fin d'un changement de PIN ou d'un déblocage : Chimpy, ce qui a changé, et une note si le nouveau code a été perdu.
+struct PINDoneView: View {
+    let title: LocalizedStringKey
+    let detail: LocalizedStringKey
+    var notice: LocalizedStringKey?
+    let onExit: () -> Void
+
+    var body: some View {
+        VStack(spacing: ChimpSpacing.l) {
+            Spacer(minLength: ChimpSpacing.l)
+            Image(.chimpyBanana)
+                .resizable()
+                .scaledToFit()
+                .frame(maxHeight: 200)
+                .accessibilityHidden(true)
+            Text(title)
+                .chimpFont(.displayL)
+                .foregroundStyle(.chimpTextPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text(detail)
+                .chimpFont(.bodyL)
+                .lineSpacing(4)
+                .foregroundStyle(.chimpTextSecondary)
+            if let notice {
+                ChimpNoticeBanner(text: notice, marker: .error)
+            }
+            Spacer(minLength: ChimpSpacing.l)
+            ChimpButton("Done", action: onExit)
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, ChimpSpacing.xxl)
+        .padding(.bottom, ChimpSpacing.l)
+        .frame(maxWidth: .infinity)
+        .background(Color(.chimpBackground))
     }
 }
