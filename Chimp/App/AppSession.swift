@@ -21,13 +21,13 @@ final class AppSession {
     private let store: LocalWalletStore
     /// Efface ce que le téléphone garde hors des fichiers (`PhoneData.eraseAll` dans l'app ; rien dans les tests, qui ne
     /// touchent pas aux préférences partagées).
-    private let erasePhoneData: () -> Void
+    private let erasePhoneData: () throws -> Void
 
     init(
         store: LocalWalletStore, config: ChimpNetworkConfig, activity: ActivityStore = InMemoryActivityStore(),
         balances: BalanceStore = InMemoryBalanceStore(),
         preferences: AppPreferences = AppPreferences(store: InMemoryPreferencesStore()),
-        erasePhoneData: @escaping () -> Void = {}
+        erasePhoneData: @escaping () throws -> Void = {}
     ) {
         self.store = store
         self.erasePhoneData = erasePhoneData
@@ -52,12 +52,12 @@ final class AppSession {
             return AppSession(
                 store: try FileLocalWalletStore(network: network), config: config, activity: activity, balances: balances,
                 preferences: .live(),
-                erasePhoneData: { PhoneData.eraseAll() }
+                erasePhoneData: { try PhoneData.eraseAll() }
             )
         } catch {
             // Application Support inaccessible : l'app fonctionne, mais sans rien retenir.
             let session = AppSession(
-                store: InMemoryLocalWalletStore(), config: config, preferences: .live(), erasePhoneData: { PhoneData.eraseAll() }
+                store: InMemoryLocalWalletStore(), config: config, preferences: .live(), erasePhoneData: { try PhoneData.eraseAll() }
             )
             session.loadError = (error as? LocalizedError)?.errorDescription ?? "\(error)"
             return session
@@ -341,8 +341,8 @@ final class AppSession {
         try balances.erase()
         try store.erase()
         preferences.reset()
-        // Historique de Grow, dernier ledger vu, toutes les préférences : rien ne reste (pas seulement les réglages).
-        erasePhoneData()
+        // Les fichiers des autres réseaux, l'historique de Grow, le dernier ledger vu, toutes les préférences : rien ne reste.
+        try erasePhoneData()
         wallet = LocalWallet()
         isFinishingOnboarding = false
     }

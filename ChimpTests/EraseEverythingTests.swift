@@ -17,7 +17,7 @@ struct EraseEverythingTests {
         #expect(defaults.data(forKey: DefaultsPotHistoryStore.key) != nil)
 
         // Comme `AppSession.live` : l'effacement complet du téléphone.
-        let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet, erasePhoneData: { PhoneData.eraseAll() })
+        let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet, erasePhoneData: { try PhoneData.eraseAll() })
         try session.eraseEverything()
 
         #expect(defaults.data(forKey: DefaultsPotHistoryStore.key) == nil)
@@ -32,17 +32,17 @@ struct EraseEverythingTests {
         UserDefaults.standard.set(Data("x".utf8), forKey: DefaultsPotHistoryStore.key)
         try AppSession(store: InMemoryLocalWalletStore(), config: .testnet).eraseEverything()
         #expect(UserDefaults.standard.data(forKey: DefaultsPotHistoryStore.key) != nil)
-        PhoneData.eraseAll()
+        try PhoneData.eraseAll()
     }
 
     @Test("Le magasin de Grow n'a pas de copie en mémoire : rien ne réécrit l'ancien historique après l'effacement")
-    func noStaleCache() {
+    func noStaleCache() throws {
         let store = DefaultsPotHistoryStore()
         store.record(PotReading(day: .now.addingTimeInterval(-86_400), value: 1), potID: "xoxno:CTEST")
-        PhoneData.eraseAll()
+        try PhoneData.eraseAll()
         store.record(PotReading(day: .now, value: 2), potID: "xoxno:CTEST")
         #expect(store.readings("xoxno:CTEST").map(\.value) == [2], "Seul le relevé d'après l'effacement")
-        PhoneData.eraseAll()
+        try PhoneData.eraseAll()
     }
 
     @Test("Toutes les préférences du domaine sont effacées (suite isolée)")
@@ -50,7 +50,28 @@ struct EraseEverythingTests {
         let suite = "chimp.erase.test"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defaults.set("x", forKey: "anything")
-        PhoneData.eraseAll(defaults: defaults, domain: suite)
+        try PhoneData.eraseAll(defaults: defaults, domain: suite, files: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
         #expect(defaults.string(forKey: "anything") == nil)
+    }
+
+    @Test("Effacé depuis le mainnet, le compte du testnet ne revient pas au lancement suivant (et inversement)")
+    func everyNetworkFiles() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let folder = directory.appending(path: "ChimpDAO")
+        var wallet = LocalWallet()
+        wallet.firstName = "Old"
+        for network in [StellarNetwork.testnet, .mainnet] {
+            try FileLocalWalletStore(network: network, directory: directory).save(wallet)
+            try FileActivityStore(network: network, directory: directory).save(ActivityLog())
+        }
+        let session = AppSession(
+            store: try FileLocalWalletStore(network: .mainnet, directory: directory), config: .testnet,
+            erasePhoneData: { try PhoneData.eraseAll(domain: nil, files: folder) }
+        )
+        try session.eraseEverything()
+        for network in [StellarNetwork.testnet, .mainnet] {
+            #expect(try FileLocalWalletStore(network: network, directory: directory).load() == LocalWallet())
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
     }
 }
