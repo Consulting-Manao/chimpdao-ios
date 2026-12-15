@@ -208,7 +208,7 @@ struct DrawerDetailView: View {
     @ViewBuilder
     private func growing(_ content: DrawerDetailContent, split: DrawerDetailModel.Split) -> some View {
         let pots = content.address.map { grow?.positionPots(drawerAddress: $0) ?? [] } ?? []
-        if split.growingTotal != nil {
+        if split.growingTotal != nil || !pots.isEmpty {
             ChimpDrawerListTitle(title: "Growing", amount: split.growingTotal, tint: Color(.chimpPositive))
                 .padding(.top, ChimpSpacing.m)
             ForEach(pots) { pot in

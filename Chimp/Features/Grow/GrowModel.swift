@@ -101,18 +101,25 @@ final class GrowModel {
     }
 
     /// Ce que chaque tiroir (adresse) a mis à pousser hors de ses soldes, dans l'actif du pot : la part de Grow du total
-    /// du Wallet. `nil` si un de ces lieux n'a pas répondu ou qu'une position n'a pas de valeur connue (à renouveler, avec
-    /// dette) : jamais de total partiel.
-    var positions: [String: [AssetAmount]]? {
-        var found: [String: [AssetAmount]] = [:]
+    /// du Wallet. `isComplete` est faux si un de ces lieux n'a pas répondu ou qu'une position n'a pas de valeur connue (à
+    /// renouveler, avec dette) : le reste compte quand même, et le Wallet dit ce qui manque.
+    var positions: GrowPositions {
+        var read: [String: [AssetAmount]] = [:]
+        var isComplete = true
         for model in positionModels {
-            guard model.phase == .loaded, let context = model.context else { return nil }
+            guard model.phase == .loaded, let context = model.context else {
+                isComplete = false
+                continue
+            }
             for holding in context.holdings {
-                guard holding.condition == .movable else { return nil }
-                found[holding.drawerAddress, default: []].append(AssetAmount(code: context.vault.asset.code, amount: holding.value))
+                guard holding.condition == .movable else {
+                    isComplete = false
+                    continue
+                }
+                read[holding.drawerAddress, default: []].append(AssetAmount(code: context.vault.asset.code, amount: holding.value))
             }
         }
-        return found
+        return GrowPositions(read: read, isComplete: isComplete)
     }
 
     /// Les pots de ce tiroir qui sont des positions (`positions`), pour les lignes « Growing » de sa page.

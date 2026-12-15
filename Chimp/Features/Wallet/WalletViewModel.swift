@@ -246,7 +246,7 @@ final class WalletViewModel {
             cards: snapshot.cards.map { card in
                 WalletContent.Card(id: card.id, number: card.number, name: card.name, color: card.color, amount: amount(card.balance.all), usesDesign: card.usesDesign)
             },
-            isZeroBalance: snapshot.allAssets.allSatisfy { $0.amount == 0 },
+            isZeroBalance: !snapshot.isMissingPositions && snapshot.allAssets.allSatisfy { $0.amount == 0 },
             isShowingAssetAmounts: total == nil,
             updatedAt: snapshot.fetchedAt,
             isMissingPositions: snapshot.isMissingPositions

@@ -25,7 +25,8 @@ struct WalletSnapshot: Equatable, Codable {
     var usdPrices: [String: Decimal]
     /// Heure de la lecture des soldes.
     var fetchedAt: Date
-    /// Une position de Grow n'a pas pu être lue (service muet, position à renouveler) : elle n'est dans aucun montant.
+    /// Une position de Grow n'a pas pu être lue (service muet, position à renouveler) : elle n'est dans aucun montant, et
+    /// aucun tiroir ne peut se dire vide.
     var isMissingPositions = false
 
     /// Conversion dans la devise d'affichage.
@@ -33,6 +34,13 @@ struct WalletSnapshot: Equatable, Codable {
 
     /// Tous les avoirs, tiroirs confondus, positions de Grow comprises.
     var allAssets: [AssetAmount] { ([main] + cards.map(\.balance)).flatMap(\.all) }
+}
+
+/// Les positions de Grow du compte (`GrowModel.positions`), par adresse de tiroir, dans l'actif du pot.
+struct GrowPositions: Equatable {
+    var read: [String: [AssetAmount]]
+    /// Faux : une position n'a pas pu être lue, elle n'est pas dans `read`.
+    var isComplete: Bool
 }
 
 /// Solde d'un tiroir : ses actifs, plus ses positions de Grow.

@@ -314,10 +314,10 @@ struct WalletTests {
         let oracle = FakeOracle(prices: ["XLM": Decimal(string: "0.25")!, "USDC": 1, "CETES": Decimal(string: "0.05")!])
         let session = session(cards: [Self.savedCard])
         let source = ChainWalletDataSource(session: session, chain: chain, oracle: oracle, positions: {
-            [
+            GrowPositions(read: [
                 Self.account: [AssetAmount(code: "XLM", amount: 1000), AssetAmount(code: "USDC", amount: 50)],
                 Self.pocket: [AssetAmount(code: "USDC", amount: 40)],
-            ]
+            ], isComplete: true)
         })
         let wallet = WalletViewModel(dataSource: source)
         await wallet.refresh()
@@ -355,33 +355,52 @@ struct WalletTests {
         #expect(session.balances.snapshot(of: Self.account)?.main.positions.count == 2, "Gardés avec leurs positions")
     }
 
-    @Test("Grow : le vault et le prêt comptent, pas les CETES (déjà un solde) ; une position illisible n'est jamais comptée en silence")
+    @Test("Grow : le vault et le prêt comptent, pas les CETES (déjà un solde) ; une position illisible n'efface pas les autres, n'est jamais comptée en silence, et rien ne se dit vide")
     @MainActor func growPositions() async throws {
         let grow = GrowModel(
             service: MockVaultService(delay: .zero), savingsService: MockSavingsService(delay: .zero),
             lendingServices: [.xoxno: MockLendingService(delay: .zero)]
         )
         await grow.refresh()
+        let vault = AssetAmount(code: "XLM", amount: Decimal(string: "50.12")!)
         #expect(grow.pots.contains { $0.mark == .etherfuse }, "Les CETES de Main sont un pot de Grow…")
-        #expect(grow.positions == [MockReceiveDataSource.mainAddress: [
-            AssetAmount(code: "XLM", amount: Decimal(string: "50.12")!), AssetAmount(code: "USDC", amount: MockLendingService.positionValue),
-        ]], "… mais pas une position : le Wallet les lit avec les soldes")
+        #expect(grow.positions == GrowPositions(read: [MockReceiveDataSource.mainAddress: [
+            vault, AssetAmount(code: "USDC", amount: MockLendingService.positionValue),
+        ]], isComplete: true), "… mais pas une position : le Wallet les lit avec les soldes")
         #expect(grow.positionPots(drawerAddress: MockReceiveDataSource.mainAddress).map(\.mark) == [.defindex, .xoxno])
 
+        /// Le Wallet de Main (100 USDC, ou rien) avec ce que Grow a lu.
+        func wallet(usdc: Decimal, _ grow: GrowModel) async -> (WalletViewModel, AppSession) {
+            let chain = FakeWalletChain()
+            chain.balances = [Self.account: [AssetAmount(code: "XLM", amount: 0), AssetAmount(code: "USDC", amount: usdc)]]
+            // Les tiroirs factices de Grow ont leur propre adresse de Main : ses positions sont celles de ce compte.
+            let read = grow.positions.read[MockReceiveDataSource.mainAddress].map { [Self.account: $0] } ?? [:]
+            let positions = GrowPositions(read: read, isComplete: grow.positions.isComplete)
+            let opened = self.session(cards: [])
+            let model = WalletViewModel(dataSource: ChainWalletDataSource(
+                session: opened, chain: chain, oracle: FakeOracle(prices: ["XLM": Decimal(string: "0.25")!, "USDC": 1]), positions: { positions }
+            ))
+            await model.refresh()
+            return (model, opened)
+        }
+
+        // Prêt XOXNO à renouveler : sa valeur est inconnue, le vault compte quand même (100 + 50,12 × 0,25 = 112,53 $).
         let renewal = GrowModel(service: MockVaultService(delay: .zero), lendingServices: [.xoxno: MockLendingService(scenario: .needsRenewal, delay: .zero)])
         await renewal.refresh()
-        #expect(renewal.positions == nil, "Valeur inconnue : pas de total partiel")
-
-        let chain = FakeWalletChain()
-        chain.balances = [Self.account: [AssetAmount(code: "USDC", amount: 100)]]
-        let session = session(cards: [])
-        let wallet = WalletViewModel(dataSource: ChainWalletDataSource(
-            session: session, chain: chain, oracle: FakeOracle(prices: ["USDC": 1]), positions: { renewal.positions }
-        ))
-        await wallet.refresh()
-        #expect(wallet.content?.isMissingPositions == true, "L'écran le dit")
-        #expect(wallet.snapshot.flatMap(EasterEggRules.usdTotal) == nil, "Pas de fête des 1 000 $ sur un total incomplet")
+        #expect(renewal.positions == GrowPositions(read: [MockReceiveDataSource.mainAddress: [vault]], isComplete: false))
+        let (partial, session) = await wallet(usdc: 100, renewal)
+        let money = try #require(partial.snapshot?.money)
+        #expect(partial.content?.mainAmount == money.text(Decimal(string: "112.53")!))
+        #expect(partial.content?.isMissingPositions == true, "L'écran dit ce qui manque")
+        #expect(partial.snapshot.flatMap(EasterEggRules.usdTotal) == nil, "Pas de fête des 1 000 $ sur un total incomplet")
         #expect(session.balances.snapshot(of: Self.account) == nil, "Un total incomplet n'est pas gardé pour le prochain lancement")
+
+        // Vault muet, rien d'autre en solde : Main n'est pas « vide », on ne sait pas.
+        let silent = GrowModel(service: MockVaultService(scenario: .vaultUnavailable, delay: .zero))
+        await silent.refresh()
+        let (unknown, unknownSession) = await wallet(usdc: 0, silent)
+        #expect(unknown.content?.isZeroBalance == false)
+        #expect(DrawerDetailModel(selection: .main, wallet: unknown, session: unknownSession).content?.isEmpty == false)
     }
 
     // MARK: Soldes gardés et l'œil (2026-11-04)
@@ -400,7 +419,7 @@ struct WalletTests {
         ]
         // Le Wallet lit aussi Grow (rien n'y pousse ici) : sans positions, une lecture n'est pas gardée.
         let source = SlowSource(ChainWalletDataSource(
-            session: session, chain: chain, oracle: FakeOracle(prices: ["XLM": 1, "USDC": 1]), positions: { [:] }
+            session: session, chain: chain, oracle: FakeOracle(prices: ["XLM": 1, "USDC": 1]), positions: { GrowPositions(read: [:], isComplete: true) }
         ))
         let model = WalletViewModel(dataSource: source)
         let loading = Task { await model.loadIfNeeded() }

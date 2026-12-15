@@ -292,7 +292,7 @@ final class DrawerDetailModel {
             savings: savings,
             signers: signers,
             address: address,
-            isEmpty: balance.all.allSatisfy { $0.amount == 0 }
+            isEmpty: !snapshot.isMissingPositions && balance.all.allSatisfy { $0.amount == 0 }
         )
     }
 }

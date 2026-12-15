@@ -35,9 +35,9 @@ struct ChainWalletDataSource: WalletDataSource {
     /// Stablebonds (CETES) : prix indicatif d'Etherfuse, compté dans le total (décision de Barth du 2026-10-15). Prix
     /// indisponible → la règle actuelle : pas de total partiel.
     var stablebondPrices: StablebondWalletPrices? = nil
-    /// Les positions de Grow du compte affiché, par adresse de tiroir (`GrowModel.positions`) ; `nil` : pas toutes lues.
-    /// Sans elles sur un réseau où Grow est allumé, les montants ne les comptent pas, et ne sont pas gardés.
-    var positions: (() async -> [String: [AssetAmount]]?)? = nil
+    /// Les positions de Grow du compte affiché (`GrowModel.positions`). Sans elles toutes, sur un réseau où Grow est
+    /// allumé, les montants ne comptent que celles lues, et ne sont pas gardés.
+    var positions: (() async -> GrowPositions)? = nil
     var now: () -> Date = { .now }
     /// Pour vérifier qu'une Pocket est bien celle de sa carte (F2).
     var config: ChimpNetworkConfig { session.config }
@@ -101,16 +101,16 @@ struct ChainWalletDataSource: WalletDataSource {
         let grown = await positionsRead
         let snapshot = WalletSnapshot(
             currency: session.preferences.currency,
-            main: DrawerBalance(assets: mainAssets, positions: grown?[account.address] ?? []),
+            main: DrawerBalance(assets: mainAssets, positions: grown?.read[account.address] ?? []),
             cards: cards.map { card in
                 var card = card
-                card.positions = card.pocket.flatMap { grown?[$0] } ?? []
+                card.positions = card.pocket.flatMap { grown?.read[$0] } ?? []
                 return card
             },
             weeklyChange: nil,
             usdPrices: [:],
             fetchedAt: now(),
-            isMissingPositions: config.features.grow && grown == nil
+            isMissingPositions: config.features.grow && grown?.isComplete != true
         )
         // Un prix seulement pour les actifs détenus (un solde nul n'a pas besoin de prix, `nonZero` du terminal), plus
         // celui de la devise d'affichage (`usdRates([...holdings, denom])` de `useNetWorth`).
