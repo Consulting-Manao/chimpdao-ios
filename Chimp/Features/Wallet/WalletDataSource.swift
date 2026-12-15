@@ -52,7 +52,7 @@ struct CardBalance: Equatable, Identifiable, Codable {
     /// La carte s'affiche avec le dessin de son NFT (choix local, « Rename & colour »).
     var usesDesign = false
     var assets: [AssetAmount]
-    /// Adresse C du wallet de la carte (sa Pocket), `nil` si elle n'en a pas (ou dans les données factices).
+    /// Adresse C du wallet de la carte (sa Pocket), `nil` si elle n'en a pas.
     var pocket: String? = nil
     /// Numéro du NFT, s'il a pu être lu.
     var tokenID: UInt32? = nil
@@ -136,8 +136,13 @@ final class MockWalletDataSource: WalletDataSource {
     private var snapshot: WalletSnapshot {
         // Montants de la maquette B1 : Main $820 disponibles (dont $600 en XLM à $0.20) + $500 en épargne, Jungle $62.50,
         // Banana $102.50 (dont $2.50 en XLM).
-        let jungle = CardBalance(id: "jungle", number: "0421", name: "Jungle", color: .jungle, assets: [usdc("62.50")])
-        let banana = CardBalance(id: "banana", number: "0688", name: "Banana", color: .banana, assets: [xlm("12.50"), usdc("100")])
+        let jungle = CardBalance(
+            id: "jungle", number: "0421", name: "Jungle", color: .jungle, assets: [usdc("62.50")], pocket: MockReceiveDataSource.jungleAddress
+        )
+        let banana = CardBalance(
+            id: "banana", number: "0688", name: "Banana", color: .banana, assets: [xlm("12.50"), usdc("100")],
+            pocket: MockReceiveDataSource.bananaAddress
+        )
         var snapshot = WalletSnapshot(
             currency: .usd,
             main: DrawerBalance(assets: [xlm("3000"), usdc("220")], growing: 500),

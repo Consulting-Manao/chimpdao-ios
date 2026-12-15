@@ -59,7 +59,7 @@ struct CodeView: View {
                             openURL(updates.session.config.explorerURL(contract: address))
                         }
                     }
-                    if let row { policy(row) }
+                    if let row, row.status != nil { policy(row) } else { reading }
                 }
                 .padding(.horizontal, ChimpSpacing.xxl)
                 .padding(.top, ChimpSpacing.xl)
@@ -94,6 +94,27 @@ struct CodeView: View {
         } else {
             note(Self.unavailable(row))
                 .padding(.top, ChimpSpacing.l)
+        }
+    }
+
+    /// Le code de ce contrat pas encore lu : la lecture en cours, ou ce qui l'a empêchée. Lu sans rien à juger (contrat
+    /// absent) : la version seule (« — »).
+    @ViewBuilder
+    private var reading: some View {
+        switch updates.phase {
+        case .idle, .loading:
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .padding(.top, ChimpSpacing.l)
+        case .failed(let details):
+            VStack(alignment: .leading, spacing: ChimpSpacing.xs) {
+                ChimpFieldMessage(text: "Couldn't read this code.", kind: .error)
+                ChimpTechnicalDetails(details: details)
+                ChimpButton("Try again", kind: .link) { Task { await refresh() } }
+            }
+            .padding(.top, ChimpSpacing.l)
+        case .loaded:
+            EmptyView()
         }
     }
 

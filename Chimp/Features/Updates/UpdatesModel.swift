@@ -55,6 +55,9 @@ final class UpdatesModel {
     private(set) var pendingHead: String?
     /// « Later » : plus de pop-up jusqu'au prochain lancement de l'app.
     private var dismissedThisLaunch = false
+    /// La dernière lecture lancée : seule elle écrit, une plus ancienne (lancée avant que le Wallet connaisse les cartes)
+    /// ne remet pas Main seul.
+    private var reading = 0
 
     let session: AppSession
     let service: UpdatesService
@@ -120,8 +123,11 @@ final class UpdatesModel {
         }
         if rows.map(\.address) != subjects.map(\.address) { rows = subjects }
         phase = .loading
+        reading += 1
+        let this = reading
         do {
             let (fleet, executables) = try await service.read(addresses: subjects.map(\.address))
+            guard this == reading else { return }
             rows = subjects.map { row in
                 var row = row
                 let target = fleet.target(row.isAccount ? .account : .pocket)
@@ -132,6 +138,7 @@ final class UpdatesModel {
             pendingHead = rows.compactMap(\.target).first?.wasmHash
             phase = .loaded
         } catch {
+            guard this == reading else { return }
             phase = .failed(details: OnboardingModel.details(error))
         }
     }
