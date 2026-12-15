@@ -184,6 +184,7 @@ struct ChangePINFlowView: View {
 }
 
 /// « Did it work? » : la réponse de la carte s'est perdue ; un tap pour savoir où elle en est (changer le PIN, débloquer).
+/// `onExit` `nil` : pas de sortie. Le déblocage a pu effacer le PIN, et une carte n'est jamais laissée sans PIN.
 struct PINUnknownOutcomeView: View {
     let card: PINCard
     let chimpy: LocalizedStringKey
@@ -192,7 +193,7 @@ struct PINUnknownOutcomeView: View {
     let technicalDetails: String?
     let isBusy: Bool
     let onCheck: () -> Void
-    let onExit: () -> Void
+    let onExit: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -214,8 +215,10 @@ struct PINUnknownOutcomeView: View {
             .scrollBounceBehavior(.basedOnSize)
             VStack(spacing: ChimpSpacing.xs) {
                 ChimpButton(action, isLoading: isBusy, action: onCheck)
-                ChimpButton("Not now", kind: .link, action: onExit)
-                    .disabled(isBusy)
+                if let onExit {
+                    ChimpButton("Not now", kind: .link, action: onExit)
+                        .disabled(isBusy)
+                }
             }
             .padding(.horizontal, ChimpSpacing.xxl)
             .padding(.vertical, ChimpSpacing.l)

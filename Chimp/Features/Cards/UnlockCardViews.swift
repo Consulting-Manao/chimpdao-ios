@@ -39,12 +39,12 @@ struct UnlockCardFlowView: View {
                 PINUnknownOutcomeView(
                     card: model.card,
                     chimpy: "The card moved away before it answered. I can't tell if the code worked.",
-                    detail: "Tap the card once more: I'll look at it, without sending the code again. Until your new PIN is saved, the card may have no PIN.",
+                    detail: "Tap the card once more to finish: I'll look at it without sending the code again, and save your new PIN.",
                     action: "Check my card",
                     technicalDetails: model.problem?.technicalDetails,
                     isBusy: model.isBusy,
                     onCheck: { Task { await model.settle() } },
-                    onExit: onExit
+                    onExit: nil
                 )
             case .lockedForGood:
                 lockedForGood
