@@ -41,15 +41,6 @@ struct GrowModelTests {
         #expect(model.holdings.isEmpty)
     }
 
-    @Test("Mainnet sans vault DeFindex : Grow ne dit pas « DeFindex isn't answering », il n'y a simplement rien")
-    func noVaultIsNotAnOutage() async throws {
-        let session = AppSession(store: InMemoryLocalWalletStore(), config: try ChimpNetworkConfig.mainnetDraft.complete())
-        let model = GrowModel(service: ChainVaultService(session: session))
-        await model.refresh()
-        #expect(model.phase == .loaded)
-        #expect(model.context == nil)
-    }
-
     @Test("Réseau sans CETES ni USDY : rien à attendre de ce côté, Grow ne charge pas sans fin quand le vault est muet")
     func noSavingsIsNotLoading() async {
         let model = await loaded(.vaultUnavailable)

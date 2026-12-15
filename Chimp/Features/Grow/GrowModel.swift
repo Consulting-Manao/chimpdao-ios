@@ -206,10 +206,6 @@ final class GrowModel {
             technicalDetails = nil
             phase = .loaded
         } catch is CancellationError {
-        } catch VaultServiceError.noVault {
-            // Aucun vault sur ce réseau (le mainnet) : rien à montrer, pas une panne.
-            context = nil
-            phase = .loaded
         } catch {
             technicalDetails = SendFlowModel.details(error)
             phase = .unavailable

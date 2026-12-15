@@ -284,8 +284,8 @@ struct IntegrationConfig: Equatable, Sendable {
     )
 
     /// Mainnet (tranche 3) : **de l'argent réel**. Les protocoles demandés par SCF, puis Aquarius, Ondo et XOXNO (2026-12-11,
-    /// décision de Pamphile) ; ni DeFindex (retiré le 2026-12-14), Sentora, Solv, yXLM, CCTP, NEAR Intents ou ROZO. Seulement
-    /// ce qui marche, est sûr et rapporte (Pamphile, 2026-12-14), relu sur la chaîne :
+    /// décision de Pamphile) ; ni Sentora, Solv, yXLM, CCTP, NEAR Intents ou ROZO. Seulement ce qui marche et qu'on sait sûr
+    /// (Pamphile, 2026-12-14), relu sur la chaîne :
     /// - Sentora : les campagnes que l'app sait utiliser (vault USDC `CAHEWHOP…`, même wasm que le testnet) sont finies, et
     ///   leurs récompenses se réclament avec une preuve du serveur de Sentora, ce que l'app ne fait pas. Aucune liste sur la
     ///   chaîne pour en découvrir de nouvelles (dates et statut viennent de l'API de Sentora). Le vault « Evergreen » USDC
@@ -295,11 +295,6 @@ struct IntegrationConfig: Equatable, Sendable {
     ///   dépôt), et la NAV vaut 1,0 sans avoir bougé depuis le 2026-08-18 : un pot ne montrerait jamais rien.
     /// - yXLM (Ultra Capital) : les intérêts partent chaque jour en paiements classiques, qui ne peuvent pas atteindre un
     ///   compte contrat ; un tiroir de l'app n'en recevrait aucun.
-    /// - DeFindex : aucun vault. Celui qu'on proposait, « Peridot XLM Vault » (`CCB2AR5X…`), peut voir son code remplacé
-    ///   par une seule clé tierce (`Upgradable = true`), et son pool Blend (`CAJJZSGM…`) est « On Ice » (statut 3, plus
-    ///   d'emprunts) et prêté à moins de 0,01 % : le prêt ne rapporte presque rien (relu le 2026-12-14 ; les récompenses
-    ///   BLND que la stratégie réinvestit n'ont pas été mesurées). Un Main (`CBY5AIQG…`) y garde ~15 XLM de parts, déposés
-    ///   le 2026-12-11 (frais payés par notre relayer) : à retirer avec un build qui a encore le vault.
     ///
     /// Absentes du
     /// terminal (il attend leur vérification, `contracts.ts`) : chaque adresse vient du protocole lui-même et a
@@ -316,6 +311,18 @@ struct IntegrationConfig: Equatable, Sendable {
         // ont les jetons de part que XOXNO liste ; un `swap` et un `swap_chained` simulés demandent exactement
         // l'autorisation déclarée (`AquariusAuthShape`). Soroswap n'a pas de pool utile pour ces actifs.
         aquarius: Aquarius(router: "CBQDHNBFBZYE4MKPWBSJOPIYLW4SFSXAXUTSXJN76GNKYVYPCKWC6QUK"),
+        // ⚠️ **Provisoire, pour les preuves de la tranche 3 et de petits montants.** « Peridot XLM Vault » : le plus gros
+        // vault XLM de l'usine officielle (167 XLM), même code que les autres (`ae3409a4…`), 1 % de frais sur le gain,
+        // tout investi dans Blend (stratégie `CDPWNUW7…`, celle que DeFindex publie). Mais son gérant, un tiers, peut
+        // **remplacer le code du vault** (`Upgradable = true`, une seule clé) : jamais dans une version publique.
+        // À remplacer par le vault de ChimpDAO, non modifiable et sans frais (`docs/TRANCHE3.md`).
+        defindexVaults: [
+            DeFindexVault(
+                vault: "CCB2AR5X3KP4WQKE7HNSUSDS7SHFMC2WPVSZ2ZXJ6DHXOKHFFKOZE6GK",
+                assetCode: "XLM", name: "XLM vault", underlyingProtocols: ["DeFindex", "Blend"],
+                strategy: "CDPWNUW7UMCSVO36VAJSQHQECISPJLCVPDASKHRC5SEROAAZDUQ5DG2Z"
+            ),
+        ],
         // Les CETES d'Etherfuse, échangés sur Aquarius (leur pool Soroswap est vide). L'émetteur est celui du `stellar.toml`
         // d'etherfuse.com ; il peut geler et reprendre (clawback), relu sur Horizon.
         etherfuse: Etherfuse(

@@ -31,7 +31,7 @@ struct IntegrationConfigTests {
     }
 
     /// De l'argent réel : ces adresses sont épinglées, les changer doit être un geste conscient.
-    @Test("Mainnet : Soroswap, Aquarius, Etherfuse, Ondo et XOXNO, aux adresses relues sur la chaîne le 2026-12-11")
+    @Test("Mainnet : la tranche 3, Aquarius, Ondo et XOXNO, aux adresses relues sur la chaîne le 2026-12-11")
     func mainnetTable() throws {
         let mainnet = try ChimpNetworkConfig.mainnetDraft.complete()
         let integrations = try #require(mainnet.integrations)
@@ -43,7 +43,11 @@ struct IntegrationConfigTests {
         #expect(integrations.soroswap?.factory == "CA4HEQTL2WPEUYKYKCDOHCDNIV4QHNJ7EL4J4NQ6VADP7SYHVRYZ7AW2")
         #expect(integrations.soroswap != IntegrationConfig.testnet.soroswap)
 
-        #expect(integrations.defindexVaults.isEmpty, "Peridot retiré le 2026-12-14 : code remplaçable par une clé, pool Blend « On Ice »")
+        // Un seul vault, en XLM : les textes de Grow (« Grows XLM ») restent vrais, et Blend est nommé.
+        #expect(integrations.defindexVaults.map(\.vault) == ["CCB2AR5X3KP4WQKE7HNSUSDS7SHFMC2WPVSZ2ZXJ6DHXOKHFFKOZE6GK"])
+        #expect(integrations.defindexVaults.map(\.assetCode) == ["XLM"])
+        #expect(integrations.defindexVaults[0].underlyingProtocols == ["DeFindex", "Blend"])
+        #expect(mainnet.vaultLabels[integrations.defindexVaults[0].vault]?.name == "DeFindex XLM")
 
         // CETES : le contrat est bien le SAC de cet émetteur sur ce réseau, et le prix vient de la production.
         #expect(integrations.etherfuse?.issuer == "GCRYUGD5NVARGXT56XEZI5CIFCQETYHAPQQTHO2O3IQZTHDH4LATMYWC")
