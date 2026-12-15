@@ -9,8 +9,6 @@ struct CatalogColorsPage: View {
             group("Theme (light · dark)", tokens: CatalogColors.theme, themed: true)
             group("Fixed", tokens: CatalogColors.fixed, themed: false)
             group("Cards", tokens: CatalogColors.cards, themed: false)
-            group("Activity", tokens: CatalogColors.activity, themed: false)
-            group("Risk", tokens: CatalogColors.risk, themed: false)
         }
     }
 

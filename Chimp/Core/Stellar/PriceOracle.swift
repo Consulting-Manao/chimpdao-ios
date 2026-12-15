@@ -108,6 +108,7 @@ enum NetWorth {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Prix fixes (catalogue, simulateur, tests) : XLM à 0,25 $.
 struct MockPriceOracle: PriceOracle {
     var prices: [String: Decimal] = ["XLM": Decimal(string: "0.25")!, "USDC": 1]
@@ -116,3 +117,4 @@ struct MockPriceOracle: PriceOracle {
         prices.filter { codes.contains($0.key) }
     }
 }
+#endif

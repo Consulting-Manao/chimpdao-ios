@@ -60,7 +60,7 @@ extension ChimpPotProtocol {
     }
 }
 
-/// Le vrai service, sur le réseau de l'app (testnet) : soldes des tiroirs (comme Envoyer), gel de chaque tiroir et pouvoirs
+/// Le vrai service, sur le réseau de la session : soldes des tiroirs (comme Envoyer), gel de chaque tiroir et pouvoirs
 /// de l'émetteur (sur la chaîne), prix indicatif (Etherfuse pour les CETES, RedStone pour l'USDY), base tirée de
 /// l'historique du téléphone. Un actif par pot, chacun lu en parallèle.
 final class ChainSavingsService: SavingsService {
@@ -135,6 +135,7 @@ final class ChainSavingsService: SavingsService {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Économies factices (catalogue, simulateur, tests) : les tiroirs d'Envoyer ; 1 820,40 CETES dans le Main, obtenus à
 /// 0,05435 $ (prix du moment 0,05469 $ : +0,62 %, maquette F9).
 final class MockSavingsService: SavingsService {
@@ -190,3 +191,4 @@ final class MockSavingsService: SavingsService {
         )]
     }
 }
+#endif

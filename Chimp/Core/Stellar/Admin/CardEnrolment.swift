@@ -22,7 +22,7 @@ enum EnrolmentInspection: Equatable {
     case ready(EnrolmentPlan)
 }
 
-/// Tout ce qui est montré avant le tap 2 (règle 8) et ce que la carte signe.
+/// Tout ce qui est montré avant le tap 2 et ce que la carte signe.
 struct EnrolmentPlan: Equatable {
     let card: ChipKeyInfo
     /// Contrat `nfc-nft` de la campagne (testnet : `chi4`).

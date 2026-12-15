@@ -60,7 +60,7 @@ struct CardBalance: Equatable, Identifiable, Codable {
     var chip: ChipKind? = nil
 }
 
-/// Source des soldes du Wallet : `ChainWalletDataSource` (testnet) dans l'app, `MockWalletDataSource` dans le catalogue.
+/// Source des soldes du Wallet : `ChainWalletDataSource` dans l'app, `MockWalletDataSource` dans le catalogue.
 protocol WalletDataSource {
     /// Prénom saisi à l'onboarding (A4), lu sur le téléphone : l'en-tête l'affiche même si les soldes n'arrivent pas.
     var firstName: String? { get }
@@ -79,6 +79,7 @@ extension WalletDataSource {
     var accountAddress: String? { nil }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Données factices (noms et montants de la maquette), avec des scénarios pour tester chaque état.
 final class MockWalletDataSource: WalletDataSource {
     enum Scenario: String, CaseIterable, Identifiable {
@@ -173,3 +174,4 @@ final class MockWalletDataSource: WalletDataSource {
     private func xlm(_ value: String) -> AssetAmount { AssetAmount(code: "XLM", amount: Decimal(string: value)!) }
     private func usdc(_ value: String) -> AssetAmount { AssetAmount(code: "USDC", amount: Decimal(string: value)!) }
 }
+#endif

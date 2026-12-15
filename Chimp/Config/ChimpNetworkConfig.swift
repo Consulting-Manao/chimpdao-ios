@@ -140,44 +140,44 @@ extension ChimpNetworkConfig {
     /// La configuration de la session, passée partout depuis `AppSession` : aucun service ne choisit son réseau lui-même.
     ///
     /// Le réseau choisi dans Réglages › Network l'emporte, dans toutes les apps. Sans choix, celui de la compilation :
-    /// testnet avec `CHIMP_TESTNET` (Debug, Admin, Release), mainnet sinon (Beta pour TestFlight, Mainnet pour l'App
-    /// Store). Une configuration incomplète empêche l'app de démarrer, **jamais** un retour à l'autre réseau.
-    static func forThisBuild() throws -> ChimpNetworkConfig {
-        // Le réseau choisi dans les réglages l'emporte (`ChimpNetworkChoice`) ; sans choix, celui de la compilation.
-        if let chosen = ChimpNetworkChoice.current {
-            switch chosen {
-            case .mainnet: return try mainnetDraft.complete()
-            case .testnet: return ChimpNetworkConfig.testnet
-            }
+    /// testnet avec `CHIMP_TESTNET` (Debug, Admin, Release), mainnet sinon (Beta pour TestFlight, Mainnet pour l'App Store).
+    static func forThisBuild() -> ChimpNetworkConfig {
+        switch ChimpNetworkChoice.current {
+        case .mainnet: return .mainnet
+        case .testnet: return .testnet
+        case nil:
+            #if CHIMP_TESTNET
+            return .testnet
+            #else
+            return .mainnet
+            #endif
         }
-        #if CHIMP_TESTNET
-        return ChimpNetworkConfig.testnet
-        #else
-        return try mainnetDraft.complete()
-        #endif
     }
 
-    /// Mainnet, complet depuis le 2026-12-07 : contrats relevés dans `chimpdao-contracts/.config/stellar/*_mainnet*`,
-    /// payeur de frais mainnet, repère de l'horloge lu sur un ledger mainnet (celui du testnet ferait refuser toutes les
-    /// signatures). `complete()` refuse toujours un brouillon auquel il manque une valeur.
-    static let mainnetDraft = NetworkConfigDraft(
+    /// Mainnet, depuis le 2026-12-07 : contrats relevés dans `chimpdao-contracts/.config/stellar/*_mainnet*`, payeur de
+    /// frais mainnet, repère de l'horloge lu sur un ledger mainnet (celui du testnet ferait refuser toutes les signatures).
+    static let mainnet = ChimpNetworkConfig(
         network: .mainnet,
         passphrase: "Public Global Stellar Network ; September 2015",
-        rpc: URL(string: "https://rpc.lightsail.network")!,
-        horizon: URL(string: "https://horizon.stellar.org")!,
-        explorer: URL(string: "https://stellar.expert/explorer/public")!,
-        friendbot: nil,
-        // `chimpdao-contracts/.config/stellar/*_mainnet*`, relevé le 2026-12-07.
-        factory: "CDD4EK5ILEECEZKTON3PC5YWQFMFODMG4X27TTNIZ7WQT3KUR5C7DWYU",
-        // La collection n'a pas été redéployée : la migration l'a **mise à jour sur place**, donc elle garde son
-        // adresse. Son registre `collections()` liste désormais les deux campagnes, `chi1` et `og`.
-        collection: "CCWQBP7UOTSHMNEVE2P2DCLNI37CFA4WNPMUBNES5BH7QEEEUBXL7Y5Z",
-        // `og` (« Chimp OG »), celle qui est câblée au factory — même choix que sur le testnet. `chi1`
-        // (« Palta Chimpy », 14 jetons migrés) reste trouvée par le registre.
-        nfcNft: "CD6TCEK4DUGLZJ77YGOIVLNHTQ2HDVBULNAX7MOKPMHCPB6LKSDNMEWA",
-        router: "CAQZ4SWXVCSWMXP42TGMAFVMOPWSIBI27AUL3VHEOOEIEW6L4RXX2Y7W",
-        // Admin mainnet ; seulement pour l'avertissement du mode admin.
-        admin: "GAEUFBE244A4MFUCMGUPMHJ26MPHMDJSY4XX3UMKNVT4QTLSQHDPTN23",
+        endpoints: Endpoints(
+            rpc: URL(string: "https://rpc.lightsail.network")!,
+            horizon: URL(string: "https://horizon.stellar.org")!,
+            explorer: URL(string: "https://stellar.expert/explorer/public")!,
+            friendbot: nil
+        ),
+        contracts: Contracts(
+            // `chimpdao-contracts/.config/stellar/*_mainnet*`, relevé le 2026-12-07.
+            factory: "CDD4EK5ILEECEZKTON3PC5YWQFMFODMG4X27TTNIZ7WQT3KUR5C7DWYU",
+            // La collection n'a pas été redéployée : la migration l'a **mise à jour sur place**, donc elle garde son
+            // adresse. Son registre `collections()` liste désormais les deux campagnes, `chi1` et `og`.
+            collection: "CCWQBP7UOTSHMNEVE2P2DCLNI37CFA4WNPMUBNES5BH7QEEEUBXL7Y5Z",
+            // `og` (« Chimp OG »), celle qui est câblée au factory — même choix que sur le testnet. `chi1`
+            // (« Palta Chimpy », 14 jetons migrés) reste trouvée par le registre.
+            nfcNft: "CD6TCEK4DUGLZJ77YGOIVLNHTQ2HDVBULNAX7MOKPMHCPB6LKSDNMEWA",
+            router: "CAQZ4SWXVCSWMXP42TGMAFVMOPWSIBI27AUL3VHEOOEIEW6L4RXX2Y7W",
+            // Admin mainnet ; seulement pour l'avertissement du mode admin.
+            admin: "GAEUFBE244A4MFUCMGUPMHJ26MPHMDJSY4XX3UMKNVT4QTLSQHDPTN23"
+        ),
         // Même Worker que le testnet : c'est le champ `network` de la requête qui choisit le réseau
         // (Pamphile, 2026-12-07). Seul le payeur de frais diffère.
         feeSignerURL: URL(string: "https://chimpdao-signer.tansu-964.workers.dev/")!,
@@ -191,67 +191,6 @@ extension ChimpNetworkConfig {
         // sur Aquarius). Add money reste éteint, et les DUOX refusées tant que F1 n'est pas fait (décisions du 2026-10-19).
         features: NetworkFeatures(swap: true, grow: true, addMoney: false, cetes: true, duoxCards: false)
     )
-}
-
-/// Une configuration réseau en cours de remplissage : `nil` = pas encore connu. `complete()` refuse tant qu'une
-/// valeur manque, et dit lesquelles (comme `required` dans `chain/contracts.ts` du terminal).
-struct NetworkConfigDraft: Equatable, Sendable {
-    let network: StellarNetwork
-    let passphrase: String
-    let rpc: URL
-    let horizon: URL
-    let explorer: URL
-    let friendbot: URL?
-    let factory: String?
-    let collection: String?
-    let nfcNft: String?
-    let router: String?
-    let admin: String?
-    let feeSignerURL: URL?
-    let feePayer: String?
-    let usdcIssuer: String?
-    let usdcFaucet: URL?
-    let ledgerAnchor: LedgerAnchor?
-    let features: NetworkFeatures
-
-    /// Les valeurs qui manquent encore, par leur nom.
-    var missing: [String] {
-        let required: [(String, Any?)] = [
-            ("contracts.factory", factory), ("contracts.collection", collection), ("contracts.nfcNft", nfcNft),
-            ("contracts.router", router), ("contracts.admin", admin),
-            ("feeSignerURL", feeSignerURL), ("feePayer", feePayer), ("usdcIssuer", usdcIssuer), ("ledgerAnchor", ledgerAnchor),
-        ]
-        return required.compactMap { name, value in
-            if let text = value as? String { return text.isEmpty ? name : nil }
-            return value == nil ? name : nil
-        }
-    }
-
-    func complete() throws -> ChimpNetworkConfig {
-        guard missing.isEmpty, let factory, let collection, let nfcNft, let router, let admin,
-              let feeSignerURL, let feePayer, let usdcIssuer, let ledgerAnchor else {
-            throw NetworkConfigError.incomplete(network: network, missing: missing)
-        }
-        return ChimpNetworkConfig(
-            network: network, passphrase: passphrase,
-            endpoints: .init(rpc: rpc, horizon: horizon, explorer: explorer, friendbot: friendbot),
-            contracts: .init(factory: factory, collection: collection, nfcNft: nfcNft, router: router, admin: admin),
-            feeSignerURL: feeSignerURL, feePayer: feePayer, usdcIssuer: usdcIssuer, usdcFaucet: usdcFaucet, ledgerAnchor: ledgerAnchor,
-            features: features
-        )
-    }
-}
-
-enum NetworkConfigError: Error, Equatable, LocalizedError {
-    /// Des valeurs du réseau manquent : l'app ne démarre pas (écran « This build isn't ready »).
-    case incomplete(network: StellarNetwork, missing: [String])
-
-    var errorDescription: String? {
-        switch self {
-        case let .incomplete(network, missing):
-            "The \(network.rawValue) configuration is incomplete: \(missing.joined(separator: ", "))."
-        }
-    }
 }
 
 /// Oracles de prix Reflector (SEP-40), **toujours sur mainnet et en lecture seule**, quel que soit le réseau de l'app

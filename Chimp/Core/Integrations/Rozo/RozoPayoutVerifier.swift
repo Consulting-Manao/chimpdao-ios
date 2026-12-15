@@ -64,6 +64,7 @@ final class StellarRozoPayoutVerifier: RozoPayoutVerifying {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Vérificateur factice : `paid` décide (catalogue, simulateur, tests).
 final class MockRozoPayoutVerifier: RozoPayoutVerifying {
     var paid: Bool
@@ -78,3 +79,4 @@ final class MockRozoPayoutVerifier: RozoPayoutVerifying {
         return paid && order.destinationTxHash != nil
     }
 }
+#endif

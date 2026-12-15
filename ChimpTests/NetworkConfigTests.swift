@@ -2,30 +2,18 @@ import Foundation
 import Testing
 @testable import ChimpDAO
 
-/// Configuration par build (décisions de Barth du 2026-10-19 et du 2026-10-23) : tous les builds sur le testnet, la Release
-/// (ChimpDAO 2.0.0, app publique) comprise ; le mainnet prêt pour plus tard ; passée
-/// partout depuis la session, sans valeur par défaut ; mainnet incomplet → l'app ne démarre pas, jamais de repli.
+/// Configuration par build : testnet par défaut avec `CHIMP_TESTNET`, mainnet sinon ; le choix de Réglages › Network
+/// l'emporte. Passée partout depuis la session, sans valeur par défaut.
 struct NetworkConfigTests {
-    @Test("La configuration de ce build : testnet en Debug et Testing ; mainnet en Release, refusé tant qu'il est incomplet")
+    @Test("La configuration de ce build : testnet avec CHIMP_TESTNET, mainnet sinon, jamais de repli sur l'autre")
     func thisBuild() throws {
         #if CHIMP_TESTNET
-        // « Add money » sur le testnet dans toutes les apps (2026-12-14) ; jamais sur le mainnet (`mainnetDraft`).
-        #expect(try ChimpNetworkConfig.forThisBuild() == .testnet)
-        #expect(try ChimpNetworkConfig.forThisBuild().features.addMoney)
+        // « Add money » sur le testnet dans toutes les apps (2026-12-14) ; jamais sur le mainnet.
+        #expect(ChimpNetworkConfig.forThisBuild() == .testnet)
+        #expect(ChimpNetworkConfig.forThisBuild().features.addMoney)
         #else
-        // Un build mainnet (sans CHIMP_TESTNET) : jamais de repli sur le testnet, et depuis le
-        // 2026-12-07 la configuration est complète, donc il démarre.
-        #expect(try ChimpNetworkConfig.forThisBuild().network == .mainnet)
+        #expect(ChimpNetworkConfig.forThisBuild().network == .mainnet)
         #endif
-    }
-
-    @Test("Mainnet : plus rien ne manque, il se résout (valeurs du 2026-12-07)")
-    func mainnetIsComplete() throws {
-        let draft = ChimpNetworkConfig.mainnetDraft
-        #expect(draft.missing.isEmpty, "Il manque : \(draft.missing)")
-        let config = try draft.complete()
-        #expect(config.network == .mainnet)
-        #expect(config.passphrase == "Public Global Stellar Network ; September 2015")
     }
 
     /// Ces valeurs engagent de l'argent **réel**. Le test les épingle pour qu'une modification soit un
@@ -33,7 +21,8 @@ struct NetworkConfigTests {
     /// `chimpdao-contracts/.config/stellar/*_mainnet*` et de `chimpdao-contracts/docs/MAINNET-MIGRATION.md`.
     @Test("Mainnet : les contrats migrés, le Worker partagé et le payeur de frais")
     func mainnetValues() throws {
-        let config = try ChimpNetworkConfig.mainnetDraft.complete()
+        let config = ChimpNetworkConfig.mainnet
+        #expect(config.passphrase == "Public Global Stellar Network ; September 2015")
         #expect(config.contracts.factory == "CDD4EK5ILEECEZKTON3PC5YWQFMFODMG4X27TTNIZ7WQT3KUR5C7DWYU")
         #expect(config.contracts.collection == "CCWQBP7UOTSHMNEVE2P2DCLNI37CFA4WNPMUBNES5BH7QEEEUBXL7Y5Z")
         #expect(config.contracts.nfcNft == "CD6TCEK4DUGLZJ77YGOIVLNHTQ2HDVBULNAX7MOKPMHCPB6LKSDNMEWA")
@@ -49,7 +38,7 @@ struct NetworkConfigTests {
 
     @Test("Mainnet : aucun robinet ; la création sans carte suit la tête publiée par la factory")
     func mainnetHasNoFaucetAndPasskeysFollowTheFleet() throws {
-        let config = try ChimpNetworkConfig.mainnetDraft.complete()
+        let config = ChimpNetworkConfig.mainnet
         #expect(config.endpoints.friendbot == nil && config.usdcFaucet == nil, "Ni friendbot ni robinet sur le mainnet")
         // `fleet()` de la factory mainnet, relu le 2026-12-14 : la tête du compte gère les passkeys, donc
         // tout compte naît dessus et le lien « I don't have a card yet » est montré.
@@ -66,25 +55,6 @@ struct NetworkConfigTests {
         )
         #expect(PasskeyAvailability.canCreate(fleet: mainnet))
         #expect(try PasskeyAccountBirth.birthWasmHash(fleet: mainnet) == "99e5e4a50921aaa13032e80b2089a0063dc83b0db56c89a8c566cf0f6d284aaa")
-    }
-
-    /// Le même chemin que le mainnet, rempli avec les valeurs du testnet : il rend exactement `.testnet`.
-    private func testnetDraft(factory: String? = ChimpNetworkConfig.testnet.contracts.factory) -> NetworkConfigDraft {
-        let t = ChimpNetworkConfig.testnet
-        return NetworkConfigDraft(
-            network: t.network, passphrase: t.passphrase, rpc: t.endpoints.rpc, horizon: t.endpoints.horizon,
-            explorer: t.endpoints.explorer, friendbot: t.endpoints.friendbot, factory: factory,
-            collection: t.contracts.collection, nfcNft: t.contracts.nfcNft,
-            router: t.contracts.router, admin: t.contracts.admin, feeSignerURL: t.feeSignerURL, feePayer: t.feePayer,
-            usdcIssuer: t.usdcIssuer, usdcFaucet: t.usdcFaucet, ledgerAnchor: t.ledgerAnchor, features: t.features
-        )
-    }
-
-    @Test("Une configuration complète est acceptée ; une valeur vide (\"\") compte comme absente")
-    func complete() throws {
-        #expect(try testnetDraft().complete() == .testnet)
-        #expect(testnetDraft(factory: "").missing == ["contracts.factory"])
-        #expect(throws: NetworkConfigError.self) { try testnetDraft(factory: "").complete() }
     }
 
     @Test("La session porte la configuration ; son réseau en découle")
@@ -115,7 +85,7 @@ struct NetworkConfigTests {
     @Test("Testnet : tout est allumé ; mainnet : ce que demande la tranche 3, sans Add money ni DUOX")
     func features() {
         #expect(ChimpNetworkConfig.testnet.features == .all)
-        #expect(ChimpNetworkConfig.mainnetDraft.features == NetworkFeatures(swap: true, grow: true, addMoney: false, cetes: true, duoxCards: false))
+        #expect(ChimpNetworkConfig.mainnet.features == NetworkFeatures(swap: true, grow: true, addMoney: false, cetes: true, duoxCards: false))
     }
 
     @Test("CETES éteint : ni configuration Etherfuse ni actif CETES, le reste des actifs inchangé")

@@ -108,7 +108,7 @@ struct AdminEnrolPanel: View {
         }
     }
 
-    /// Ce que la carte signe et ce que la transaction fera, affiché avant d'ouvrir la session NFC (règle 8).
+    /// Ce que la carte signe et ce que la transaction fera, affiché avant d'ouvrir la session NFC.
     private func review(_ plan: EnrolmentPlan, isWorking: Bool) -> some View {
         AdminPanel(title: "What the card signs") {
             AdminRow(label: "Action", value: "Enrol card (nfc-nft mint)")

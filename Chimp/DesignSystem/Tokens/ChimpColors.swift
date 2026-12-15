@@ -26,16 +26,12 @@ import SwiftUI
 //   chimpOutlineOnHeader                      contours posés sur l'en-tête : segments d'étape, onglet actif
 //                                             (#201C1A dans les deux thèmes, comme la maquette)
 //   chimpStepSegmentInactive                  segments d'étape non atteints
-//   chimpScrim                                voile derrière une feuille
 //   chimpHeaderShade                          voile sombre posé sur l'en-tête : bandeau bas des écrans pleins,
 //                                             bouton secondaire sur l'en-tête (noir 22 %, fusion du 20 % du bouton)
 //   chimpHeaderBannerBorder                   bord haut du bandeau bas des écrans pleins
-//   chimpIllustrationShadow                   ombre des illustrations de Chimpy
 //   chimpQRBackground / chimpQRModule         fond blanc et modules sombres du QR code, dans les deux thèmes
 //                                             (un QR clair sur fond sombre se scanne mal)
 //   chimpCard* / chimpOnCard*                 couleurs des cartes et leur texte
-//   chimpActivity*                            fonds d'icônes de l'activité (I1)
-//   chimpRisk*                                niveaux de risque (F2, F3)
 
 /// Couleur choisie par l'utilisateur pour une carte (A5, G1b).
 enum ChimpCardColor: String, CaseIterable, Identifiable {

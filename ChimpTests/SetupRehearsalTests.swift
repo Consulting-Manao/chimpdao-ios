@@ -202,7 +202,7 @@ struct SetupRehearsalTests {
         #expect(model.tapProblem == nil)
     }
 
-    @Test("Règle 7 : mauvaise carte, mauvais PIN, PIN bloqué, liaison perdue : remontés à l'écran")
+    @Test("Aucune erreur avalée : mauvaise carte, mauvais PIN, PIN bloqué, liaison perdue : remontés à l'écran")
     func tapErrorsSurface() async throws {
         let wrongCard = try makeSetup(choice(.fresh), service: MockAccountSetupService(delay: .zero), signer: RecordingSigner(error: .wrongCard))
         await wrongCard.pinEnter("1234", "1234")

@@ -27,7 +27,7 @@ protocol AddCardService {
     func submitAddCard(_ prepared: CardMembershipClient.PreparedAddCard, signed: Approval) async throws -> String
 }
 
-/// Branché sur `Core/` : lectures et simulations sur testnet, envois **uniquement** via le serveur de frais.
+/// Branché sur `Core/` : lectures et simulations sur le réseau de la session, envois **uniquement** via le serveur de frais.
 struct ChainAddCardService: AddCardService {
     let config: ChimpNetworkConfig
     let feeSigner: FeeSigner
@@ -93,6 +93,7 @@ struct ChainAddCardService: AddCardService {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Fausse chaîne : chaque réponse est réglable, rien ne part. La Pocket et le compte « bougent » comme sur la chaîne
 /// (`set_owner` puis `add_card`), pour que la reprise se teste.
 final class MockAddCardService: AddCardService, @unchecked Sendable {
@@ -223,3 +224,4 @@ final class MockAddCardService: AddCardService, @unchecked Sendable {
         return String(repeating: "d", count: 64)
     }
 }
+#endif

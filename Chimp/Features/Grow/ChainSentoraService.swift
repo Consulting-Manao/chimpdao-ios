@@ -8,7 +8,7 @@ import stellarsdk
 ///
 /// Ce que l'app montre : le montant déposé (le vault le rend tel quel). Les récompenses de Sentora (un taux publié, réclamé
 /// en fin de période avec une preuve de son serveur) ne sont ni lues ni réclamées ici ; la vérification dit avant de
-/// signer qu'un retrait anticipé les fait perdre (règle 8).
+/// signer qu'un retrait anticipé les fait perdre.
 ///
 /// L'arbre déclaré est signé avant toute simulation, par le Main account (ses cartes et passkeys) ou par la seule carte
 /// d'un wallet.

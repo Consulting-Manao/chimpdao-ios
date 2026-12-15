@@ -4,7 +4,7 @@ import SwiftUI
 /// (CLIENT-INTEGRATION §5.11) : deux boutons du même poids, aucun mis en avant. La même feuille pour l'envoi, le swap,
 /// Grow, la carte perdue, les passkeys et les mises à jour ; l'ajout d'une carte pose les deux boutons sur son écran.
 struct ApproveWithSheet: View {
-    /// Ce qui est approuvé, dit une fois de plus (règle 8).
+    /// Ce qui est approuvé, dit une fois de plus.
     let what: LocalizedStringKey
     let onPasskey: () -> Void
     let onCard: () -> Void

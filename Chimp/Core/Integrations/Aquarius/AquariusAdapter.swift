@@ -14,7 +14,7 @@ import stellarsdk
 ///   type (stable, concentré), écart avec le prix d'un montant mille fois plus petit. Deux sauts : impacts composés.
 /// - Appel : `swap` pour un pool, `swap_chained` pour deux (`AquariusCalls`), forme `AquariusAuthShape`.
 ///
-/// Un pool qui refuse le devis (vide, en pause, introuvable) est écarté ; toute autre erreur remonte (règle 7).
+/// Un pool qui refuse le devis (vide, en pause, introuvable) est écarté ; toute autre erreur remonte.
 final class AquariusAdapter: SwapAdapter {
     let id = "aquarius"
     let name = "Aquarius"

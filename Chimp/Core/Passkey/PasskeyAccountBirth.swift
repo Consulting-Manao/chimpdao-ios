@@ -8,7 +8,7 @@ import stellarsdk
 /// nommerait une adresse que plus personne ne sait déployer, et il faudrait en refaire une.
 ///
 /// Tout ce qu'elle contient est **public** : un sel, une adresse, un credential id, une clé publique,
-/// une adresse de compte de frais. Aucun secret (règle 1) — la clé privée de la passkey ne quitte
+/// une adresse de compte de frais. Aucun secret — la clé privée de la passkey ne quitte
 /// jamais l'authentificateur.
 struct PasskeyBirthNote: Codable, Equatable, Sendable {
     /// Les 32 octets qui déterminent l'adresse. C'est lui qui rend la reprise possible.

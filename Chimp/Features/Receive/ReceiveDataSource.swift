@@ -52,6 +52,7 @@ struct LocalReceiveDataSource: ReceiveDataSource {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Données factices (noms de la maquette), avec des scénarios pour tester chaque état.
 ///
 /// Les adresses sont **fausses mais au format valide** (somme de contrôle correcte), pour qu'un wallet
@@ -108,3 +109,4 @@ final class MockReceiveDataSource: ReceiveDataSource {
         }
     }
 }
+#endif

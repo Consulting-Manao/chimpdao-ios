@@ -69,7 +69,7 @@ enum ChipError: Error, Equatable, Sendable {
     case unsupportedTag(String)
     /// Ni Infineon 2Go ni DUOX (`Unknown chip` dans nfc-bridge).
     case unknownChip
-    /// Infineon : la clé n°1 n'existe pas. Une carte sans clé est refusée (règle 6) : on n'en génère jamais.
+    /// Infineon : la clé n°1 n'existe pas. Une carte sans clé est refusée : on n'en génère jamais.
     case noKey(statusWord: UInt16)
     /// La puce a répondu un statut inattendu à une commande.
     case status(command: String, statusWord: UInt16)

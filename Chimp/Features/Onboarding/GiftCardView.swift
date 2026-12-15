@@ -153,6 +153,7 @@ struct GiftCardView: View {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 #Preview {
     GiftCardView(
         model: GiftCardModel(choice: CardChoice(
@@ -163,3 +164,4 @@ struct GiftCardView: View {
         onJoin: {}, onStartNewAccount: {}
     )
 }
+#endif

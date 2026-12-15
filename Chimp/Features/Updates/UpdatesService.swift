@@ -55,6 +55,7 @@ struct ChainUpdatesService: UpdatesService {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Fausse chaîne : le compte et les wallets « changent de code » comme sur la chaîne, rien ne part. Réglable pour chaque
 /// cas d'erreur.
 final class MockUpdatesService: UpdatesService, @unchecked Sendable {
@@ -188,6 +189,7 @@ final class MockUpdatesService: UpdatesService, @unchecked Sendable {
         return .updated(transactionHash: String(repeating: "e", count: 64))
     }
 }
+#endif
 
 extension UpdatesModel {
     /// Le service de l'app : la chaîne de la session. Sur un appareil sans NFC (simulateur), les builds Debug et Testing

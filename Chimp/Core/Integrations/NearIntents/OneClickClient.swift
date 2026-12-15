@@ -157,6 +157,7 @@ final class OneClickClient: OneClickQuoting {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Devis factices (catalogue, simulateur, tests).
 final class MockOneClick: OneClickQuoting {
     enum Scenario: String, CaseIterable, Identifiable {
@@ -203,3 +204,4 @@ final class MockOneClick: OneClickQuoting {
         return OneClickQuote(amountIn: amount, amountOut: out, minimumOut: (out * Decimal(string: "0.99")!).truncated(to: 7), timeEstimate: 50, quotedAt: .now)
     }
 }
+#endif

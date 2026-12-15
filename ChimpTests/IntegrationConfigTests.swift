@@ -33,7 +33,7 @@ struct IntegrationConfigTests {
     /// De l'argent réel : ces adresses sont épinglées, les changer doit être un geste conscient.
     @Test("Mainnet : la tranche 3, Aquarius, Ondo et XOXNO, aux adresses relues sur la chaîne le 2026-12-11")
     func mainnetTable() throws {
-        let mainnet = try ChimpNetworkConfig.mainnetDraft.complete()
+        let mainnet = ChimpNetworkConfig.mainnet
         let integrations = try #require(mainnet.integrations)
         let known = Set(try SACClient.stellarAssets(config: mainnet).map(\.code))
         let chimp = [mainnet.contracts.factory, mainnet.contracts.collection, mainnet.contracts.nfcNft, mainnet.contracts.router]
@@ -106,7 +106,7 @@ struct IntegrationConfigTests {
             SendAsset.swappable(amongCodes: try SACClient.stellarAssets(config: config).map(\.code))
         }
         #expect(try offered(.testnet) == SendAsset.swappable)
-        #expect(try offered(try ChimpNetworkConfig.mainnetDraft.complete()) == [.xlm, .usdc, .cetes, .usdy])
+        #expect(try offered(ChimpNetworkConfig.mainnet) == [.xlm, .usdc, .cetes, .usdy])
         #expect(SendAsset.swappable(amongCodes: []).isEmpty)
     }
 

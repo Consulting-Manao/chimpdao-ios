@@ -37,6 +37,7 @@ protocol PasskeyAuthenticator: Sendable {
     func assertion(challenge: Data, allowedCredentialIDs: [Data]) async throws(PasskeyError) -> PasskeyAssertion
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Faux authentificateur : rend ce qu'on lui a préparé, sans aucune feuille du système. Il applique
 /// quand même les vérifications de l'appelant, pour qu'un test qui lui donne une réponse invalide
 /// échoue comme le ferait la vraie implémentation.
@@ -81,3 +82,4 @@ final class MockPasskeyAuthenticator: PasskeyAuthenticator {
         }
     }
 }
+#endif

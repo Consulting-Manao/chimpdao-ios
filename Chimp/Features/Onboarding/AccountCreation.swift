@@ -116,7 +116,7 @@ struct AccountCreator {
     }
 }
 
-/// Branché sur `Core/` : lectures et simulations sur testnet, envois **uniquement** via le serveur de frais.
+/// Branché sur `Core/` : lectures et simulations sur le réseau de la session, envois **uniquement** via le serveur de frais.
 struct ChainAccountCreation: AccountCreationChain {
     let config: ChimpNetworkConfig
     let feeSigner: FeeSigner
@@ -177,6 +177,7 @@ struct ChainAccountCreation: AccountCreationChain {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Fausse chaîne pour le simulateur et le catalogue : chaque étape attend un peu, rien ne part.
 final class MockAccountCreationChain: AccountCreationChain, @unchecked Sendable {
     enum Scenario: String, CaseIterable, Identifiable {
@@ -245,3 +246,4 @@ final class MockAccountCreationChain: AccountCreationChain, @unchecked Sendable 
 
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool { linkedAccount == account }
 }
+#endif

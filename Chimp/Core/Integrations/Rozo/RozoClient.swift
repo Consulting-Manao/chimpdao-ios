@@ -263,6 +263,7 @@ final class RozoClient: RozoPaying {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Commandes factices (catalogue, simulateur, tests) : la commande avance d'un état à chaque lecture.
 final class MockRozo: RozoPaying {
     enum Scenario: String, CaseIterable, Identifiable {
@@ -330,3 +331,4 @@ final class MockRozo: RozoPaying {
         )
     }
 }
+#endif

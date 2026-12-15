@@ -47,7 +47,7 @@ enum SignatureEncoding {
         return Data(repeating: 0, count: 32 - r.count) + r + Data(repeating: 0, count: 32 - s.count) + s
     }
 
-    /// Normalisation « low-S » (règle 5) : si `s > n/2`, `s` devient `n − s`. `r` ne change pas.
+    /// Normalisation « low-S » : si `s > n/2`, `s` devient `n − s`. `r` ne change pas.
     /// Obligatoire pour Soroban (`secp256k1_recover`) ; le bridge l'applique aussi à P-256.
     static func lowS(_ rs: Data, curve: ChipCurve) throws(ChipError) -> Data {
         guard rs.count == 64 else { throw .malformedResponse("signature must be 64 bytes, got \(rs.count)") }

@@ -371,7 +371,7 @@ final class AppSession {
     var passkeyBirthNote: PasskeyBirthNote? { wallet.passkeyBirth }
 
     /// Écrit la note avant le déploiement, l'efface quand la chaîne a confirmé. Rien de secret n'y
-    /// entre : un sel, une adresse, un credential id, une clé publique (règle 1).
+    /// entre : un sel, une adresse, un credential id, une clé publique.
     func savePasskeyBirthNote(_ note: PasskeyBirthNote?) throws {
         var next = wallet
         next.passkeyBirth = note
@@ -380,7 +380,7 @@ final class AppSession {
 
     var passkeyToAdd: PasskeyToAdd? { wallet.passkeyToAdd }
 
-    /// Écrite dès que la passkey existe, effacée quand le compte la liste. Rien de secret n'y entre (règle 1).
+    /// Écrite dès que la passkey existe, effacée quand le compte la liste. Rien de secret n'y entre.
     func savePasskeyToAdd(_ note: PasskeyToAdd?) throws {
         var next = wallet
         next.passkeyToAdd = note

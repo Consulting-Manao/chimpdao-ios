@@ -68,11 +68,13 @@ struct XoxnoRateClient: GrowRateReading {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Taux factices (catalogue, simulateur).
 struct MockGrowRates: GrowRateReading {
     var values: [ChimpPotProtocol: Decimal] = [.xoxno: Decimal(string: "0.0115")!]
     func rates() async -> [ChimpPotProtocol: Decimal] { values }
 }
+#endif
 
 extension EnvironmentValues {
     /// Les taux lus par Grow, pour les écrans poussés depuis lui (montant d'un dépôt, page d'un pot).

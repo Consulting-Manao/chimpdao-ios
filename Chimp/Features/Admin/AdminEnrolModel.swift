@@ -70,7 +70,7 @@ final class AdminEnrolModel {
         case idle
         case checking
         case alreadyEnrolled(tokenID: UInt32, pocket: String)
-        /// Prête : on montre ce que la carte va signer avant le tap 2 (règle 8).
+        /// Prête : on montre ce que la carte va signer avant le tap 2.
         case ready(EnrolmentPlan)
         case signing(EnrolmentPlan)
         case submitting(EnrolmentPlan)
@@ -97,7 +97,7 @@ final class AdminEnrolModel {
 
     func reset() { state = .idle }
 
-    /// Après le tap 1 : état de la carte sur testnet et préparation du digest (réseau avant NFC, règle 9).
+    /// Après le tap 1 : état de la carte sur testnet et préparation du digest (réseau avant NFC).
     func check(_ card: ChipKeyInfo) async {
         guard !isBusy else { return }
         state = .checking

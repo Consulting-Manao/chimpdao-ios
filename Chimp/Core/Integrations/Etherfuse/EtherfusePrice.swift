@@ -194,6 +194,7 @@ final class EtherfusePriceClient: StablebondPricing {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Prix factice (UI sans réseau, catalogue, tests).
 final class MockStablebondPricing: StablebondPricing {
     var result: StablebondPriceResult
@@ -208,3 +209,4 @@ final class MockStablebondPricing: StablebondPricing {
         return result
     }
 }
+#endif

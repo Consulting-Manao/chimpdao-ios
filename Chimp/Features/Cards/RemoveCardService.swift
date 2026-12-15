@@ -11,7 +11,7 @@ protocol RemoveCardService {
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool
 }
 
-/// Branché sur `Core/` : lectures et simulations sur testnet, envoi **uniquement** via le serveur de frais.
+/// Branché sur `Core/` : lectures et simulations sur le réseau de la session, envoi **uniquement** via le serveur de frais.
 struct ChainRemoveCardService: RemoveCardService {
     let config: ChimpNetworkConfig
     let feeSigner: FeeSigner
@@ -41,6 +41,7 @@ struct ChainRemoveCardService: RemoveCardService {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Fausse chaîne : le compte « perd » la carte comme sur la chaîne, rien ne part. Réglable pour chaque cas d'erreur.
 final class MockRemoveCardService: RemoveCardService, @unchecked Sendable {
     enum Scenario: String, CaseIterable, Identifiable {
@@ -117,3 +118,4 @@ final class MockRemoveCardService: RemoveCardService, @unchecked Sendable {
 
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool { memberKeys.contains(publicKey) }
 }
+#endif

@@ -86,7 +86,7 @@ struct UpdateFlowView: View {
     }
 }
 
-/// Ce qui sera signé (règle 8) : quoi, depuis quelle version vers laquelle, d'où viendront les prochaines mises à jour
+/// Ce qui sera signé : quoi, depuis quelle version vers laquelle, d'où viendront les prochaines mises à jour
 /// (le factory, en entier), qui signe, et qu'aucun argent ne bouge.
 struct UpdateReviewView: View {
     let model: UpdateFlowModel

@@ -173,19 +173,27 @@ struct ReceiveView: View {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 #Preview("Maquette") {
     ReceiveView(model: ReceiveViewModel(dataSource: MockReceiveDataSource()), onBack: {})
 }
+#endif
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 #Preview("Carte · sombre") {
     ReceiveView(model: ReceiveViewModel(dataSource: MockReceiveDataSource(), initialDrawerID: "0421"), onBack: {})
         .preferredColorScheme(.dark)
 }
+#endif
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 #Preview("Main seul") {
     ReceiveView(model: ReceiveViewModel(dataSource: MockReceiveDataSource(scenario: .mainOnly)), onBack: {})
 }
+#endif
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 #Preview("Erreur") {
     ReceiveView(model: ReceiveViewModel(dataSource: MockReceiveDataSource(scenario: .networkError)), onBack: {})
 }
+#endif

@@ -6,7 +6,7 @@ import stellarsdk
 /// `accountVersion`, `accountFactory`, `checkUpdate`, `runUpdate`). Voir `CLIENT-INTEGRATION.md` §6.5 à §6.7.
 ///
 /// Découpé pour l'iPhone comme les autres appels signés par une carte : **avant le tap** (lectures de la chaîne, choix de
-/// la route, autorisation préparée, règle 9), puis **après le tap** (envoi, puis relecture du contrat, quoi qu'il arrive).
+/// la route, autorisation préparée), puis **après le tap** (envoi, puis relecture du contrat, quoi qu'il arrive).
 ///
 /// Écarts avec le terminal :
 /// - code de la version **archivé** : refus avec une phrase, pas de restauration par l'app (le terminal la paie avec sa

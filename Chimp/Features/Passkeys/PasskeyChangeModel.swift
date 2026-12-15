@@ -2,7 +2,7 @@ import CoreNFC
 import Foundation
 import Observation
 
-/// Une passkey créée pour un Main, pas encore listée par lui. Que des valeurs publiques (règle 1).
+/// Une passkey créée pour un Main, pas encore listée par lui. Que des valeurs publiques.
 struct PasskeyToAdd: Codable, Equatable, Sendable {
     var account: String
     var credentialID: Data
@@ -426,6 +426,7 @@ extension PasskeyChangeModel {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Fausse chaîne : le compte gagne ou perd la passkey comme sur la chaîne, rien ne part. Pour le simulateur.
 final class MockPasskeyChangeService: PasskeyChangeService, @unchecked Sendable {
     static let shared = MockPasskeyChangeService()
@@ -466,3 +467,4 @@ final class MockPasskeyChangeService: PasskeyChangeService, @unchecked Sendable 
         return String(repeating: "e", count: 64)
     }
 }
+#endif

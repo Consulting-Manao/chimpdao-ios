@@ -20,7 +20,7 @@ struct SACClient {
     }
 
     /// Actifs Stellar de l'app, XLM puis USDC (`assetsOf(network, "stellar")` du terminal), avec l'adresse de leur SAC ;
-    /// puis les stablebonds d'Etherfuse du réseau (CETES sur testnet, tranche 2), **par l'adresse exacte de `Config/`**
+    /// puis les stablebonds d'Etherfuse du réseau (CETES), **par l'adresse exacte de `Config/`**
     /// (elle-même vérifiée contre `code:émetteur`, `IntegrationConfig.problems`). C'est la liste blanche de l'app : un
     /// jeton n'est reconnu (soldes, Activity, swap) que par l'adresse de son contrat, jamais par son code.
     static func stellarAssets(config: ChimpNetworkConfig) throws -> [(code: String, contract: String)] {
@@ -100,7 +100,7 @@ struct SACClient {
         /// Montant nul ou négatif (`amount must be positive`).
         case notPositive
         /// Plus de décimales que l'actif n'en permet : on refuse au lieu de tronquer, pour que le montant signé
-        /// soit exactement celui affiché (règle 8).
+        /// soit exactement celui affiché.
         case tooManyDecimals(allowed: Int)
         /// Au-delà de ce qu'un entier de 64 bits peut porter (~1,8 milliard d'unités de l'actif).
         case tooLarge

@@ -3,7 +3,7 @@ import Foundation
 import Security
 import stellarsdk
 
-/// Clé secrète admin testnet — **exception à la règle 1** : clé admin testnet, builds Debug/Testing uniquement.
+/// Clé secrète admin testnet — **la seule clé secrète que l'app garde** : clé admin testnet, builds Debug/Testing uniquement.
 /// Même rôle que la « service key » du terminal (`session/serviceKey.ts`) : saisie à la main par un opérateur,
 /// jamais dans le code ni dans git ; vérifiée à la saisie ; jamais relue à l'écran (seule l'adresse G est montrée).
 /// Différence voulue avec le terminal : le trousseau d'iOS au lieu de `localStorage`, et seulement une clé `S…`

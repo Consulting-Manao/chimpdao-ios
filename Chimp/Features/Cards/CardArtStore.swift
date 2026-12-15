@@ -91,6 +91,7 @@ final class CardArtStore {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Faux dessins : une image embarquée, pour le catalogue et les tests (rien n'est demandé au réseau).
 struct MockCardArtReader: CardArtReading {
     /// Clés des cartes qui ont un dessin ; les autres restent de leur couleur.
@@ -104,6 +105,7 @@ struct MockCardArtReader: CardArtReading {
         return CardArt(image: image, design: design, background: CardArtGateway.backgroundColor(of: image).map(Color.init(uiColor:)))
     }
 }
+#endif
 
 extension EnvironmentValues {
     /// Le dessin d'une carte, par sa clé publique : `ChimpCard` le prend quand il existe. Vide par défaut, pour que tous

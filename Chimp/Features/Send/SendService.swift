@@ -82,7 +82,7 @@ struct SendDraft: Equatable {
     var isMove: Bool { destination != nil }
 }
 
-/// Envoi préparé **avant** la session NFC (règle 9) : solde relu, cartes qui peuvent signer, et l'autorisation que la
+/// Envoi préparé **avant** la session NFC : solde relu, cartes qui peuvent signer, et l'autorisation que la
 /// carte signera (`PreparedPayment`, ordre 1 ou 2). Le service factice n'a que le brouillon.
 struct PreparedSend: Equatable {
     let draft: SendDraft
@@ -214,7 +214,7 @@ protocol SendService {
     var config: ChimpNetworkConfig { get }
     /// Soldes, tiroirs et destinataires récents.
     func fetchContext() async throws -> SendContext
-    /// Appels réseau à faire avant la session NFC (limite Apple de 60 s, règle 9) : rien n'est signé.
+    /// Appels réseau à faire avant la session NFC (limite Apple de 60 s) : rien n'est signé.
     func prepare(_ draft: SendDraft) async throws -> PreparedSend
     /// Juste avant le tap qui signe (réseau, avant la session NFC) : refait la préparation si l'autorisation n'a plus
     /// 20 ledgers devant elle (`EXPIRATION_MARGIN_LEDGERS`). Sinon, la renvoie telle quelle.
@@ -244,6 +244,7 @@ protocol SendService {
     func explorerURL(transactionHash: String) -> URL?
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Données et signature factices (noms de la maquette), avec des scénarios pour tester chaque état.
 ///
 /// Les adresses sont **fausses mais au format valide** (somme de contrôle correcte), calculées hors de l'app
@@ -564,3 +565,4 @@ final class MockSendService: SendService {
         return SendContext(network: .testnet, drawers: drawers, recents: recents, usdPrices: [.xlm: Decimal(string: "0.25")!])
     }
 }
+#endif

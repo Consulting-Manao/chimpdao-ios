@@ -50,7 +50,7 @@ protocol AccountRehearsing {
 #endif
 
 /// Préparation de la création du compte, **avant** le tap (règles 8 et 9). Lectures seulement.
-/// Implémenté par `ChainAccountSetupService` (testnet) et `MockAccountSetupService`.
+/// Implémenté par `ChainAccountSetupService` et `MockAccountSetupService`.
 protocol AccountSetupService {
     /// Dernier ledger, adresse du compte, entrée `set_owner` déclarée, défi.
     func prepare(card: ChipKeyInfo, pocket: String, accountSalt: Data) async throws -> AccountSetupPlan
@@ -151,6 +151,7 @@ extension ChainAccountSetupService: AccountRehearsing {
 }
 #endif
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Faux service pour le simulateur, le catalogue et les tests : aucune requête réseau.
 final class MockAccountSetupService: AccountSetupService, @unchecked Sendable {
     enum Scenario: String, CaseIterable, Identifiable {
@@ -209,7 +210,10 @@ final class MockAccountSetupService: AccountSetupService, @unchecked Sendable {
     }
     #endif
 }
+#endif
 
 #if CHIMP_ADMIN
+#if DESIGN_CATALOG || CHIMP_MOCKS
 extension MockAccountSetupService: AccountRehearsing {}
+#endif
 #endif

@@ -131,7 +131,7 @@ struct ChipReadingTests {
         ])
     }
 
-    @Test("Infineon sans clé : erreur « pas de clé », aucune commande GENERATE KEY envoyée (règle 6)")
+    @Test("Infineon sans clé : erreur « pas de clé », aucune commande GENERATE KEY envoyée")
     func readInfineonWithoutKey() async {
         let card = FakeInfineon(key: nil, pinActive: false)
         await #expect(throws: ChipError.noKey(statusWord: 0x6A88)) { try await ChipDetector.readKey(card) }
@@ -157,7 +157,7 @@ struct ChipReadingTests {
         await #expect(throws: ChipError.unknownChip) { try await ChipDetector.readKey(FakeUnknownCard()) }
     }
 
-    @Test("Erreur radio pendant la lecture : propagée, jamais convertie en « carte inconnue » (règle 7)")
+    @Test("Erreur radio pendant la lecture : propagée, jamais convertie en « carte inconnue »")
     func transportErrorPropagates() async {
         let card = FakeInfineon(key: MockChipReader.secp256k1Key, pinActive: false, failAfter: 2)
         await #expect(throws: ChipError.transport("lost")) { try await ChipDetector.readKey(card) }

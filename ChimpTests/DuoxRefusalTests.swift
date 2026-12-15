@@ -29,7 +29,7 @@ struct DuoxRefusalTests {
 
     @Test("Le mainnet refuse les DUOX ; le testnet les accepte encore")
     func perNetwork() {
-        #expect(!ChimpNetworkConfig.mainnetDraft.features.duoxCards)
+        #expect(!ChimpNetworkConfig.mainnet.features.duoxCards)
         #expect(ChimpNetworkConfig.testnet.features.duoxCards)
     }
 

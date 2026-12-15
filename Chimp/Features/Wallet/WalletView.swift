@@ -268,15 +268,19 @@ extension WalletAction {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 #Preview("Maquette") {
     NavigationStack {
         WalletView(model: WalletViewModel(dataSource: MockWalletDataSource()), onSettings: {})
     }
 }
+#endif
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 #Preview("Erreur · sombre") {
     NavigationStack {
         WalletView(model: WalletViewModel(dataSource: MockWalletDataSource(scenario: .networkError)))
     }
     .preferredColorScheme(.dark)
 }
+#endif

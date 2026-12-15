@@ -32,7 +32,7 @@ protocol DeviceAuthenticator: Sendable {
     func authenticateWithPasscode(reason: String) async -> DeviceAuthenticationResult
 }
 
-/// `LocalAuthentication`. Rien n'est gardé : ni secret, ni résultat (règle 1). Face ID exige `NSFaceIDUsageDescription`.
+/// `LocalAuthentication`. Rien n'est gardé : ni secret, ni résultat. Face ID exige `NSFaceIDUsageDescription`.
 struct LocalDeviceAuthenticator: DeviceAuthenticator {
     func kind() -> DeviceLockKind {
         let context = LAContext()

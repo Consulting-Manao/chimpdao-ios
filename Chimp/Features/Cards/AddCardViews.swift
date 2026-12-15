@@ -185,7 +185,7 @@ struct AddCardTapScreen: View {
 }
 
 /// « Let {carte} in? » : ce qui va se passer, puis le tap qui fait signer à la nouvelle carte son lien au compte
-/// (`set_owner`), avec SET PIN si elle n'a pas encore de PIN (règle 8 : tout est dit avant la session NFC).
+/// (`set_owner`), avec SET PIN si elle n'a pas encore de PIN (tout est dit avant la session NFC).
 struct AddCardConfirmView: View {
     @Bindable var model: AddCardModel
     let onBack: () -> Void
@@ -612,8 +612,8 @@ struct CardAddedView: View {
 
     private var subtitle: LocalizedStringKey {
         if model.isJoining { return "Your new card is now part of the account." }
-        if let count = model.cardCount { return "\(count) cards in your account now. Keep one at home as a spare." }
-        return "It's part of your account now. Keep one card at home as a spare."
+        if let count = model.cardCount { return "\(count) cards in your account now. Each one opens it." }
+        return "It's part of your account now. It opens it like any other card."
     }
 
     private func check(_ text: LocalizedStringKey) -> some View {

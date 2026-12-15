@@ -321,13 +321,16 @@ struct SendRecipientView: View {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 #Preview("Maquette") {
     NavigationStack {
         SendRecipientView(model: SendFlowModel(service: MockSendService()), onBack: {})
             .toolbar(.hidden, for: .navigationBar)
     }
 }
+#endif
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 #Preview("Sans récents · sombre") {
     NavigationStack {
         SendRecipientView(model: SendFlowModel(service: MockSendService(dataScenario: .noRecents)), onBack: {})
@@ -335,3 +338,4 @@ struct SendRecipientView: View {
     }
     .preferredColorScheme(.dark)
 }
+#endif

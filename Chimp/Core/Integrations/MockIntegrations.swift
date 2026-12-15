@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import stellarsdk
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Adaptateurs factices pour le simulateur, les aperçus et les tests : l'UI des intégrations tourne sans réseau ni carte
 /// (tout service de `Core/` a une implémentation Mock). Leurs contrats sont des adresses inventées, dérivées
 /// d'un libellé : aucune ne correspond à un vrai protocole, rien de ce qu'ils construisent n'est jamais envoyé.
@@ -11,7 +12,9 @@ enum MockIntegrationAddress {
         (try? Data(SHA256.hash(data: Data("chimpdao.mock.\(label)".utf8))).encodeContractId()) ?? ""
     }
 }
+#endif
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Un protocole d'échange factice : prix fixe, mêmes appels et même forme d'autorisation que Soroswap.
 struct MockSwapAdapter: SwapAdapter {
     let id: String
@@ -57,7 +60,9 @@ struct MockSwapAdapter: SwapAdapter {
 
     func receivedUnits(_ returnValue: SCValXDR) -> Int128? { (try? SoroswapAdapter.amounts(returnValue))?.last }
 }
+#endif
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Un protocole de rendement factice : un seul vault, positions tenues en mémoire, mêmes appels et même forme
 /// d'autorisation que DeFindex.
 struct MockYieldAdapter: YieldAdapter {
@@ -109,3 +114,4 @@ struct MockYieldAdapter: YieldAdapter {
         try DeFindexCalls.terms(of: call, underlying: asset.contract)
     }
 }
+#endif

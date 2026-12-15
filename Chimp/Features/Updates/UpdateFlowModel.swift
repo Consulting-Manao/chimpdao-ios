@@ -23,7 +23,7 @@ struct UpdateProblem: Equatable {
     let technicalDetails: String
 }
 
-/// Une mise à jour du code (depuis la page de Main ou d'une carte) : vérification (ce qui sera signé, règle 8), PIN, tap, envoi, relecture.
+/// Une mise à jour du code (depuis la page de Main ou d'une carte) : vérification (ce qui sera signé), PIN, tap, envoi, relecture.
 /// Portage de la cérémonie du terminal (`runUpdate`, `checkUpdate`) : rien n'est demandé si c'est déjà à jour. Ne fait
 /// aucune crypto : `UpdatesService` (chaîne) et `ChipSigner` (carte).
 @Observable
@@ -117,7 +117,7 @@ final class UpdateFlowModel {
     }
 
     /// « Update » : relit la chaîne (déjà fait ailleurs : rien à signer), prépare l'autorisation (réseau avant la session
-    /// NFC, règle 9), puis qui approuve : une carte (PIN s'il en faut un, tap), une passkey du Main, ou le choix.
+    /// NFC), puis qui approuve : une carte (PIN s'il en faut un, tap), une passkey du Main, ou le choix.
     func start() async {
         guard !isBusy else { return }
         problem = nil

@@ -3,7 +3,7 @@ import stellarsdk
 
 /// Un paiement signé par une carte : `SAC.transfer(from, to, montant)`, frais payés par ChimpDAO.
 /// Portage de `payFromChipAccount` / `paySmartAccount`, découpé en trois
-/// temps pour l'iPhone : **avant le tap** (réseau, règle 9), **le tap** (fait par l'appelant avec `ChipSigner`),
+/// temps pour l'iPhone : **avant le tap** (réseau), **le tap** (fait par l'appelant avec `ChipSigner`),
 /// **après le tap** (simulation, frais, envoi).
 ///
 /// « Signer puis simuler », pour le Main account comme pour le wallet d'une carte (`AuthorizedCall`) : l'entrée est
@@ -36,7 +36,7 @@ struct PaymentClient {
 
     /// Main account ou wallet d'une carte : solde (refus s'il est insuffisant ou illisible), qui approuve (les cartes et
     /// passkeys du Main, ou la seule `card` du wallet), puis l'entrée `transfer` déclarée (`preSignedAuthEntry`) :
-    /// exactement l'appel affiché, sans sous-appel (règle 8).
+    /// exactement l'appel affiché, sans sous-appel.
     func prepare(
         from authorizer: CallAuthorizer, card: ChipPublicKey? = nil, token: String, destination: String, units: UInt64
     ) async throws -> PreparedPayment {

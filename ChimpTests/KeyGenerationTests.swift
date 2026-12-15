@@ -7,7 +7,7 @@ import Testing
 
 // Code du mode admin : ces tests tournent avec l'action Test du schéma (configuration Debug, drapeau `CHIMP_ADMIN`).
 
-/// Génération de la clé n°1 d'une Infineon vierge (mode admin, exception à la règle 6 : slot 1 vide seulement).
+/// Génération de la clé n°1 d'une Infineon vierge (mode admin, exception à laslot 1 vide seulement).
 /// Octets comparés à `infineon2go.js` du bridge (`generateKey`, `getPubkey`).
 struct KeyGenerationTests {
     private let newKey = MockChipReader.secp256k1Key
@@ -110,7 +110,7 @@ struct KeyGenerationTests {
         }
     }
 
-    @Test("Erreur radio pendant la génération : propagée (règle 7)")
+    @Test("Erreur radio pendant la génération : propagée")
     func transportError() async {
         let card = BlankInfineon(newKey: newKey, failOnGenerate: true)
         await #expect(throws: ChipError.transport("lost")) { try await ChipKeyGeneration.generateKey(card) }

@@ -1,5 +1,6 @@
 import Foundation
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Prêt XOXNO factice (catalogue, simulateur, tests) : les tiroirs de `MockSendService`, une position de 25 USDC dans Main
 /// (20 USDC mis le 10 oct.), et des scénarios pour chaque état de la phase 7.
 final class MockLendingService: VaultService {
@@ -162,3 +163,4 @@ final class MockLendingService: VaultService {
         ))
     }
 }
+#endif

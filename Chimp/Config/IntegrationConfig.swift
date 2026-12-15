@@ -289,8 +289,7 @@ struct IntegrationConfig: Equatable, Sendable {
     /// - Sentora : les campagnes que l'app sait utiliser (vault USDC `CAHEWHOP…`, même wasm que le testnet) sont finies, et
     ///   leurs récompenses se réclament avec une preuve du serveur de Sentora, ce que l'app ne fait pas. Aucune liste sur la
     ///   chaîne pour en découvrir de nouvelles (dates et statut viennent de l'API de Sentora). Le vault « Evergreen » USDC
-    ///   d'Upshift (`CALFCZ4T…`) est un autre contrat, modifiable par une clé et qui confie les fonds à un opérateur : pas
-    ///   intégré.
+    ///   d'Upshift (`CALFCZ4T…`) est un autre contrat, que l'app ne sait pas encore utiliser.
     /// - Solv : le vault `CATBHFGH…` et l'autre frappeur d'xSolvBTC sont sur la liste noire des deux jetons (erreur #156 au
     ///   dépôt), et la NAV vaut 1,0 sans avoir bougé depuis le 2026-08-18 : un pot ne montrerait jamais rien.
     /// - yXLM (Ultra Capital) : les intérêts partent chaque jour en paiements classiques, qui ne peuvent pas atteindre un
@@ -311,11 +310,10 @@ struct IntegrationConfig: Equatable, Sendable {
         // ont les jetons de part que XOXNO liste ; un `swap` et un `swap_chained` simulés demandent exactement
         // l'autorisation déclarée (`AquariusAuthShape`). Soroswap n'a pas de pool utile pour ces actifs.
         aquarius: Aquarius(router: "CBQDHNBFBZYE4MKPWBSJOPIYLW4SFSXAXUTSXJN76GNKYVYPCKWC6QUK"),
-        // ⚠️ **Provisoire, pour les preuves de la tranche 3 et de petits montants.** « Peridot XLM Vault » : le plus gros
-        // vault XLM de l'usine officielle (167 XLM), même code que les autres (`ae3409a4…`), 1 % de frais sur le gain,
-        // tout investi dans Blend (stratégie `CDPWNUW7…`, celle que DeFindex publie). Mais son gérant, un tiers, peut
-        // **remplacer le code du vault** (`Upgradable = true`, une seule clé) : jamais dans une version publique.
-        // À remplacer par le vault de ChimpDAO, non modifiable et sans frais (`docs/TRANCHE3.md`).
+        // « Peridot XLM Vault » : vault XLM de l'usine officielle, même code que les autres (`ae3409a4…`), 1 % de frais sur
+        // le gain, tout investi dans Blend (stratégie `CDPWNUW7…`, celle que DeFindex publie). Le rendement est très faible
+        // (pool Blend « On Ice » le 2026-12-14), mais c'est un des rares protocoles de rendement sur Stellar : il reste
+        // dans la version publique (Pamphile, 2026-12-15).
         defindexVaults: [
             DeFindexVault(
                 vault: "CCB2AR5X3KP4WQKE7HNSUSDS7SHFMC2WPVSZ2ZXJ6DHXOKHFFKOZE6GK",

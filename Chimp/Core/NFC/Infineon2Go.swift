@@ -2,7 +2,7 @@ import Foundation
 
 /// Commandes de l'Infineon Blockchain Security 2Go (secp256k1).
 /// Portage du bridge : mêmes APDU, mêmes décalages.
-/// Volontairement absent : GENERATE KEY (`00 02`). Une carte sans clé est refusée (règle 6).
+/// Volontairement absent : GENERATE KEY (`00 02`). Une carte sans clé est refusée.
 enum Infineon2Go {
     /// AID de l'appli « blocksec2go » (`BLOCKCHAIN_AID` dans `server/constants.js`).
     /// Il figure dans la liste `select-identifiers` de l'Info.plist (configuration NFC gelée).

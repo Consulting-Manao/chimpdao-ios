@@ -324,7 +324,7 @@ final class AccountSetupModel {
         isShowingTapSheet = false
     }
 
-    /// « Scan my card » : lectures réseau d'abord (hors session NFC, règle 9), puis **un seul tap** :
+    /// « Scan my card » : lectures réseau d'abord (hors session NFC), puis **un seul tap** :
     /// - vraie création, carte sans PIN : SET PIN (PUK), puis les deux signatures avec ce PIN ;
     /// - carte avec PIN : VERIFY PIN puis les deux signatures ; DUOX : les deux signatures ;
     /// - répétition : jamais SET PIN, seulement un PIN déjà défini est vérifié.

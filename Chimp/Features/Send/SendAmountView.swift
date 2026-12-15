@@ -411,6 +411,7 @@ struct SendAmountView: View {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 #Preview("Maquette") {
     let model = SendFlowModel(service: MockSendService(delay: .zero))
     model.choose(SendContact(id: "maya", name: "Maya", color: .pink, address: MockSendService.mayaAddress))
@@ -420,3 +421,4 @@ struct SendAmountView: View {
             .task { await model.loadIfNeeded() }
     }
 }
+#endif

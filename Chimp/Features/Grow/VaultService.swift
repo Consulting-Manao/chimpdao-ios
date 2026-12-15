@@ -154,7 +154,7 @@ struct VaultDraft: Equatable {
     var amount: Decimal { quote.amount }
 }
 
-/// Préparé **avant** la session NFC (règle 9) : appel construit, bornes vérifiées, autorisation à signer.
+/// Préparé **avant** la session NFC : appel construit, bornes vérifiées, autorisation à signer.
 struct PreparedVault: Equatable {
     let draft: VaultDraft
     let integration: PreparedIntegrationCall?

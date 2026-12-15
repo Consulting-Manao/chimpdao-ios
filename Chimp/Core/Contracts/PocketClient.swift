@@ -5,7 +5,7 @@ import stellarsdk
 /// Portage de `pocketAccountOf` / `readCardState` (lecture de `owner`) et de `pocketSignedCall` + `purseSignedCallOn`
 /// pour `set_owner`.
 ///
-/// **Ordre 1** (§3.3, règle 3) : l'entrée d'autorisation est déclarée et signée par la puce **avant** toute simulation,
+/// **Ordre 1** (§3.3) : l'entrée d'autorisation est déclarée et signée par la puce **avant** toute simulation,
 /// parce qu'une simulation en mode « recording » échoue sur une Pocket `Managed` depuis le Protocol 28 (CAP-85).
 struct PocketClient {
     let client: SorobanClient

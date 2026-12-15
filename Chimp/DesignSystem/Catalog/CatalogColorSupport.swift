@@ -34,10 +34,8 @@ enum CatalogColors {
         .init(name: "chimpOnHeaderAccent", resource: .chimpOnHeaderAccent),
         .init(name: "chimpOutlineOnHeader", resource: .chimpOutlineOnHeader),
         .init(name: "chimpStepSegmentInactive", resource: .chimpStepSegmentInactive, backdrop: .chimpHeader),
-        .init(name: "chimpScrim", resource: .chimpScrim, backdrop: .chimpBackground),
         .init(name: "chimpHeaderShade", resource: .chimpHeaderShade, backdrop: .chimpHeader),
         .init(name: "chimpHeaderBannerBorder", resource: .chimpHeaderBannerBorder, backdrop: .chimpHeader),
-        .init(name: "chimpIllustrationShadow", resource: .chimpIllustrationShadow, backdrop: .chimpHeader),
         .init(name: "chimpQRBackground", resource: .chimpQRBackground),
         .init(name: "chimpQRModule", resource: .chimpQRModule),
     ]
@@ -49,19 +47,6 @@ enum CatalogColors {
         .init(name: "chimpCardPink", resource: .chimpCardPink),
         .init(name: "chimpOnCardJungle", resource: .chimpOnCardJungle),
         .init(name: "chimpOnCardBright", resource: .chimpOnCardBright),
-    ]
-
-    static let activity: [CatalogColorToken] = [
-        .init(name: "chimpActivityPaid", resource: .chimpActivityPaid),
-        .init(name: "chimpActivityMoved", resource: .chimpActivityMoved),
-        .init(name: "chimpActivityReceived", resource: .chimpActivityReceived),
-        .init(name: "chimpActivityCard", resource: .chimpActivityCard),
-    ]
-
-    static let risk: [CatalogColorToken] = [
-        .init(name: "chimpRiskChill", resource: .chimpRiskChill),
-        .init(name: "chimpRiskSpicy", resource: .chimpRiskSpicy),
-        .init(name: "chimpRiskWild", resource: .chimpRiskWild),
     ]
 }
 

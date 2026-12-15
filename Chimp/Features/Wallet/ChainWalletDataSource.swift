@@ -10,7 +10,7 @@ struct AccountCard: Equatable, Sendable {
     var chip: ChipKind { curve == .p256 ? .duox : .infineon2Go }
 }
 
-/// Lectures sur la chaîne dont le Wallet a besoin. `ChainWalletReader` (testnet) dans l'app ; un faux dans les tests.
+/// Lectures sur la chaîne dont le Wallet a besoin. `ChainWalletReader` dans l'app ; un faux dans les tests.
 protocol WalletChain {
     /// `cards()` du Main account : clé et courbe des cartes membres, dans l'ordre du contrat.
     func cards(of account: String) async throws -> [AccountCard]
@@ -154,7 +154,7 @@ struct ChainWalletDataSource: WalletDataSource {
     }
 }
 
-/// `WalletChain` sur le réseau de l'app (testnet), avec le payeur de frais comme source des simulations. Les lectures
+/// `WalletChain` sur le réseau de la session, avec le payeur de frais comme source des simulations. Les lectures
 /// passent par `ReadCache` (60 s, vidée après chaque envoi) : Envoyer, Swap et Grow reprennent celles du Wallet.
 final class ChainWalletReader: WalletChain {
     let config: ChimpNetworkConfig

@@ -1,7 +1,7 @@
 import Foundation
 import stellarsdk
 
-/// Le vrai service d'envoi, sur le réseau de l'app (testnet) : soldes et tiroirs lus comme le Wallet
+/// Le vrai service d'envoi, sur le réseau de la session : soldes et tiroirs lus comme le Wallet
 /// (`ChainWalletDataSource`, sans copie), paiement par `PaymentClient` (`Core/Contracts/Payment.swift`), signature
 /// par une carte (`ChipSigner`) ou une passkey du Main, frais par le serveur de frais. Ne fait aucune crypto lui-même.
 ///

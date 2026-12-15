@@ -7,7 +7,7 @@ struct AccountSummary: Equatable {
     let total: String
 }
 
-/// Lecture du résumé d'un compte ouvert sur ce téléphone. `ChainAccountSummaryReader` (testnet) dans l'app, un faux dans
+/// Lecture du résumé d'un compte ouvert sur ce téléphone. `ChainAccountSummaryReader` dans l'app, un faux dans
 /// les tests. Lecture seule : rien n'est signé ni envoyé.
 protocol AccountSummaryReader {
     func summary(of account: SavedAccount) async throws -> AccountSummary

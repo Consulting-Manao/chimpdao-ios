@@ -2,7 +2,7 @@
 import Foundation
 
 /// Génération de la clé n°1 d'une Infineon 2Go vierge — **mode admin uniquement** (drapeau `CHIMP_ADMIN`,
-/// Debug et Testing), jamais dans l'app publiée. Exception à la règle 6 accordée par Pamphile le 2026-09-29 :
+/// Debug et Testing), jamais dans l'app publiée. Exception au refus des cartes sans clé, accordée par Pamphile le 2026-09-29 :
 /// seulement si le slot 1 est vide (`6A88`), jamais sur une carte qui a déjà une clé.
 ///
 /// Portage de `ensureKey()` (`nfc-bridge/packages/client/src/client.ts`, utilisé par `scripts/test-sign.js`)

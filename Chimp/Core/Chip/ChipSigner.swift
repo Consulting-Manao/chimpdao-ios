@@ -285,6 +285,7 @@ struct NFCChipSigner: ChipSigner {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Faux signataire : renvoie une signature fixe (invalide sur le réseau) pour chaque digest, pour faire tourner l'interface.
 struct MockChipSigner: ChipSigner {
     var outcome: Result<ChipSignedDigest, ChipError> = .success(.secp256k1(signature: Data(repeating: 0x11, count: 32) + Data(repeating: 0x22, count: 32)))
@@ -330,3 +331,4 @@ struct MockChipSigner: ChipSigner {
         return Self.fakePUK
     }
 }
+#endif

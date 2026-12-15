@@ -1,7 +1,7 @@
 import Foundation
 import stellarsdk
 
-/// Le vrai service du vault, sur le réseau de l'app (testnet) : tiroirs et cartes lus comme Envoyer (`ChainSendService`),
+/// Le vrai service du vault, sur le réseau de la session : tiroirs et cartes lus comme Envoyer (`ChainSendService`),
 /// vault lu et appels construits par `DeFindexAdapter`, signature par la carte, frais par le serveur de frais
 /// (`IntegrationCallClient`). Ne fait aucune crypto lui-même.
 ///

@@ -111,7 +111,7 @@ struct VaultReviewView: View {
                                 value: asset.displayedWithCode(max(0, draft.drawer.balance(of: asset) - draft.amount), locale: locale)
                             )
                             if let swap = draft.quote.swap, let planted = draft.quote.minimum {
-                                // Règle 8 : l'échange fait partie de ce qui est signé.
+                                // l'échange fait partie de ce qui est signé.
                                 ChimpReceiptRow(label: "Swapped on", value: swap.protocolName)
                                 ChimpReceiptRow(
                                     label: "Planted, at least",
@@ -140,7 +140,7 @@ struct VaultReviewView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 6)
                     } else if draft.vault.mark == .sentora {
-                        // Règle 8 : la condition des récompenses, dite avant de signer.
+                        // la condition des récompenses, dite avant de signer.
                         Text(isDeposit ? Self.sentoraDepositNote : Self.sentoraWithdrawNote)
                             .chimpFont(.caption)
                             .foregroundStyle(Color(.chimpTicketMuted))
@@ -175,7 +175,7 @@ struct VaultReviewView: View {
         }
     }
 
-    /// Dépôt payé dans un autre actif : l'échange et son minimum, dits avant de signer (règle 8).
+    /// Dépôt payé dans un autre actif : l'échange et son minimum, dits avant de signer.
     static func swapNote(_ swap: VaultSwap, drawer: String) -> LocalizedStringKey {
         "Your \(swap.given.code) is swapped to \(swap.received.code) on \(swap.protocolName), then planted, in the same transaction. If the price slips more than 0.5%, nothing happens. Any extra \(swap.received.code) stays in \(drawer)."
     }

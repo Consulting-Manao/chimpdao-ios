@@ -1,5 +1,6 @@
 import Foundation
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Swap factice (catalogue, simulateur, tests) : les tiroirs de `MockSendService`, un prix fixe, et des scénarios pour
 /// chaque état (route introuvable, protocole indisponible, prix qui bouge, gros impact, issues après le tap).
 final class MockSwapService: SwapService {
@@ -209,3 +210,4 @@ final class MockSwapService: SwapService {
         ))
     }
 }
+#endif

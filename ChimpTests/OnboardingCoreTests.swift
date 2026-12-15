@@ -40,7 +40,7 @@ struct OnboardingCoreTests {
             == "9a59a83d900325d9a668f69b211db0b628d067e7477fed92e565958982f9c793")
     }
 
-    @Test("Règle 4 : une entrée V2 (Protocol 28) est hashée en V2 (…WithAddress), jamais convertie")
+    @Test("Une entrée V2 (Protocol 28) est hashée en V2 (…WithAddress), jamais convertie")
     func payloadHashV2() throws {
         let v2 = try asV2(setOwnerEntry(nonce: positiveNonce))
         #expect(try base64(v2)

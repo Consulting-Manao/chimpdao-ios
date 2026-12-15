@@ -134,7 +134,7 @@ private struct TourPage: View {
     private var detail: LocalizedStringKey {
         switch index {
         case 0: "Lose your phone and nothing is lost. No card, no payment."
-        case 1: "Every card is equal. A spare at home, one for a friend, one as a gift."
+        case 1: "Every card is equal. One at home, one for a friend, one as a gift."
         case 2: "Each card also has its own wallet only it can spend. Move money between them whenever you like."
         default: "From Main, any of your cards works. From a card's own wallet, only that card. Just looking never needs a card."
         }

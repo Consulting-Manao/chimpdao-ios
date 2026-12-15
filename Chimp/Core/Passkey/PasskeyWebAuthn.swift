@@ -17,7 +17,7 @@ enum PasskeyFault: Equatable, Sendable {
     case invalid
 }
 
-/// Une faute passkey. Jamais avalée : elle remonte jusqu'à l'écran (règle 7, par analogie avec `ChipError`).
+/// Une faute passkey. Jamais avalée : elle remonte jusqu'à l'écran (par analogie avec `ChipError`).
 struct PasskeyError: Error, Equatable, Sendable {
     let fault: PasskeyFault
     let reason: String
@@ -62,7 +62,7 @@ struct PasskeySigner: Equatable, Sendable {
 ///   `rawAttestationObject`). Le chemin SPKI de §5.4 ne s'applique donc pas ; voir ``PasskeyAttestation``,
 ///   dont le résultat est le même point SEC1 de 65 octets.
 /// - **Le low-S réutilise ``SignatureEncoding``**, déjà paramétré par courbe et déjà porteur de l'ordre
-///   de P-256 : une seule implémentation de la règle 5 pour les cartes et les passkeys.
+///   de P-256 : une seule normalisation low-S pour les cartes et les passkeys.
 enum PasskeyWebAuthn {
     /// Le domaine sous lequel **toutes** les passkeys de l'app sont créées. Permanent (§5.1).
     nonisolated static let relyingPartyID = "chimpdao.xyz"

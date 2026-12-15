@@ -48,7 +48,7 @@ enum SorobanAuth {
     }
 
     /// `restamp` : copie de l'entrée avec une expiration ou une signature remplacée, **dans la variante reçue**
-    /// (règle 4 : V1 et V2 ne signent pas le même préimage, on ne convertit jamais).
+    /// (V1 et V2 ne signent pas le même préimage, on ne convertit jamais).
     static func restamped(
         _ entry: SorobanAuthorizationEntryXDR,
         expirationLedger: UInt32? = nil,

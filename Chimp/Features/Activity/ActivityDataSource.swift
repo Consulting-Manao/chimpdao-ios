@@ -22,7 +22,7 @@ struct ActivityDrawer: Equatable, Identifiable, Sendable {
     }
 }
 
-/// Source de l'onglet Activity : `ChainActivityDataSource` (testnet) dans l'app, `MockActivityDataSource` au catalogue.
+/// Source de l'onglet Activity : `ChainActivityDataSource` dans l'app, `MockActivityDataSource` au catalogue.
 protocol ActivityDataSource: AnyObject {
     var network: StellarNetwork { get }
     /// Tiroirs du compte ouvert : Main d'abord, puis le wallet de chaque carte (noms du téléphone).
@@ -151,6 +151,7 @@ extension ActivityLog {
 
 // MARK: Données factices (catalogue, simulateur)
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Historique factice, daté par rapport à maintenant. Adresses fausses mais au format valide (celles de
 /// `MockReceiveDataSource` et de `MockSendService`).
 final class MockActivityDataSource: ActivityDataSource {
@@ -301,3 +302,4 @@ final class MockActivityDataSource: ActivityDataSource {
         return rows.sorted { $0.at > $1.at }
     }
 }
+#endif

@@ -20,7 +20,7 @@ struct CardTapSheet: View {
     var stepLabel: LocalizedStringKey?
     /// Titre ; par défaut « Hold your <carte> card to your phone ».
     var title: LocalizedStringKey?
-    /// Ce qu'on signe (« Paying Maya $25.00 »). Toujours montré avant la session NFC (règle 8).
+    /// Ce qu'on signe (« Paying Maya $25.00 »). Toujours montré avant la session NFC.
     let what: LocalizedStringKey
     /// Session NFC en cours d'ouverture : le bouton affiche une roue et ne réagit plus.
     var isScanning = false

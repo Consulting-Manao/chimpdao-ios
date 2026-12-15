@@ -13,7 +13,7 @@ struct SwapContext: Equatable {
 /// Conversions entre les montants affichés (`Decimal`, unité de l'actif) et les unités on-chain (7 décimales, `i128`).
 enum SwapUnits {
     /// Montant tapé → unités de l'actif (ses décimales on-chain : 7, ou 8 pour SolvBTC). Refuse un montant nul, négatif
-    /// ou trop précis (jamais tronqué : règle 8).
+    /// ou trop précis (jamais tronqué : on signe ce qu'on voit).
     static func units(of amount: Decimal, asset: SendAsset) throws -> Int128 {
         Int128(try SACClient.units(of: amount, keypadDecimals: asset.maxFractionDigits, chainDecimals: asset.decimals))
     }
@@ -98,7 +98,7 @@ struct SwapDraft: Equatable {
     var minimumOut: Decimal { SwapUnits.amount(fromUnits: minimumOutUnits, asset: received) }
 }
 
-/// Swap préparé **avant** la session NFC (règle 9) : devis redemandé, bornes vérifiées, autorisation à signer.
+/// Swap préparé **avant** la session NFC : devis redemandé, bornes vérifiées, autorisation à signer.
 struct PreparedSwap: Equatable {
     let draft: SwapDraft
     /// Ce que la carte signera (vrai service) ; `nil` dans le service factice.

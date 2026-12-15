@@ -1,6 +1,6 @@
 import Foundation
 
-/// Ce que l'app garde sur le téléphone. **Aucun secret** (règle 1) : des adresses et des clés publiques, déjà
+/// Ce que l'app garde sur le téléphone. **Aucun secret** : des adresses et des clés publiques, déjà
 /// publiques sur la chaîne, plus le prénom et le nom des cartes (décision du 2026-09-29).
 /// Jamais de PIN, de PUK, de clé privée ni de seed.
 struct LocalWallet: Codable, Equatable {

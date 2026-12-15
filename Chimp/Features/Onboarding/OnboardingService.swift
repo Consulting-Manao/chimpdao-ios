@@ -21,7 +21,7 @@ struct CardInspection: Equatable {
     }
 }
 
-/// Le réseau vu par l'onboarding. Implémenté par `ChainOnboardingService` (testnet) et `MockOnboardingService`.
+/// Le réseau vu par l'onboarding. Implémenté par `ChainOnboardingService` et `MockOnboardingService`.
 protocol OnboardingService {
     /// Qui est cette carte ? `hint` : compte mémorisé sur le téléphone pour elle (vérifié en premier).
     func inspect(_ card: ChipKeyInfo, hint: String?) async throws -> CardInspection
@@ -73,6 +73,7 @@ struct ChainOnboardingService: OnboardingService {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Faux réseau pour le simulateur et le catalogue : chaque scénario reproduit une réponse possible.
 struct MockOnboardingService: OnboardingService {
     enum Scenario: String, CaseIterable, Identifiable {
@@ -125,3 +126,4 @@ struct MockOnboardingService: OnboardingService {
         }
     }
 }
+#endif

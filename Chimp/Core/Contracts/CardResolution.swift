@@ -66,7 +66,7 @@ struct CardEvidence: Equatable {
     }
 }
 
-/// Lit l'état d'une carte et décide ce qu'elle est. Implémenté par `ChainCardResolver` (testnet) et `MockCardResolver`.
+/// Lit l'état d'une carte et décide ce qu'elle est. Implémenté par `ChainCardResolver` et `MockCardResolver`.
 protocol CardResolving {
     /// `resolveAccountForCard` : `hint` = compte mémorisé sur le téléphone pour cette carte, vérifié en premier.
     func resolve(_ publicKey: ChipPublicKey, hint: String?) async throws -> CardResolution
@@ -159,6 +159,7 @@ struct ChainCardResolver: CardResolving {
     }
 }
 
+#if DESIGN_CATALOG || CHIMP_MOCKS
 /// Faux résolveur pour le simulateur : aucune requête réseau.
 struct MockCardResolver: CardResolving {
     var resolution: CardResolution = .enrolled
@@ -177,3 +178,4 @@ struct MockCardResolver: CardResolving {
         return CardState(pocket: pocket, pocketOwner: pocket, nftContract: ChimpNetworkConfig.testnet.contracts.nfcNft, tokenID: 7, nftOwner: pocket)
     }
 }
+#endif

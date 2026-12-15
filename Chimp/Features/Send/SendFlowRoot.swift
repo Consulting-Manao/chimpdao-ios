@@ -59,7 +59,6 @@ struct SendFlowRoot: View {
 
 /// Réglages du parcours, choisis dans le catalogue (page « Send », Debug et Testing) : l'ordre PIN / tap vaut aussi pour
 /// le vrai envoi ; les données, les cartes et l'issue seulement pour le parcours factice du catalogue.
-/// En Release : ordre « PIN puis tap ».
 enum SendMockSettings {
     static let dataScenarioKey = "sendMockDataScenario"
     static let cardSetupKey = "sendMockCardSetup"
@@ -67,24 +66,7 @@ enum SendMockSettings {
     static let resultScenarioKey = "sendMockResultScenario"
     static let tapScenarioKey = "sendMockTapScenario"
 
-    static var dataScenario: MockSendService.DataScenario {
-        #if DESIGN_CATALOG
-        stored(dataScenarioKey) ?? .standard
-        #else
-        .standard
-        #endif
-    }
-
-    static var cardSetup: MockSendService.CardSetup {
-        #if DESIGN_CATALOG
-        stored(cardSetupKey) ?? .allWithPin
-        #else
-        .allWithPin
-        #endif
-    }
-
-    /// Ordre PIN / tap. TODO(ordre PIN / tap) : figé en Release sur « PIN puis tap » tant que Barth n'a pas
-    /// tranché après le test avec une vraie carte.
+    /// Ordre PIN / tap : « PIN puis tap » dans les apps publiées ; le catalogue permet d'essayer l'autre.
     static var signingOrder: SigningOrder {
         #if DESIGN_CATALOG
         stored(signingOrderKey) ?? .pinThenTap
@@ -93,21 +75,12 @@ enum SendMockSettings {
         #endif
     }
 
-    static var resultScenario: MockSendService.ResultScenario {
-        #if DESIGN_CATALOG
-        stored(resultScenarioKey) ?? .sent
-        #else
-        .sent
-        #endif
-    }
-
-    static var tapScenario: MockSendService.TapScenario {
-        #if DESIGN_CATALOG
-        stored(tapScenarioKey) ?? .rightCard
-        #else
-        .rightCard
-        #endif
-    }
+    #if DESIGN_CATALOG
+    static var dataScenario: MockSendService.DataScenario { stored(dataScenarioKey) ?? .standard }
+    static var cardSetup: MockSendService.CardSetup { stored(cardSetupKey) ?? .allWithPin }
+    static var resultScenario: MockSendService.ResultScenario { stored(resultScenarioKey) ?? .sent }
+    static var tapScenario: MockSendService.TapScenario { stored(tapScenarioKey) ?? .rightCard }
+    #endif
 
     #if DESIGN_CATALOG
     /// Parcours factice du catalogue (données, cartes, carte tapée et issue choisies dans la page « Send »). Absent de la

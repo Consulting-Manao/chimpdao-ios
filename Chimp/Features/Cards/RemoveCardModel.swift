@@ -158,7 +158,7 @@ final class RemoveCardModel {
 
     /// « Looks good » (G6) ou « Remove the {carte} card » (G7) : `remove_card` préparé (dernier signataire ? G5), puis
     /// qui approuve : G6 la carte elle-même ; G7 une autre carte ou une passkey du compte (le choix s'il a les deux).
-    /// Carte : le PIN d'abord s'il en faut un, puis le tap. Rien n'est signé tant que la revue n'est pas acceptée (règle 8).
+    /// Carte : le PIN d'abord s'il en faut un, puis le tap. Rien n'est signé tant que la revue n'est pas acceptée.
     func start() async {
         guard !isBusy else { return }
         problem = nil

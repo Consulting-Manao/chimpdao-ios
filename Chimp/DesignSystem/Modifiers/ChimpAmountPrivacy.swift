@@ -2,7 +2,7 @@ import SwiftUI
 
 /// L'œil du Wallet (demande de Barth du 2026-11-04) : fermé, chaque montant affiché devient « **** », partout (Wallet,
 /// tiroirs, Grow, Activity, reçus). Posé à la racine depuis les réglages du téléphone. Les parcours qui font signer un
-/// montant le remettent à `false` (`chimpShowsAmounts`) : on voit toujours ce qu'on signe (règle 8).
+/// montant le remettent à `false` (`chimpShowsAmounts`) : on voit toujours ce qu'on signe.
 extension EnvironmentValues {
     @Entry var chimpHidesAmounts = false
 }

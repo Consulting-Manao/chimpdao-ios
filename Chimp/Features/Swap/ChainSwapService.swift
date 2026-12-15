@@ -1,7 +1,7 @@
 import Foundation
 import stellarsdk
 
-/// Le vrai service de swap, sur le réseau de l'app (testnet) : tiroirs et cartes lus comme Envoyer (`ChainSendService`,
+/// Le vrai service de swap, sur le réseau de la session : tiroirs et cartes lus comme Envoyer (`ChainSendService`,
 /// sans copie), devis et appel par les adaptateurs du registre (Soroswap et Aquarius, le meilleur retenu), signature par
 /// la carte, frais par le serveur de frais (`IntegrationCallClient`). Ne fait aucune crypto lui-même.
 ///

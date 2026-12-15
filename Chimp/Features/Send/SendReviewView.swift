@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// C4 · « Here's what happens » : un seul résumé de **exactement** ce que la carte signera (montant exact, destinataire
-/// complet, memo ID, tiroir source, réseau, frais offerts), avant toute session NFC (règle 8).
-/// « Looks good » prépare l'envoi (réseau, règle 9), puis ouvre les feuilles de signature (C5, C6) dans
+/// complet, memo ID, tiroir source, réseau, frais offerts), avant toute session NFC.
+/// « Looks good » prépare l'envoi (réseau), puis ouvre les feuilles de signature (C5, C6) dans
 /// l'ordre choisi (`SigningOrder`).
 ///
 /// Pendant la préparation, le scan et après la signature : pas de bouton retour, pas de retour par glissement,
@@ -232,7 +232,7 @@ struct SendReviewView: View {
         }
     }
 
-    /// Rappel de ce qui est signé, dans la feuille du PIN et celle du tap (règle 8) : « Paying 25 USDC to Maya », ou pour un
+    /// Rappel de ce qui est signé, dans la feuille du PIN et celle du tap : « Paying 25 USDC to Maya », ou pour un
     /// Move « Moving 50 USDC from Main account to Jungle's wallet » (maquette E2).
     private func whatIsSigned(_ draft: SendDraft) -> LocalizedStringKey {
         let amount = draft.asset.formattedWithCode(draft.amount, locale: locale)

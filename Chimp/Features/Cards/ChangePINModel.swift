@@ -39,7 +39,7 @@ struct ChangePINProblem: Equatable {
 @Observable
 final class ChangePINModel {
     enum Screen: Equatable {
-        /// Ce qui va se passer (avant toute saisie, règle 8).
+        /// Ce qui va se passer (avant toute saisie).
         case review
         /// PIN actuel.
         case current

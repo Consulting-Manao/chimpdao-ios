@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Écart avec le terminal : `discoverHost` avale l'erreur d'un protocole (« a summary is a summary ») ; ici chaque panne
 /// est rendue avec le résultat, pour que l'écran puisse dire « protocole indisponible » au lieu de montrer une liste
-/// incomplète comme si elle était entière (règle 7).
+/// incomplète comme si elle était entière.
 struct IntegrationRegistry {
     let swapAdapters: [any SwapAdapter]
     let yieldAdapters: [any YieldAdapter]
