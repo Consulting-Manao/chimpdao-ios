@@ -177,7 +177,7 @@ struct DrawerDetailTests {
     func splitWithGrowing() {
         let split = DrawerDetailModel.split(
             ready: [AssetAmount(code: "USDC", amount: 620), AssetAmount(code: "XLM", amount: 800)],
-            growing: [DrawerDetailModel.GrowingPart(value: 500, fallback: "2,000 XLM")],
+            growing: [AssetAmount(code: "XLM", amount: 2000)],
             money: prices
         )
         #expect(split.total == usd(1320))
@@ -212,40 +212,14 @@ struct DrawerDetailTests {
     func splitWithoutPrice() {
         let split = DrawerDetailModel.split(
             ready: [AssetAmount(code: "XLM", amount: 800)],
-            growing: [DrawerDetailModel.GrowingPart(value: nil, fallback: "1,820 CETES")],
+            growing: [AssetAmount(code: "CETES", amount: 1820)],
             money: prices
         )
-        #expect(split.total == "\(WalletViewModel.assetText([AssetAmount(code: "XLM", amount: 800)])) · 1,820 CETES")
+        #expect(split.total == "\(WalletViewModel.assetText([AssetAmount(code: "XLM", amount: 800)])) · \(WalletViewModel.assetText([AssetAmount(code: "CETES", amount: 1820)]))")
         #expect(split.ready == usd(200, whole: true), "La part prête a son prix : en dollars")
-        #expect(split.growing == "1,820 CETES")
+        #expect(split.growing == WalletViewModel.assetText([AssetAmount(code: "CETES", amount: 1820)]))
         #expect(split.readyWeight == 1)
         #expect(split.growingWeight == 1)
-    }
-
-    @Test("B1 : les stablebonds (CETES) vont dans « Growing », pas dans « Ready to spend »")
-    func savingsAreGrowing() async {
-        let model = await model(.card(k1), snapshot: snapshot(cardAssets: [AssetAmount(code: "XLM", amount: 250), AssetAmount(code: "CETES", amount: 1820)]))
-        #expect(model.readyAssets.map(\.code) == ["XLM"])
-        #expect(model.savingsAssets.map(\.code) == ["CETES"])
-        #expect(model.content?.savings.map(\.code) == ["CETES"])
-    }
-
-    @Test("B1 : un actif qui pousse et qui a un prix compte en dollars (CETES, USDY, SolvBTC), jamais la liste des quantités")
-    func growingPricedFromSnapshot() {
-        // Les prix du Wallet couvrent les stablebonds : le panneau doit rester en dollars.
-        let money = DisplayMoney(currency: .usd, usdPrices: ["XLM": Decimal(string: "0.25")!, "USDC": 1, "CETES": Decimal(string: "0.1")!])
-        let split = DrawerDetailModel.split(
-            ready: [AssetAmount(code: "XLM", amount: 800)],
-            growing: [
-                DrawerDetailModel.GrowingPart(value: money.value([AssetAmount(code: "XLM", amount: 200)]), fallback: "200 XLM"),
-                DrawerDetailModel.GrowingPart(value: money.value([AssetAmount(code: "CETES", amount: 1000)]), fallback: "1,000 CETES"),
-            ],
-            money: money
-        )
-        #expect(split.total == usd(350), "200 prêts + 50 du vault + 100 de CETES")
-        #expect(split.growing == usd(150, whole: true))
-        #expect(!split.total.contains("XLM"))
-        #expect(!split.growingTotal!.contains("CETES"))
     }
 
     @Test("B1 : un sticker et un bandeau par couleur de carte")

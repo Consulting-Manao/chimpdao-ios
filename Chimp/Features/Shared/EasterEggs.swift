@@ -38,9 +38,9 @@ enum EasterEggRules {
     }
 
     /// J3 : le total en **dollars**, quelle que soit la devise affichée (sinon « $1,000 » ne voudrait rien dire) ; `nil`
-    /// quand un avoir n'a pas de prix (pas de total partiel).
+    /// quand un avoir n'a pas de prix ou une position n'a pas été lue (pas de total partiel).
     static func usdTotal(_ snapshot: WalletSnapshot) -> Decimal? {
-        DisplayMoney(currency: .usd, usdPrices: snapshot.usdPrices).value(snapshot.allAssets).map { $0 + (snapshot.main.growing ?? 0) }
+        snapshot.isMissingPositions ? nil : DisplayMoney(currency: .usd, usdPrices: snapshot.usdPrices).value(snapshot.allAssets)
     }
 
     /// J3 : passage de moins de 1 000 $ à 1 000 $ ou plus entre deux lectures réussies du même compte.

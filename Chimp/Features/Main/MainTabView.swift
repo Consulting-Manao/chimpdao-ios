@@ -41,12 +41,7 @@ struct MainTabView: View {
         self.session = session
         self.config = config
         self.cardArt = cardArt
-        let wallet = WalletViewModel(dataSource: ChainWalletDataSource(
-            session: session, chain: ChainWalletReader(config: config), oracle: ReflectorPriceOracle.shared,
-            stablebondPrices: StablebondWalletPrices(config: config)
-        ), preferences: session.preferences)
-        _walletModel = State(initialValue: wallet)
-        _growModel = State(initialValue: GrowModel(
+        let grow = GrowModel(
             service: ChainVaultService(session: session),
             savingsService: config.features.grow && !config.issuedAssets.isEmpty ? ChainSavingsService(session: session) : nil,
             lendingServices: config.features.grow ? ChainLendingService.markets(session: session) : [:],
@@ -55,7 +50,15 @@ struct MainTabView: View {
             solvPricing: config.solv != nil ? StablebondWalletPrices(config: config) : nil,
             priceOracle: ReflectorPriceOracle.shared, history: DefaultsPotHistoryStore(),
             rateReader: XoxnoRateClient(config: config)
-        ))
+        )
+        _growModel = State(initialValue: grow)
+        // Le total du Wallet compte les positions de Grow : chaque lecture du Wallet relit Grow avec elle.
+        let wallet = WalletViewModel(dataSource: ChainWalletDataSource(
+            session: session, chain: ChainWalletReader(config: config), oracle: ReflectorPriceOracle.shared,
+            stablebondPrices: StablebondWalletPrices(config: config),
+            positions: config.features.grow ? { await grow.refresh(); return grow.positions } : nil
+        ), preferences: session.preferences)
+        _walletModel = State(initialValue: wallet)
         _updatesModel = State(initialValue: UpdatesModel(session: session, service: UpdatesModel.liveService(config)))
         // L’historique : téléphone + RPC du réseau de la session ; les cartes lues par le Wallet complètent celles du téléphone.
         _activityModel = State(initialValue: ActivityViewModel(source: ChainActivityDataSource(
@@ -182,12 +185,9 @@ struct MainTabView: View {
                                     onSeePosition: showPositionFromWallet, onExit: closeFlow
                                 )
                             }
-                        case .savings(let address, let mark):
-                            // G2 (Etherfuse, Ondo) depuis la tuile CETES ou USDY d'un tiroir.
+                        case .pot(let address, let mark):
+                            // G2 depuis une ligne « Growing » d'un tiroir.
                             walletPot(mark, address: address)
-                        case .vaultPosition(let address):
-                            // G2 depuis la tuile « GROWING » d'un tiroir.
-                            walletPot(.defindex, address: address)
                         case .removeCard(let mode, let key):
                             // G6 / G7 : retirer une carte ou la déclarer perdue, depuis sa page (B3).
                             RemoveCardDestination(mode: mode, key: key, wallet: walletModel, session: session) { removed in
@@ -439,7 +439,7 @@ struct MainTabView: View {
             walletPath.removeAll()
         }
         refreshAll()
-        walletPath.append(.vaultPosition(address))
+        walletPath.append(.pot(address, .defindex))
     }
 
     private func closePendingFromActivity() {
@@ -519,8 +519,8 @@ struct MainTabView: View {
             onRemove: { walletPath.append(.removeCard($0, $1)) },
             onAddCard: { walletPath = [.addCard] },
             onGrow: showDrawerInGrow,
-            onPosition: { walletPath.append(.vaultPosition($0)) },
-            onSavings: { address, code in walletPath.append(.savings(address, ChimpPotProtocol.savings(code: code) ?? .etherfuse)) },
+            onPosition: { walletPath.append(.pot($1, $0)) },
+            onSavings: { address, code in walletPath.append(.pot(address, ChimpPotProtocol.savings(code: code) ?? .etherfuse)) },
             onAddPasskey: { walletPath.append(.passkey(.add)) },
             onRemovePasskey: { walletPath.append(.passkey(.remove(publicKey: $0))) },
             onUpdate: { walletPath.append(.update($0)) },
@@ -572,10 +572,8 @@ enum WalletRoute: Hashable {
     case passkey(PasskeyChangeModel.Mode)
     /// F3 (mettre) ou F7 (retirer), depuis ce tiroir (identifiant).
     case vault(VaultAction, drawerID: String?)
-    /// F6 : la position de ce tiroir (adresse).
-    case vaultPosition(String)
-    /// F10 : les CETES de ce tiroir (adresse).
-    case savings(String, ChimpPotProtocol)
+    /// G2 : un pot de ce tiroir (adresse) : vault, prêt, CETES…
+    case pot(String, ChimpPotProtocol)
     /// « Add money » (D4).
     case addMoney
     /// N1 : devis NEAR Intents (« From another chain »).

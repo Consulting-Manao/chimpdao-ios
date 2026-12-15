@@ -35,6 +35,9 @@ struct ChainWalletDataSource: WalletDataSource {
     /// Stablebonds (CETES) : prix indicatif d'Etherfuse, compté dans le total (décision de Barth du 2026-10-15). Prix
     /// indisponible → la règle actuelle : pas de total partiel.
     var stablebondPrices: StablebondWalletPrices? = nil
+    /// Les positions de Grow du compte affiché, par adresse de tiroir (`GrowModel.positions`) ; `nil` : pas toutes lues.
+    /// Sans elles sur un réseau où Grow est allumé, les montants ne les comptent pas, et ne sont pas gardés.
+    var positions: (() async -> [String: [AssetAmount]]?)? = nil
     var now: () -> Date = { .now }
     /// Pour vérifier qu'une Pocket est bien celle de sa carte (F2).
     var config: ChimpNetworkConfig { session.config }
@@ -65,6 +68,7 @@ struct ChainWalletDataSource: WalletDataSource {
     func fetchWallet(for account: SavedAccount) async throws -> WalletSnapshot {
 
         // Lectures indépendantes, lancées ensemble (le terminal fait de même).
+        async let positionsRead = positions?()
         async let membersRead = chain.cards(of: account.address)
         async let mainRead = chain.balances(of: account.address)
         // Les wallets des cartes déjà connues du téléphone sont lus sans attendre `cards()`. Seule la liste du compte
@@ -94,13 +98,19 @@ struct ChainWalletDataSource: WalletDataSource {
         // `cards()` est la meilleure preuve du lien carte → compte : on la garde comme indice (`rememberCardHint`).
         session.rememberCards(members.map(\.publicKey.hex), account: account.address)
 
+        let grown = await positionsRead
         let snapshot = WalletSnapshot(
             currency: session.preferences.currency,
-            main: DrawerBalance(assets: mainAssets),
-            cards: cards,
+            main: DrawerBalance(assets: mainAssets, positions: grown?[account.address] ?? []),
+            cards: cards.map { card in
+                var card = card
+                card.positions = card.pocket.flatMap { grown?[$0] } ?? []
+                return card
+            },
             weeklyChange: nil,
             usdPrices: [:],
-            fetchedAt: now()
+            fetchedAt: now(),
+            isMissingPositions: config.features.grow && grown == nil
         )
         // Un prix seulement pour les actifs détenus (un solde nul n'a pas besoin de prix, `nonZero` du terminal), plus
         // celui de la devise d'affichage (`usdRates([...holdings, denom])` de `useNetWorth`).
@@ -111,8 +121,9 @@ struct ChainWalletDataSource: WalletDataSource {
         async let etherfuse = stablebondPrices?.usdPrices(for: held)
         priced.usdPrices = await reflector
         if let bonds = await etherfuse { priced.usdPrices.merge(bonds) { _, etherfuse in etherfuse } }
-        // Gardés pour le prochain lancement (affichage seulement, `BalanceStore`).
-        session.balances.save(priced, of: account.address)
+        // Gardés pour le prochain lancement (affichage seulement, `BalanceStore`), seulement complets : les lectures
+        // d'Envoyer ou de Grow, sans positions, ne remplacent pas celle du Wallet.
+        if !priced.isMissingPositions { session.balances.save(priced, of: account.address) }
         return priced
     }
 
@@ -188,32 +199,17 @@ final class ChainWalletReader: WalletChain {
         }
     }
 
-    /// Un actif par simulation, toutes lancées ensemble ; le résultat garde l'ordre des actifs.
+    /// Tous les actifs d'une adresse en une lecture (`SACClient.balances`) ; le résultat garde l'ordre des actifs.
     func balances(of address: String) async throws -> [AssetAmount] {
         let source = try source()
-        let sac = SACClient(client: client)
         let assets = try assets()
-        // Les tâches du groupe ne lisent que la chaîne ; la conversion en montants (décimales de chaque actif) se fait
-        // ensuite, sur le fil principal (sans avertissement Swift 6 en Release, 2026-11-06).
-        let units = try await withThrowingTaskGroup(of: (Int, Decimal).self) { group in
-            for (index, asset) in assets.enumerated() {
-                group.addTask { [cache, config] in
-                    // Clé du terminal : `bal:{passphrase}:{adresse}:{actif}`.
-                    let read = try await cache.read("bal:\(config.passphrase):\(address):\(asset.contract)") {
-                        try await sac.balance(token: asset.contract, holder: address, source: source)
-                    }
-                    guard let units = read else {
-                        throw StellarError.noReturnValue("balance")
-                    }
-                    return (index, units)
-                }
-            }
-            var result: [(Int, Decimal)] = []
-            for try await entry in group { result.append(entry) }
-            return result.sorted { $0.0 < $1.0 }.map(\.1)
+        // Clé du terminal (`bal:{passphrase}:{adresse}:{actif}`), pour tous les actifs de l'adresse à la fois.
+        let units = try await cache.read("bal:\(config.passphrase):\(address)") { [client] in
+            try await SACClient(client: client).balances(tokens: assets.map(\.contract), holder: address, source: source)
         }
-        return zip(assets, units).map { asset, units in
-            AssetAmount(code: asset.code, amount: SACClient.amount(fromUnits: units, chainDecimals: SendAsset.decimals(code: asset.code)))
+        return try zip(assets, units).map { asset, units in
+            guard let units else { throw StellarError.noReturnValue("balance") }
+            return AssetAmount(code: asset.code, amount: SACClient.amount(fromUnits: units, chainDecimals: SendAsset.decimals(code: asset.code)))
         }
     }
 

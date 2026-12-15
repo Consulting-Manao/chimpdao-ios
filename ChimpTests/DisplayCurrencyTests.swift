@@ -143,7 +143,7 @@ struct DisplayCurrencyTests {
     @Test("Page d'un tiroir en XLM : total et valeur des tuiles en XLM")
     func drawerInXLM() {
         let snapshot = snapshot(.xlm, prices: ["USDC": 1, "XLM": Decimal(string: "0.2")!])
-        let content = DrawerDetailModel.content(assets: snapshot.main.assets, snapshot: snapshot, signers: [], address: nil)
+        let content = DrawerDetailModel.content(snapshot.main, snapshot: snapshot, signers: [], address: nil)
         let xlm = DisplayMoney(currency: .xlm, usdPrices: [:])
         #expect(content.total == xlm.text(4500), "900 USDC / 0,20 $")
         #expect(content.assets.map(\.value) == [xlm.text(4500, style: .wholeWhenRound)])

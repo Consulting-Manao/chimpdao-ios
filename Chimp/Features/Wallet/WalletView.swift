@@ -125,6 +125,12 @@ struct WalletView: View {
                     .padding(.bottom, ChimpSpacing.l)
             }
 
+            if content.isMissingPositions {
+                // Un lieu de Grow n'a pas répondu, ou une position est à renouveler : pas de total qui l'oublie en silence.
+                ChimpNoticeBanner(text: "Some of what's growing can't be read right now, so it isn't in these amounts.")
+                    .padding(.bottom, ChimpSpacing.l)
+            }
+
             HStack(spacing: ChimpSize.keypadSpacing) {
                 ForEach(model.availableActions.filter { $0 != .swap || features.swap }) { action in
                     ChimpActionTile(

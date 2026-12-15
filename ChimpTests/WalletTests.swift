@@ -299,6 +299,91 @@ struct WalletTests {
         #expect(!content.isShowingAssetAmounts)
     }
 
+    // MARK: Ce qui pousse (2026-12-15)
+
+    @Test("Argent qui pousse : Main (vault XLM, prêt USDC, CETES) et une carte (prêt seul) ; le total, chaque tiroir, leur page et leur retrait comptent tout, une fois")
+    @MainActor func grownMoneyIsCounted() async throws {
+        // Main : 100 USDC et 10 CETES (0,50 $) en solde, 1 000 XLM dans le vault (250 $, aucun XLM en solde), 50 USDC prêtés.
+        // La carte : rien en solde, 40 USDC prêtés. Total : 100 + 0,50 + 250 + 50 + 40 = 440,50 $.
+        let chain = FakeWalletChain()
+        chain.members = [Self.cardKey]
+        chain.balances = [
+            Self.account: [AssetAmount(code: "XLM", amount: 0), AssetAmount(code: "USDC", amount: 100), AssetAmount(code: "CETES", amount: 10)],
+            Self.pocket: [AssetAmount(code: "XLM", amount: 0), AssetAmount(code: "USDC", amount: 0), AssetAmount(code: "CETES", amount: 0)],
+        ]
+        let oracle = FakeOracle(prices: ["XLM": Decimal(string: "0.25")!, "USDC": 1, "CETES": Decimal(string: "0.05")!])
+        let session = session(cards: [Self.savedCard])
+        let source = ChainWalletDataSource(session: session, chain: chain, oracle: oracle, positions: {
+            [
+                Self.account: [AssetAmount(code: "XLM", amount: 1000), AssetAmount(code: "USDC", amount: 50)],
+                Self.pocket: [AssetAmount(code: "USDC", amount: 40)],
+            ]
+        })
+        let wallet = WalletViewModel(dataSource: source)
+        await wallet.refresh()
+        let content = try #require(wallet.content)
+        let money = try #require(wallet.snapshot?.money)
+
+        // Le XLM n'est que dans le vault : son prix est demandé quand même, sinon tout retomberait sur les quantités.
+        #expect(oracle.requested.first?.contains("XLM") == true)
+        #expect(content.total == money.text(Decimal(string: "440.5")!))
+        #expect(!content.isShowingAssetAmounts && !content.isMissingPositions && !content.isZeroBalance)
+        #expect(content.mainAmount == money.text(Decimal(string: "400.5")!))
+        // Le partage de Main est celui de sa page : les CETES poussent, ils ne sont pas « prêts ».
+        #expect(content.mainReady == money.text(100, style: .upToDigits))
+        #expect(content.mainGrowing == money.text(Decimal(string: "300.5")!, style: .upToDigits))
+        #expect(content.cards.first?.amount == money.text(40))
+
+        let main = DrawerDetailModel(selection: .main, wallet: wallet, session: session)
+        let mainSplit = try #require(main.split)
+        #expect(mainSplit.total == content.mainAmount)
+        #expect(mainSplit.readyTotal == money.text(100))
+        #expect(mainSplit.growingTotal == money.text(Decimal(string: "300.5")!))
+
+        let card = DrawerDetailModel(selection: .card(Self.cardKey.hex), wallet: wallet, session: session)
+        let cardSplit = try #require(card.split)
+        #expect(cardSplit.total == content.cards.first?.amount)
+        #expect(cardSplit.growingTotal == money.text(40))
+        #expect(cardSplit.readyWeight == 0)
+        // Son seul argent est prêté : ni « wallet vide », ni « Nothing on it » au retrait.
+        #expect(card.content?.isEmpty == false)
+        let removal = try #require(card.removalTarget)
+        #expect(!removal.walletIsEmpty)
+        #expect(removal.walletAmount == money.text(40))
+        #expect(removal.mainAmount == content.mainAmount)
+        #expect(EasterEggRules.usdTotal(try #require(wallet.snapshot)) == Decimal(string: "440.5"))
+        #expect(session.balances.snapshot(of: Self.account)?.main.positions.count == 2, "Gardés avec leurs positions")
+    }
+
+    @Test("Grow : le vault et le prêt comptent, pas les CETES (déjà un solde) ; une position illisible n'est jamais comptée en silence")
+    @MainActor func growPositions() async throws {
+        let grow = GrowModel(
+            service: MockVaultService(delay: .zero), savingsService: MockSavingsService(delay: .zero),
+            lendingServices: [.xoxno: MockLendingService(delay: .zero)]
+        )
+        await grow.refresh()
+        #expect(grow.pots.contains { $0.mark == .etherfuse }, "Les CETES de Main sont un pot de Grow…")
+        #expect(grow.positions == [MockReceiveDataSource.mainAddress: [
+            AssetAmount(code: "XLM", amount: Decimal(string: "50.12")!), AssetAmount(code: "USDC", amount: MockLendingService.positionValue),
+        ]], "… mais pas une position : le Wallet les lit avec les soldes")
+        #expect(grow.positionPots(drawerAddress: MockReceiveDataSource.mainAddress).map(\.mark) == [.defindex, .xoxno])
+
+        let renewal = GrowModel(service: MockVaultService(delay: .zero), lendingServices: [.xoxno: MockLendingService(scenario: .needsRenewal, delay: .zero)])
+        await renewal.refresh()
+        #expect(renewal.positions == nil, "Valeur inconnue : pas de total partiel")
+
+        let chain = FakeWalletChain()
+        chain.balances = [Self.account: [AssetAmount(code: "USDC", amount: 100)]]
+        let session = session(cards: [])
+        let wallet = WalletViewModel(dataSource: ChainWalletDataSource(
+            session: session, chain: chain, oracle: FakeOracle(prices: ["USDC": 1]), positions: { renewal.positions }
+        ))
+        await wallet.refresh()
+        #expect(wallet.content?.isMissingPositions == true, "L'écran le dit")
+        #expect(wallet.snapshot.flatMap(EasterEggRules.usdTotal) == nil, "Pas de fête des 1 000 $ sur un total incomplet")
+        #expect(session.balances.snapshot(of: Self.account) == nil, "Un total incomplet n'est pas gardé pour le prochain lancement")
+    }
+
     // MARK: Soldes gardés et l'œil (2026-11-04)
 
     @Test("Lancement : les derniers soldes gardés s'affichent tout de suite, puis ceux de la chaîne les remplacent")
@@ -313,7 +398,10 @@ struct WalletTests {
             Self.account: [AssetAmount(code: "XLM", amount: 100), AssetAmount(code: "USDC", amount: 0)],
             Self.pocket: [AssetAmount(code: "USDC", amount: 25)],
         ]
-        let source = SlowSource(ChainWalletDataSource(session: session, chain: chain, oracle: FakeOracle(prices: ["XLM": 1, "USDC": 1])))
+        // Le Wallet lit aussi Grow (rien n'y pousse ici) : sans positions, une lecture n'est pas gardée.
+        let source = SlowSource(ChainWalletDataSource(
+            session: session, chain: chain, oracle: FakeOracle(prices: ["XLM": 1, "USDC": 1]), positions: { [:] }
+        ))
         let model = WalletViewModel(dataSource: source)
         let loading = Task { await model.loadIfNeeded() }
         for _ in 0..<100 where model.content == nil { try? await Task.sleep(for: .milliseconds(5)) }
@@ -503,13 +591,13 @@ struct CetesWalletTests {
             usdPrices: ["USDC": 1, "CETES": Decimal(string: "0.05")!], fetchedAt: .now
         )
         let content = DrawerDetailModel.content(
-            assets: [AssetAmount(code: "USDC", amount: 10), AssetAmount(code: "CETES", amount: 200)],
+            DrawerBalance(assets: [AssetAmount(code: "USDC", amount: 10), AssetAmount(code: "CETES", amount: 200)]),
             snapshot: snapshot, signers: [], address: Self.account
         )
         #expect(content.assets.map(\.code) == ["USDC"])
         #expect(content.savings.map(\.code) == ["CETES"])
         let onlyCetes = DrawerDetailModel.content(
-            assets: [AssetAmount(code: "CETES", amount: 200)], snapshot: snapshot, signers: [], address: Self.account
+            DrawerBalance(assets: [AssetAmount(code: "CETES", amount: 200)]), snapshot: snapshot, signers: [], address: Self.account
         )
         #expect(!onlyCetes.isEmpty, "Des CETES seuls : Swap reste possible")
     }

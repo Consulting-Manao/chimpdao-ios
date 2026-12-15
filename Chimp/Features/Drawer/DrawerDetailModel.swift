@@ -35,7 +35,7 @@ struct DrawerDetailContent: Equatable {
         var number: String = "····"
     }
 
-    /// Total du tiroir : en dollars, ou par actif si un prix manque (comme B1).
+    /// Total du tiroir, positions de Grow comprises : en dollars, ou par actif si un prix manque (comme B1).
     let total: String
     /// Actifs non nuls, dans l'ordre du Wallet (XLM, USDC).
     let assets: [Asset]
@@ -46,7 +46,7 @@ struct DrawerDetailContent: Equatable {
     let signers: [Signer]
     /// Adresse du tiroir (C…), `nil` si elle n'est pas connue.
     let address: String?
-    /// Rien dans ce tiroir : Send et Move n'ont pas de sens.
+    /// Rien dans ce tiroir, ni solde ni position : Send et Move n'ont pas de sens.
     let isEmpty: Bool
 }
 
@@ -127,13 +127,10 @@ final class DrawerDetailModel {
         }
         switch selection {
         case .main:
-            return Self.content(
-                assets: snapshot.main.assets, snapshot: snapshot,
-                signers: snapshot.cards.map(signer), address: session.wallet.account?.address
-            )
+            return Self.content(snapshot.main, snapshot: snapshot, signers: snapshot.cards.map(signer), address: session.wallet.account?.address)
         case .card:
             guard let card else { return nil }
-            return Self.content(assets: card.assets, snapshot: snapshot, signers: [signer(card)], address: card.pocket)
+            return Self.content(card.balance, snapshot: snapshot, signers: [signer(card)], address: card.pocket)
         }
     }
 
@@ -174,8 +171,8 @@ final class DrawerDetailModel {
     var removalTarget: RemovalTarget? {
         guard case .card(let key) = selection, let snapshot = wallet.snapshot, let card,
               let publicKey = try? ChipPublicKey(Data(hex: key) ?? Data()) else { return nil }
-        let wallet = Self.content(assets: card.assets, snapshot: snapshot, signers: [], address: card.pocket)
-        let main = Self.content(assets: snapshot.main.assets, snapshot: snapshot, signers: [], address: nil)
+        let wallet = Self.content(card.balance, snapshot: snapshot, signers: [], address: card.pocket)
+        let main = Self.content(snapshot.main, snapshot: snapshot, signers: [], address: nil)
         return RemovalTarget(
             key: publicKey, chip: card.chip ?? .infineon2Go, name: cardName, color: cardColor,
             design: cardUsesDesign ? key : nil, number: card.number,
@@ -199,36 +196,17 @@ final class DrawerDetailModel {
         session.wallet.account?.cards.first { $0.publicKey == key }
     }
 
-    /// Ce qui est prêt à dépenser dans ce tiroir (tout sauf les stablebonds), tel que lu par le Wallet.
-    var readyAssets: [AssetAmount] { drawerAssets.filter { !Self.isSavings($0.code) } }
-
-    /// Les stablebonds de ce tiroir (CETES), tels que lus par le Wallet.
-    var savingsAssets: [AssetAmount] { drawerAssets.filter { Self.isSavings($0.code) && $0.amount != 0 } }
-
-    private var drawerAssets: [AssetAmount] {
-        guard let snapshot = wallet.snapshot else { return [] }
-        return switch selection {
-        case .main: snapshot.main.assets
-        case .card: card?.assets ?? []
+    /// Le panneau du total de ce tiroir, tel que lu par le Wallet (positions de Grow comprises).
+    var split: Split? {
+        guard let snapshot = wallet.snapshot else { return nil }
+        let balance: DrawerBalance? = switch selection {
+        case .main: snapshot.main
+        case .card: card?.balance
         }
+        return balance.map { Self.split(ready: $0.ready, growing: $0.growing, money: snapshot.money) }
     }
-
-    /// Devise et prix de la dernière lecture du Wallet.
-    var money: DisplayMoney? { wallet.snapshot?.money }
 
     // MARK: Formatage (fonction pure, testée)
-
-    /// Un actif qui ne s'envoie pas (CETES) : de l'épargne, rangée dans « Growing ».
-    static func isSavings(_ code: String) -> Bool {
-        SendAsset.allCases.first { $0.code == code }.map { !$0.isSendable } ?? false
-    }
-
-    /// Une part de « Growing » : sa valeur dans la devise d'affichage (`nil` sans prix) et, à défaut, son texte par actif.
-    struct GrowingPart: Equatable {
-        let value: Decimal?
-        /// « 2,000.48 XLM », « 1,820 CETES ».
-        let fallback: String
-    }
 
     /// Le panneau du total de B1 : total (prêt + qui pousse), les deux parts et la barre.
     struct Split: Equatable {
@@ -246,21 +224,22 @@ final class DrawerDetailModel {
         let growingWeight: Double
     }
 
-    /// Le total compte ce qui pousse (maquette B1 : $820 prêts + $500 qui poussent = $1,320). Sans prix pour une part,
-    /// pas de total partiel : les montants par actif, comme le Wallet, et une barre à parts égales.
-    static func split(ready assets: [AssetAmount], growing parts: [GrowingPart], money: DisplayMoney) -> Split {
+    /// Le total compte ce qui pousse (maquette B1 : $820 prêts + $500 qui poussent = $1,320), converti une seule fois
+    /// avec le reste. Sans prix pour une part, pas de total partiel : les montants par actif, comme le Wallet, et une
+    /// barre à parts égales.
+    static func split(ready assets: [AssetAmount], growing: [AssetAmount], money: DisplayMoney) -> Split {
         let readyValue = money.value(assets)
-        let hasGrowing = !parts.isEmpty
-        let growingValue: Decimal? = parts.contains { $0.value == nil } ? nil : parts.reduce(0) { $0 + ($1.value ?? 0) }
+        let hasGrowing = !growing.isEmpty
+        let growingValue = money.value(growing)
         let readyAssetText = WalletViewModel.assetText(assets)
-        let growingFallback = parts.map(\.fallback).joined(separator: " · ")
+        let growingFallback = WalletViewModel.assetText(growing)
         let hasReady = assets.contains { $0.amount != 0 }
 
-        if let readyValue, let growingValue {
+        if let readyValue, let growingValue, let total = money.value(assets + growing) {
             let readyWeight = NSDecimalNumber(decimal: readyValue).doubleValue
             let growingWeight = hasGrowing ? NSDecimalNumber(decimal: growingValue).doubleValue : 0
             return Split(
-                total: money.text(readyValue + growingValue),
+                total: money.text(total),
                 ready: money.text(readyValue, style: .wholeWhenRound),
                 growing: hasGrowing ? money.text(growingValue, style: .wholeWhenRound) : nil,
                 readyTotal: money.text(readyValue),
@@ -283,10 +262,10 @@ final class DrawerDetailModel {
     }
 
     static func content(
-        assets: [AssetAmount], snapshot: WalletSnapshot, signers: [DrawerDetailContent.Signer], address: String?
+        _ balance: DrawerBalance, snapshot: WalletSnapshot, signers: [DrawerDetailContent.Signer], address: String?
     ) -> DrawerDetailContent {
         let money = snapshot.money
-        let total = money.value(assets)
+        let assets = balance.assets
 
         var codes: [String] = []
         var sums: [String: Decimal] = [:]
@@ -305,15 +284,15 @@ final class DrawerDetailModel {
             )
         }
         // Un actif qui ne s'envoie pas (CETES) n'est pas « prêt à dépenser » : il va dans « Growing ».
-        let lines = codes.filter { !Self.isSavings($0) }.compactMap(line)
-        let savings = codes.filter { Self.isSavings($0) }.compactMap(line)
+        let lines = codes.filter { !DrawerBalance.isSavings($0) }.compactMap(line)
+        let savings = codes.filter { DrawerBalance.isSavings($0) }.compactMap(line)
         return DrawerDetailContent(
-            total: total.map { money.text($0) } ?? WalletViewModel.assetText(assets),
+            total: money.value(balance.all).map { money.text($0) } ?? WalletViewModel.assetText(balance.all),
             assets: lines,
             savings: savings,
             signers: signers,
             address: address,
-            isEmpty: lines.isEmpty && savings.isEmpty
+            isEmpty: balance.all.allSatisfy { $0.amount == 0 }
         )
     }
 }

@@ -15,7 +15,8 @@ struct DrawerDetailView: View {
     @Environment(\.chimpFeatures) private var features
     @Bindable var model: DrawerDetailModel
     var actions: DrawerDetailActions
-    /// Les positions du vault, lues par l'onglet Grow (une par tiroir). `nil` : Grow éteint sur ce réseau.
+    /// Les pots de Grow, pour les lignes « Growing » (leurs montants sont dans la lecture du Wallet). `nil` : Grow éteint
+    /// sur ce réseau.
     var grow: GrowModel?
     /// Où en est le code de chaque contrat du compte.
     var updates: UpdatesModel
@@ -82,8 +83,7 @@ struct DrawerDetailView: View {
             ChimpySays(text: "This card isn't on your account anymore.", pose: .crawl)
                 .padding(.horizontal, ChimpSpacing.screenMargin)
                 .padding(.top, ChimpSpacing.xl)
-        } else if let content = model.content, let money = model.money {
-            let split = split(content, money: money)
+        } else if let content = model.content, let split = model.split {
             ChimpSplitPanel(
                 kind: kind, total: split.total, ready: split.ready, growing: split.growing,
                 readyWeight: split.readyWeight, growingWeight: split.growingWeight,
@@ -153,30 +153,6 @@ struct DrawerDetailView: View {
         return text.uppercased()
     }
 
-    // MARK: Panneau
-
-    private func split(_ content: DrawerDetailContent, money: DisplayMoney) -> DrawerDetailModel.Split {
-        var parts: [DrawerDetailModel.GrowingPart] = []
-        if let holding = holding(content) {
-            let asset = grow?.vault?.asset ?? .xlm
-            parts.append(DrawerDetailModel.GrowingPart(
-                value: money.value([AssetAmount(code: asset.code, amount: holding.value)]),
-                fallback: asset.displayedWithCode(holding.value, locale: locale)
-            ))
-        }
-        for bond in model.savingsAssets {
-            // Le prix lu par le Wallet d'abord (il couvre CETES, USDY, SolvBTC, xSolvBTC) : `grow` ne connaît que les
-            // stablebonds de son service, et un seul prix manquant faisait retomber tout le panneau sur les quantités.
-            let value = money.value([AssetAmount(code: bond.code, amount: bond.amount)])
-                ?? grow?.savingsPrice(bond.code).flatMap { money.value(usd: $0.value(of: bond.amount)) }
-            parts.append(DrawerDetailModel.GrowingPart(
-                value: value,
-                fallback: SendAsset(code: bond.code)?.displayedWithCode(bond.amount, locale: locale) ?? "\(bond.amount) \(bond.code)"
-            ))
-        }
-        return DrawerDetailModel.split(ready: model.readyAssets, growing: parts, money: money)
-    }
-
     // MARK: Actions
 
     private func tiles(isEmpty: Bool) -> some View {
@@ -201,7 +177,7 @@ struct DrawerDetailView: View {
 
     @ViewBuilder
     private func ready(_ content: DrawerDetailContent, split: DrawerDetailModel.Split) -> some View {
-        if content.isEmpty && holding(content) == nil {
+        if content.isEmpty {
             ChimpySays(text: emptyText, pose: .plant)
         } else if !content.assets.isEmpty {
             ChimpDrawerListTitle(title: "Ready to spend", amount: split.readyTotal)
@@ -229,18 +205,14 @@ struct DrawerDetailView: View {
 
     // MARK: Growing
 
-    private func holding(_ content: DrawerDetailContent) -> VaultHolding? {
-        content.address.flatMap { grow?.holding(drawerAddress: $0) }
-    }
-
     @ViewBuilder
     private func growing(_ content: DrawerDetailContent, split: DrawerDetailModel.Split) -> some View {
-        let holding = holding(content)
-        if holding != nil || !content.savings.isEmpty {
+        let pots = content.address.map { grow?.positionPots(drawerAddress: $0) ?? [] } ?? []
+        if split.growingTotal != nil {
             ChimpDrawerListTitle(title: "Growing", amount: split.growingTotal, tint: Color(.chimpPositive))
                 .padding(.top, ChimpSpacing.m)
-            if let holding {
-                Button { actions.onPosition(holding.drawerAddress) } label: { vaultRow(holding) }
+            ForEach(pots) { pot in
+                Button { actions.onPosition(pot.mark, pot.drawerAddress) } label: { potRow(pot) }
                     .buttonStyle(ChimpPressableStyle())
                     .accessibilityHint(Text("Opens your position"))
             }
@@ -251,29 +223,27 @@ struct DrawerDetailView: View {
                 .buttonStyle(ChimpPressableStyle())
                 .accessibilityHint(Text("Opens your savings bonds"))
             }
-            if holding != nil, let vault = grow?.vault {
+            if pots.contains(where: { $0.mark == .defindex }), let vault = grow?.vault {
                 ChimpVaultNotice(asset: vault.asset.code, protocols: vault.protocols)
             }
         }
     }
 
-    /// « XLM vault », « +0.48 XLM since 22 Sep » (vert, rouge si ça a baissé ; le nom du protocole si la base n'est pas
-    /// connue), « 2,000.48 XLM ».
-    private func vaultRow(_ holding: VaultHolding) -> some View {
-        let asset = grow?.vault?.asset ?? .xlm
-        let runner = grow?.vault?.protocols.first ?? "DeFindex"
-        let change = holding.change.flatMap { change in
-            holding.basis.map { basis in
-                String(localized: "\(GrowView.changeText(change, asset: asset, locale: locale)) since \(basis.since.formatted(.dateTime.day().month(.abbreviated)))")
+    /// « XLM vault » (DeFindex) ou le protocole (« XOXNO »), « +0.48 XLM since 22 Sep » (vert, rouge si ça a baissé ; ce
+    /// que le pot fait pousser si la base n'est pas connue), « 2,000.48 XLM ».
+    private func potRow(_ pot: GrowPot) -> some View {
+        let change = pot.growth.flatMap { growth in
+            pot.since.map { since in
+                String(localized: "\(GrowView.changeText(growth, asset: pot.asset, locale: locale)) since \(since.formatted(.dateTime.day().month(.abbreviated)))")
             }
         }
         return ChimpHoldingRow(
-            name: String(localized: "\(asset.code) vault"),
-            detail: change ?? runner,
-            detailColor: change == nil ? Color(.chimpTextSecondary) : (holding.change ?? 0) < 0 ? Color(.chimpNegative) : Color(.chimpPositive),
-            amount: asset.displayedWithCode(holding.value, locale: locale)
+            name: pot.mark == .defindex ? String(localized: "\(pot.asset.code) vault") : pot.mark.name,
+            detail: change ?? GrowView.subtitle(pot),
+            detailColor: change == nil ? Color(.chimpTextSecondary) : (pot.growth ?? 0) < 0 ? Color(.chimpNegative) : Color(.chimpPositive),
+            amount: pot.value.map { pot.asset.displayedWithCode($0, locale: locale) } ?? "—"
         ) {
-            ChimpProtocolLogo(mark: .defindex, size: 38)
+            ChimpProtocolLogo(mark: pot.mark, size: 38)
         }
     }
 
@@ -380,8 +350,8 @@ struct DrawerDetailActions {
     var onAddCard: () -> Void = {}
     /// Grow : mettre dans le vault depuis ce tiroir (identifiant).
     var onGrow: (String) -> Void = { _ in }
-    /// La ligne du vault : F6 pour ce tiroir (adresse).
-    var onPosition: (String) -> Void = { _ in }
+    /// La ligne d'une position (vault, prêt) : son pot pour ce tiroir (adresse).
+    var onPosition: (ChimpPotProtocol, String) -> Void = { _, _ in }
     /// La ligne d'un actif d'émetteur (adresse du tiroir, code de l'actif) : son pot.
     var onSavings: (String, String) -> Void = { _, _ in }
     /// Ajouter une passkey à Main.

@@ -94,6 +94,33 @@ final class GrowModel {
         ChimpPotProtocol.allCases.compactMap { lending[$0]?.context }
     }
 
+    /// Les lieux où un tiroir détient une position, pas un solde : vault DeFindex, prêt XOXNO, Sentora. Les CETES, l'USDY
+    /// et les xSolvBTC sont des jetons du tiroir, que le Wallet lit déjà avec ses soldes : les compter ici les doublerait.
+    private var positionModels: [GrowModel] {
+        [self] + ChimpPotProtocol.allCases.compactMap { lending[$0] } + [sentora].compactMap { $0 }
+    }
+
+    /// Ce que chaque tiroir (adresse) a mis à pousser hors de ses soldes, dans l'actif du pot : la part de Grow du total
+    /// du Wallet. `nil` si un de ces lieux n'a pas répondu ou qu'une position n'a pas de valeur connue (à renouveler, avec
+    /// dette) : jamais de total partiel.
+    var positions: [String: [AssetAmount]]? {
+        var found: [String: [AssetAmount]] = [:]
+        for model in positionModels {
+            guard model.phase == .loaded, let context = model.context else { return nil }
+            for holding in context.holdings {
+                guard holding.condition == .movable else { return nil }
+                found[holding.drawerAddress, default: []].append(AssetAmount(code: context.vault.asset.code, amount: holding.value))
+            }
+        }
+        return found
+    }
+
+    /// Les pots de ce tiroir qui sont des positions (`positions`), pour les lignes « Growing » de sa page.
+    func positionPots(drawerAddress: String) -> [GrowPot] {
+        let marks = positionModels.compactMap { $0.context?.vault.mark }
+        return pots.filter { $0.drawerAddress == drawerAddress && marks.contains($0.mark) }
+    }
+
     func pot(_ mark: ChimpPotProtocol, drawerAddress: String) -> GrowPot? {
         pots.first { $0.mark == mark && $0.drawerAddress == drawerAddress }
     }

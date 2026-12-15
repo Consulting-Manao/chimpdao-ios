@@ -25,19 +25,33 @@ struct WalletSnapshot: Equatable, Codable {
     var usdPrices: [String: Decimal]
     /// Heure de la lecture des soldes.
     var fetchedAt: Date
+    /// Une position de Grow n'a pas pu être lue (service muet, position à renouveler) : elle n'est dans aucun montant.
+    var isMissingPositions = false
 
     /// Conversion dans la devise d'affichage.
     var money: DisplayMoney { DisplayMoney(currency: currency, usdPrices: usdPrices) }
 
-    /// Tous les avoirs, tiroirs confondus.
-    var allAssets: [AssetAmount] { main.assets + cards.flatMap(\.assets) }
+    /// Tous les avoirs, tiroirs confondus, positions de Grow comprises.
+    var allAssets: [AssetAmount] { ([main] + cards.map(\.balance)).flatMap(\.all) }
 }
 
-/// Solde d'un tiroir : ses actifs, plus une part en épargne (Grow, facultative, en dollars).
+/// Solde d'un tiroir : ses actifs, plus ses positions de Grow.
 struct DrawerBalance: Equatable, Codable {
     var assets: [AssetAmount]
-    /// Pas encore lue sur la chaîne (Grow n'est pas construit) : seulement dans les données factices.
-    var growing: Decimal?
+    /// Ce que le tiroir a mis à pousser chez un protocole (vault DeFindex, prêt XOXNO, Sentora), dans l'actif du pot.
+    /// Les jetons d'un émetteur (CETES, USDY) et les xSolvBTC n'y sont pas : ce sont des soldes, déjà dans `assets`.
+    var positions: [AssetAmount] = []
+
+    var all: [AssetAmount] { assets + positions }
+    /// Prêt à dépenser : tout ce qui n'est pas de l'épargne.
+    var ready: [AssetAmount] { assets.filter { !Self.isSavings($0.code) } }
+    /// Ce qui pousse (B1 « Growing ») : les jetons d'épargne détenus (CETES, USDY), puis les positions.
+    var growing: [AssetAmount] { (assets.filter { Self.isSavings($0.code) } + positions).filter { $0.amount != 0 } }
+
+    /// Un actif qui ne s'envoie pas (CETES) : de l'épargne, rangée dans « Growing ».
+    static func isSavings(_ code: String) -> Bool {
+        SendAsset.allCases.first { $0.code == code }.map { !$0.isSendable } ?? false
+    }
 }
 
 /// Wallet d'une carte.
@@ -58,6 +72,10 @@ struct CardBalance: Equatable, Identifiable, Codable {
     var tokenID: UInt32? = nil
     /// Puce de la carte, d'après la courbe déclarée par le compte ; `nil` dans les données factices.
     var chip: ChipKind? = nil
+    /// Positions de Grow de son wallet (`DrawerBalance.positions`).
+    var positions: [AssetAmount] = []
+
+    var balance: DrawerBalance { DrawerBalance(assets: assets, positions: positions) }
 }
 
 /// Source des soldes du Wallet : `ChainWalletDataSource` dans l'app, `MockWalletDataSource` dans le catalogue.
@@ -83,7 +101,7 @@ extension WalletDataSource {
 /// Données factices (noms et montants de la maquette), avec des scénarios pour tester chaque état.
 final class MockWalletDataSource: WalletDataSource {
     enum Scenario: String, CaseIterable, Identifiable {
-        /// Maquette B1 : Main $1,320 dont $500 en épargne, deux cartes, variation hebdomadaire.
+        /// Maquette B1 : Main $1,320 dont $500 dans le vault, deux cartes, variation hebdomadaire.
         case standard
         /// Même total, sans épargne.
         case withoutSavings
@@ -134,7 +152,7 @@ final class MockWalletDataSource: WalletDataSource {
     }
 
     private var snapshot: WalletSnapshot {
-        // Montants de la maquette B1 : Main $820 disponibles (dont $600 en XLM à $0.20) + $500 en épargne, Jungle $62.50,
+        // Montants de la maquette B1 : Main $820 disponibles (dont $600 en XLM à $0.20) + $500 dans le vault, Jungle $62.50,
         // Banana $102.50 (dont $2.50 en XLM).
         let jungle = CardBalance(
             id: "jungle", number: "0421", name: "Jungle", color: .jungle, assets: [usdc("62.50")], pocket: MockReceiveDataSource.jungleAddress
@@ -145,7 +163,7 @@ final class MockWalletDataSource: WalletDataSource {
         )
         var snapshot = WalletSnapshot(
             currency: .usd,
-            main: DrawerBalance(assets: [xlm("3000"), usdc("220")], growing: 500),
+            main: DrawerBalance(assets: [xlm("3000"), usdc("220")], positions: [xlm("2500")]),
             cards: [jungle, banana],
             weeklyChange: Decimal(string: "6.20")!,
             usdPrices: ["XLM": Decimal(string: "0.2")!, "USDC": 1],
@@ -153,7 +171,7 @@ final class MockWalletDataSource: WalletDataSource {
         )
         switch scenario {
         case .withoutSavings:
-            snapshot.main.growing = nil
+            snapshot.main.positions = []
             snapshot.main.assets = [xlm("3000"), usdc("720")]
         case .minimal:
             snapshot.weeklyChange = nil

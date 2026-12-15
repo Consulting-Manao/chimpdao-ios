@@ -24,7 +24,7 @@ struct WalletContent: Equatable {
     /// Variation hebdomadaire signée (« +$6.20 »), `nil` si la donnée n'existe pas.
     var weeklyChange: String?
     var mainAmount: String
-    /// Part disponible de Main, affichée seulement si une partie est en épargne.
+    /// Part disponible de Main, affichée seulement si quelque chose y pousse.
     var mainReady: String?
     var mainGrowing: String?
     var cards: [Card]
@@ -32,6 +32,8 @@ struct WalletContent: Equatable {
     /// Un actif détenu n'a pas de prix : montants affichés par actif (« 1,000 XLM · 25 USDC »), pas en dollars.
     var isShowingAssetAmounts: Bool
     var updatedAt: Date
+    /// Une position de Grow n'a pas pu être lue : les montants ne la comptent pas, l'écran le dit.
+    var isMissingPositions = false
 
     /// Valeurs de remplacement pour le squelette de chargement (jamais montrées lisibles).
     static let placeholder = WalletContent(
@@ -222,42 +224,32 @@ final class WalletViewModel {
     // MARK: Formatage
 
     /// Montants dans la devise d'affichage (`DisplayMoney`, portage exact de `netWorthIn`, coupé aux décimales de la
-    /// devise). Si un actif détenu ou la devise n'a pas de prix, aucun total partiel : les tiroirs concernés et le total
-    /// affichent leurs montants par actif, comme le terminal.
+    /// devise), positions de Grow comprises, chaque montant converti en une fois. Si un actif détenu ou la devise n'a pas
+    /// de prix, aucun total partiel : les tiroirs concernés et le total affichent leurs montants par actif, comme le
+    /// terminal. Main se partage comme sa page (B1) : prêt d'un côté, épargne et positions de l'autre.
     static func format(_ snapshot: WalletSnapshot) -> WalletContent {
         let money = snapshot.money
         /// Dans la devise si possible, sinon par actif.
-        func amount(_ assets: [AssetAmount], plus growing: Decimal? = nil) -> String {
-            guard let value = money.value(assets) else { return assetText(assets) }
-            guard let growing else { return money.text(value) }
-            guard let saved = money.value(usd: growing) else { return assetText(assets) }
-            return money.text(value + saved)
+        func amount(_ assets: [AssetAmount], style: DisplayMoney.Style = .standard) -> String {
+            money.value(assets).map { money.text($0, style: style) } ?? assetText(assets)
         }
 
         let main = snapshot.main
-        let growing = main.growing ?? 0
-        let hasSavings = growing > 0
+        let isGrowing = !main.growing.isEmpty
         let total = money.value(snapshot.allAssets)
-        let growingValue = hasSavings ? money.value(usd: growing) : 0
-        let isZero = snapshot.allAssets.allSatisfy { $0.amount == 0 } && growing == 0
-        let totalText: String
-        if let total, let growingValue {
-            totalText = money.text(total + growingValue)
-        } else {
-            totalText = assetText(snapshot.allAssets)
-        }
         return WalletContent(
-            total: totalText,
+            total: amount(snapshot.allAssets),
             weeklyChange: total == nil ? nil : snapshot.weeklyChange.flatMap(money.value(usd:)).map { money.text($0, style: .signed) },
-            mainAmount: amount(main.assets, plus: hasSavings ? growing : nil),
-            mainReady: hasSavings ? (money.value(main.assets).map { money.text($0, style: .upToDigits) } ?? assetText(main.assets)) : nil,
-            mainGrowing: hasSavings ? growingValue.map { money.text($0, style: .upToDigits) } : nil,
+            mainAmount: amount(main.all),
+            mainReady: isGrowing ? amount(main.ready, style: .upToDigits) : nil,
+            mainGrowing: isGrowing ? amount(main.growing, style: .upToDigits) : nil,
             cards: snapshot.cards.map { card in
-                WalletContent.Card(id: card.id, number: card.number, name: card.name, color: card.color, amount: amount(card.assets), usesDesign: card.usesDesign)
+                WalletContent.Card(id: card.id, number: card.number, name: card.name, color: card.color, amount: amount(card.balance.all), usesDesign: card.usesDesign)
             },
-            isZeroBalance: isZero,
-            isShowingAssetAmounts: total == nil || growingValue == nil,
-            updatedAt: snapshot.fetchedAt
+            isZeroBalance: snapshot.allAssets.allSatisfy { $0.amount == 0 },
+            isShowingAssetAmounts: total == nil,
+            updatedAt: snapshot.fetchedAt,
+            isMissingPositions: snapshot.isMissingPositions
         )
     }
 

@@ -14,7 +14,8 @@ protocol BalanceStore: AnyObject {
 
 /// Le fichier, à côté de celui de l'historique.
 struct StoredBalances: Codable, Equatable {
-    static let currentVersion = 1
+    // 2 : positions de Grow par tiroir (2026-12-15).
+    static let currentVersion = 2
 
     var version = StoredBalances.currentVersion
     var accounts: [String: WalletSnapshot] = [:]
