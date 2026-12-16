@@ -8,7 +8,8 @@
 #
 # CHIMP_SIMULATOR choisit un autre simulateur (nom ou UDID). Les tests tournent sur ce simulateur même : sans
 # `-parallel-testing-enabled NO`, xcodebuild en démarre un clone à chaque lancement (Swift Testing reste parallèle dans
-# l'app). /usr/bin d'abord : le rsync de Homebrew casse Xcode.
+# l'app). Chaque lancement laisse un .xcresult (15 à 20 Mo) : on garde les trois derniers, jamais moins, car celui d'une
+# autre session peut être en cours d'écriture. /usr/bin d'abord : le rsync de Homebrew casse Xcode.
 set -eu
 cd "$(dirname "$0")/.."
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin:$PATH
@@ -21,11 +22,13 @@ case $simulator in
   *-*-*-*-*) destination="id=$simulator" ;;
   *) destination="platform=iOS Simulator,name=$simulator" ;;
 esac
+derived=$HOME/Library/Developer/Xcode/DerivedData/chimp-tests-$configuration
+ls -1td "$derived"/Logs/Test/*.xcresult 2>/dev/null | tail -n +4 | while read -r bundle; do rm -rf "$bundle"; done
 
 exec xcodebuild test -quiet \
   -project Chimp.xcodeproj -scheme "$scheme" -configuration "$configuration" \
   -destination "$destination" \
-  -derivedDataPath "$HOME/Library/Developer/Xcode/DerivedData/chimp-tests-$configuration" \
+  -derivedDataPath "$derived" \
   -skipPackageUpdates -disableAutomaticPackageResolution \
   -parallel-testing-enabled NO \
   "$@"

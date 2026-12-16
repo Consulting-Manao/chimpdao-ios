@@ -9,13 +9,22 @@ export PATH := /usr/bin:/bin:/usr/sbin:/sbin:$(PATH)
 ARCHIVES := $(HOME)/Library/Developer/Xcode/Archives/$(shell date +%Y-%m-%d)
 REVISION := $(shell git rev-parse --short HEAD)
 
-.PHONY: test release-tests main push testflight appstore
+.PHONY: test release-tests prune main push testflight appstore
 
 test:
 	scripts/test.sh
 
 release-tests:
 	CHIMP_CONFIGURATION=ReleaseTests scripts/test.sh
+
+# Ce que Xcode ne nettoie jamais : les simulateurs d'un runtime retiré, et les dossiers de build dont le projet n'existe
+# plus ou qui n'en nomment aucun. Les caches partagés (ModuleCache.noindex…) n'ont pas de tiret et restent.
+prune:
+	xcrun simctl delete unavailable
+	@for d in $(HOME)/Library/Developer/Xcode/DerivedData/*-*; do \
+		p=$$(/usr/libexec/PlistBuddy -c 'Print :WorkspacePath' "$$d/info.plist" 2>/dev/null); \
+		[ -n "$$p" ] && [ -e "$$p" ] || { echo "rm -rf $$d"; rm -rf "$$d"; }; \
+	done
 
 main:
 	@test "$$(git branch --show-current)" = main || { echo "Not on main." >&2; exit 1; }

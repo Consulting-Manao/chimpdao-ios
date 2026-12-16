@@ -31,6 +31,10 @@ between runs, so only the first run is a full build. It must stay under 5 minute
 (`CHIMP_CONFIGURATION=ReleaseTests scripts/test.sh`) runs only before an archive. Never point a build at
 a fresh `-derivedDataPath`, and do not run the same suite twice to "be sure".
 
+The build folders are the cache: `chimp-tests-<configuration>` stays and builds incrementally, and
+`scripts/test.sh` keeps only its last three result bundles. `make prune` removes what Xcode never does:
+simulators of a retired runtime, and DerivedData folders whose project is gone.
+
 ## Uploading a build
 
 ```bash
