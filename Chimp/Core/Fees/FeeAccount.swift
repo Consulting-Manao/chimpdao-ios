@@ -59,6 +59,8 @@ enum FeeAccountError: Error, Equatable, LocalizedError {
     case tooLittleToOpen
     /// Le compte de frais ne tient que sa réserve : il ne paie même pas sa propre fusion.
     case onlyReserve(String)
+    /// La destination d'une fusion n'est pas un compte G, ou c'est le compte de frais lui-même.
+    case notAnAddress
     /// Ce téléphone ne le connaît pas, et aucune passkey du Main n'y est (ou Face ID fermé) : « Set up » le règle.
     case notSetUp
 
@@ -88,6 +90,8 @@ enum FeeAccountError: Error, Equatable, LocalizedError {
             "That address isn't open on Stellar yet, and opening it takes 1 XLM more than this fee account can spare. Use a wallet that already holds XLM."
         case .notSetUp:
             "Set up your fee account first, from the Wallet."
+        case .notAnAddress:
+            "That isn't a Stellar wallet address. It starts with G and has 56 characters."
         case .onlyReserve(let address):
             "This fee account holds only the 1 XLM the network locks, which can't pay to move itself. Send 0.01 XLM to \(address), then try again."
         case .aboveCap(let fee, let cap):
@@ -244,6 +248,14 @@ struct FeeAccounts {
     /// l'ajout ne redemande pas la même feuille. En mémoire seulement.
     @MainActor static var unlockFailed: Set<String> = []
 
+    /// Tout le compte de frais part vers un portefeuille de la personne (`mergeFeeAccount`), et ce téléphone oublie sa
+    /// graine si c'est celle qu'il garde pour `main` : elle ne déverrouillerait plus qu'un compte disparu. « Set up »
+    /// en refait un, à financer.
+    func close(_ fee: FeeAccount, of main: String, into destination: String) async throws {
+        _ = try await SorobanClient(config: config).mergeFeeAccount(fee, into: destination.trimmingCharacters(in: .whitespacesAndNewlines))
+        if known(for: main)?.address == fee.address { FeeKeyStore.forget(main) }
+    }
+
     /// Le compte de frais déjà connu de ce téléphone, sans rien demander.
     func known(for main: String) -> FeeAccount? {
         guard let seed = FeeKeyStore.seed(for: main), let keyPair = try? FeeKey.keyPair(seed: seed) else { return nil }
@@ -345,10 +357,10 @@ extension SorobanClient {
 
     /// Tout ce que tient le compte de frais part vers `destination` (un compte G), et le compte de frais disparaît : la
     /// réserve aussi, rien ne reste en route. Une destination qui n'existe pas encore est ouverte au passage. Sert à
-    /// rendre les XLM d'une création jamais finie, et à passer le compte de frais à une autre passkey avant qu'on
-    /// retire la sienne. Jamais vers une plateforme d'échange : beaucoup ne créditent pas une fusion de compte.
+    /// rendre les XLM d'une création jamais finie, à fermer le compte de frais (Settings), et à le passer à une autre
+    /// passkey avant qu'on retire la sienne. Jamais vers une plateforme d'échange : beaucoup ne créditent pas une fusion.
     func mergeFeeAccount(_ fee: FeeAccount, into destination: String) async throws -> String {
-        guard destination != fee.address else { throw StellarError.invalidResponse("the destination is the fee account itself") }
+        guard (try? KeyPair(accountId: destination)) != nil, destination != fee.address else { throw FeeAccountError.notAnAddress }
         guard let state = try await feeAccountState(fee.address) else { throw FeeAccountError.notFunded(fee.address) }
         // Une transaction classique coûte ce qu'elle déclare, `classicOperationFee` par opération, pris sur ce qui
         // dépasse la réserve ; pas le plancher des transactions Soroban (`oneTransaction`).

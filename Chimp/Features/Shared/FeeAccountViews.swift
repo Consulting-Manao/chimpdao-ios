@@ -143,6 +143,7 @@ struct FeeAccountSettingsView: View {
     let onNewPasskey: () -> Void
     let onRefill: (FeeAccountState) -> Void
     let onReceive: () -> Void
+    let onClose: () -> Void
     /// Relu tant que la page est ouverte : les XLM arrivent d'un autre wallet, sans rien toucher ici.
     let onRefresh: () async -> Void
     let onBack: () -> Void
@@ -195,6 +196,18 @@ struct FeeAccountSettingsView: View {
             .padding(.top, ChimpSpacing.s)
             if isReady {
                 caption("Above \(FeeAccount.xlm(FeeAccount.keep)) XLM, the extra goes back to Main.")
+            }
+            // Comme « Erase everything on this phone » : rare et sans retour, en bas, en rouge. Seulement quand le compte
+            // paie sa propre fermeture.
+            if funded?.canMerge == true {
+                Button(action: onClose) {
+                    Text("Close fee account")
+                        .chimpFont(.link)
+                        .foregroundStyle(.chimpNegative)
+                        .frame(maxWidth: .infinity, minHeight: ChimpSize.minimumTouchTarget)
+                }
+                .buttonStyle(ChimpPressableStyle())
+                .padding(.top, ChimpSpacing.sectionGap)
             }
         }
         .redacted(reason: status == nil ? .placeholder : [])
@@ -281,5 +294,83 @@ struct FeeAccountSettingsView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
+    }
+}
+
+/// Tout le compte de frais vers un portefeuille de la personne : la mise en garde, l'adresse, « c'est mon portefeuille »,
+/// puis l'envoi. Le même formulaire pour une passkey qui n'ouvre aucun compte et pour Settings › Close fee account.
+struct FeeAccountSendAllForm: View {
+    @Binding var destination: String
+    @Binding var isOwnWallet: Bool
+    let isWorking: Bool
+    let onSend: () -> Void
+
+    var body: some View {
+        ChimpNoticeBanner(
+            text: "Not to an exchange: exchanges often don't credit this kind of transfer, and the XLM would be lost. Use a wallet whose recovery phrase or passkey you hold.",
+            marker: .error
+        )
+        ChimpInputField {
+            TextField("Your wallet's address (G…)", text: $destination)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .chimpFont(.address)
+        }
+        Toggle(isOn: $isOwnWallet) {
+            Text("This is my own wallet, not an exchange")
+                .chimpFont(.rowTitle)
+                .foregroundStyle(.chimpTextPrimary)
+        }
+        .toggleStyle(ChimpToggleStyle())
+        ChimpButton("Send all my XLM there", isLoading: isWorking, action: onSend)
+            .disabled(isWorking || destination.isEmpty || !isOwnWallet)
+    }
+}
+
+/// Settings › Fee account › Close fee account : tout ce qu'il tient part vers un portefeuille de la personne, et ce
+/// téléphone l'oublie. Ensuite, comme pour quelqu'un qui n'en a jamais eu, le Wallet propose « Set up ».
+struct FeeAccountCloseView: View {
+    let balance: Int64
+    let onClose: (String) async throws -> Void
+    let onBack: () -> Void
+
+    @State private var destination = ""
+    @State private var isOwnWallet = false
+    @State private var isWorking = false
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ChimpHeader(title: "Close fee account", onBack: onBack)
+            ScrollView {
+                VStack(alignment: .leading, spacing: ChimpSpacing.m) {
+                    Text("All \(feeXLM(balance)) XLM go to a Stellar wallet of yours. Until you set up a new fee account, this iPhone can't pay network fees.")
+                        .chimpFont(.bodyM)
+                        .foregroundStyle(.chimpTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    FeeAccountSendAllForm(destination: $destination, isOwnWallet: $isOwnWallet, isWorking: isWorking) {
+                        Task {
+                            isWorking = true
+                            defer { isWorking = false }
+                            do {
+                                try await onClose(destination)
+                            } catch {
+                                problem = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                            }
+                        }
+                    }
+                    if let problem {
+                        Text(verbatim: problem)
+                            .chimpFont(.captionS)
+                            .foregroundStyle(.chimpNegative)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.horizontal, ChimpSpacing.xxl)
+                .padding(.vertical, ChimpSpacing.xl)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(Color(.chimpBackground))
     }
 }

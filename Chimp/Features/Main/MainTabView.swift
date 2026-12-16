@@ -278,10 +278,16 @@ struct MainTabView: View {
                                 status: feeAccount, isBusy: isSettingUpFees,
                                 onSetUp: { Task { await setUpFeeAccount() } }, onNewPasskey: addFeePasskey, onRefill: refillFees,
                                 onReceive: { walletPath.append(.receive(ReceiveDrawer.feesID)) },
+                                onClose: { walletPath.append(.closeFeeAccount) },
                                 onRefresh: checkFeeAccount,
                                 onBack: { if !walletPath.isEmpty { walletPath.removeLast() } }
                             )
                             .toolbar(.hidden, for: .navigationBar)
+                        case .closeFeeAccount:
+                            if case .funded(let state) = feeAccount {
+                                FeeAccountCloseView(balance: state.balance, onClose: closeFeeAccount, onBack: { walletPath.removeLast() })
+                                    .toolbar(.hidden, for: .navigationBar)
+                            }
                         }
                     }
                 #if DESIGN_CATALOG
@@ -535,6 +541,14 @@ struct MainTabView: View {
         walletPath.append(.passkey(.add))
     }
 
+    /// Tout part vers le portefeuille donné, puis retour à la page, qui propose « Set up ».
+    private func closeFeeAccount(into destination: String) async throws {
+        guard let main = session.wallet.account?.address, let fee = FeeAccounts.live(config).known(for: main) else { return }
+        try await FeeAccounts.live(config).close(fee, of: main, into: destination)
+        walletPath.removeLast()
+        await checkFeeAccount()
+    }
+
     private func refillFees(_ state: FeeAccountState) {
         walletPath.append(.prefilledSend(SendPrefill(
             address: state.address, asset: SendAsset(code: "XLM"), amount: Decimal(state.refill) / 10_000_000, origin: .feeRefill
@@ -681,6 +695,8 @@ enum WalletRoute: Hashable {
     case settings
     /// Settings › Fee account.
     case feeAccount
+    /// Settings › Fee account › Close fee account.
+    case closeFeeAccount
     /// La mise à jour du contrat de cette adresse (Main ou le wallet d'une carte), depuis la page de son tiroir.
     case update(String)
     /// La page « Code » du contrat de cette adresse.

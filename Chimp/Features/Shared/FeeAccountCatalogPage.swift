@@ -10,8 +10,7 @@ struct FeeAccountCatalogPage: View {
         CatalogPage("Fee account", settings: settings, scrolls: false) {
             List(FeeAccountDemo.allCases) { demo in
                 NavigationLink {
-                    demo.screen
-                        .toolbar(.hidden, for: .navigationBar)
+                    FeeAccountDemoView(demo: demo)
                 } label: {
                     Text(demo.title).chimpFont(.rowTitle).foregroundStyle(.chimpTextPrimary)
                 }
@@ -23,7 +22,7 @@ struct FeeAccountCatalogPage: View {
 }
 
 private enum FeeAccountDemo: String, CaseIterable, Identifiable {
-    case setUpSheet, addPasskeyFunding, walletBanners, settingsNotSetUp, settingsSetUpFailed, settingsUnfunded, settingsFunded, settingsLow, settingsEmpty
+    case setUpSheet, addPasskeyFunding, walletBanners, settingsNotSetUp, settingsSetUpFailed, settingsUnfunded, settingsFunded, settingsLow, settingsEmpty, close
 
     var id: String { rawValue }
 
@@ -40,11 +39,12 @@ private enum FeeAccountDemo: String, CaseIterable, Identifiable {
         case .settingsFunded: "Settings · ready"
         case .settingsLow: "Settings · low"
         case .settingsEmpty: "Settings · empty"
+        case .close: "Close fee account"
         }
     }
 
     @ViewBuilder
-    var screen: some View {
+    func screen(onBack: @escaping () -> Void) -> some View {
         switch self {
         case .setUpSheet:
             FeeSetupSheet(onSetUp: {}, onLater: {})
@@ -53,7 +53,7 @@ private enum FeeAccountDemo: String, CaseIterable, Identifiable {
         case .addPasskeyFunding:
             // La revue de `PasskeyChangeFlowView` pendant l'attente : le même contenu, sans modèle.
             VStack(spacing: 0) {
-                ChimpHeader(title: "Add a passkey", subtitle: "Main", onBack: {})
+                ChimpHeader(title: "Add a passkey", subtitle: "Main", onBack: onBack)
                 ScrollView {
                     VStack(spacing: ChimpSpacing.m) {
                         FeeAccountFundingView(address: Self.address)
@@ -79,12 +79,13 @@ private enum FeeAccountDemo: String, CaseIterable, Identifiable {
                 .padding(.top, ChimpSpacing.xl)
             }
             .background(Color(.chimpBackground))
-        case .settingsNotSetUp: settings(.notSetUp(problem: nil))
-        case .settingsSetUpFailed: settings(.notSetUp(problem: "The network didn't answer. Try again."))
-        case .settingsUnfunded: settings(.unfunded(Self.address))
-        case .settingsFunded: settings(.funded(Self.state(balance: 48_000_000)))
-        case .settingsLow: settings(.funded(Self.state(balance: 20_000_000)))
-        case .settingsEmpty: settings(.funded(Self.state(balance: 11_000_000)))
+        case .settingsNotSetUp: settings(.notSetUp(problem: nil), onBack: onBack)
+        case .settingsSetUpFailed: settings(.notSetUp(problem: "The network didn't answer. Try again."), onBack: onBack)
+        case .settingsUnfunded: settings(.unfunded(Self.address), onBack: onBack)
+        case .settingsFunded: settings(.funded(Self.state(balance: 48_000_000)), onBack: onBack)
+        case .settingsLow: settings(.funded(Self.state(balance: 20_000_000)), onBack: onBack)
+        case .settingsEmpty: settings(.funded(Self.state(balance: 11_000_000)), onBack: onBack)
+        case .close: FeeAccountCloseView(balance: 48_000_000, onClose: { _ in throw FeeAccountError.notAnAddress }, onBack: onBack)
         }
     }
 
@@ -92,8 +93,22 @@ private enum FeeAccountDemo: String, CaseIterable, Identifiable {
         FeeAccountState(address: address, sequence: 1, balance: balance, subentries: 0, lastModifiedLedger: 1)
     }
 
-    private func settings(_ status: FeeAccountStatus) -> some View {
-        FeeAccountSettingsView(status: status, isBusy: false, onSetUp: {}, onNewPasskey: {}, onRefill: { _ in }, onReceive: {}, onRefresh: {}, onBack: {})
+    private func settings(_ status: FeeAccountStatus, onBack: @escaping () -> Void) -> some View {
+        FeeAccountSettingsView(
+            status: status, isBusy: false, onSetUp: {}, onNewPasskey: {}, onRefill: { _ in }, onReceive: {}, onClose: {}, onRefresh: {},
+            onBack: onBack
+        )
+    }
+}
+
+/// Une démo en plein écran ; son bouton retour revient à la liste.
+private struct FeeAccountDemoView: View {
+    let demo: FeeAccountDemo
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        demo.screen { dismiss() }
+            .toolbar(.hidden, for: .navigationBar)
     }
 }
 #endif

@@ -284,7 +284,7 @@ struct PasskeyMainSigningStory {
         #expect(try await client.feeAccountState(two.address) == nil)
     }
 
-    @Test("Main d'avant les comptes de frais : sa passkey déverrouille son compte de frais, l'ajout d'une passkey attend ses XLM avant toute approbation, puis il paie, et le même compte sur un autre téléphone")
+    @Test("Main d'avant les comptes de frais : sa passkey déverrouille son compte de frais, l'ajout d'une passkey attend ses XLM avant toute approbation, puis il paie, et le même compte sur un autre téléphone, jusqu'à sa fermeture vers un portefeuille de la personne")
     func mainFromBeforeFeeAccountsSetsUpItsFeeAccount() async throws {
         let config = ChimpNetworkConfig.testnet
         let client = SorobanClient(config: config)
@@ -333,6 +333,16 @@ struct PasskeyMainSigningStory {
         let send = ChainSendService(session: session, signer: MockChipSigner(), authenticator: authenticator)
         let approval = try await send.approveWithPasskey(digest: payment.digest, approvers: payment.approvers)
         #expect(try await payments.submit(payment, signed: approval, feeSigner: other).count == 64)
+
+        // Settings › Close fee account : jamais vers ce qui n'est pas une adresse G ; tout part vers un portefeuille de la
+        // personne, et ce téléphone l'oublie : « Set up » en refera un.
+        await #expect(throws: FeeAccountError.notAnAddress) { try await fees.close(other, of: main, into: "my exchange") }
+        await #expect(throws: FeeAccountError.notAnAddress) { try await fees.close(other, of: main, into: other.address) }
+        let wallet = try KeyPair.generateRandomKeyPair().accountId
+        try await fees.close(other, of: main, into: " \(wallet)\n")
+        #expect(try await client.feeAccountState(other.address) == nil)
+        #expect(try #require(try await client.feeAccountState(wallet)).balance > FeeAccount.keep)
+        #expect(fees.known(for: main) == nil)
     }
 
     @Test("Main dont aucune passkey n'est sur cet iPhone : déverrouiller son compte de frais ne montre aucune feuille sans issue, et « Set up » mène droit à la création d'une passkey ici, avec son propre compte de frais à financer")

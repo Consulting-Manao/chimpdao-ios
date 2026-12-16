@@ -149,21 +149,13 @@ final class PasskeyOnboardingModel: FirstNameEditing {
     /// Tout le compte de frais part vers un portefeuille de la personne, et le compte de frais disparaît.
     func recover() async {
         guard let stranded, isOwnWallet else { return }
-        let destination = recoveryDestination.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (try? KeyPair(accountId: destination)) != nil, destination != stranded.fee.address else {
-            phase = .failed(String(localized: "That isn't a Stellar address. It starts with G and has 56 characters."))
-            return
-        }
         phase = .working
         do {
-            _ = try await SorobanClient(config: session.config).mergeFeeAccount(stranded.fee, into: destination)
-            // Une graine restée au trousseau (réinstallation) ne déverrouille plus qu'un compte disparu.
-            if FeeAccounts(config: session.config, authenticator: authenticator).known(for: stranded.account)?.address == stranded.fee.address {
-                FeeKeyStore.forget(stranded.account)
-            }
+            try await FeeAccounts(config: session.config, authenticator: authenticator)
+                .close(stranded.fee, of: stranded.account, into: recoveryDestination)
             self.stranded = nil
             isOwnWallet = false
-            recoveredTo = destination
+            recoveredTo = recoveryDestination.trimmingCharacters(in: .whitespacesAndNewlines)
             phase = .idle
         } catch {
             phase = .failed(Self.wording(error))
@@ -341,24 +333,9 @@ struct StrandedFeeAccountView: View {
         Text("Send them to a Stellar wallet of yours.")
             .chimpFont(.bodyM)
             .foregroundStyle(.chimpTextSecondary)
-        ChimpNoticeBanner(
-            text: "Not to an exchange: exchanges often don't credit this kind of transfer, and the XLM would be lost. Use a wallet whose recovery phrase or passkey you hold.",
-            marker: .error
-        )
-        ChimpInputField {
-            TextField("Your wallet's address (G…)", text: $model.recoveryDestination)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .chimpFont(.address)
+        FeeAccountSendAllForm(destination: $model.recoveryDestination, isOwnWallet: $model.isOwnWallet, isWorking: model.isWorking) {
+            Task { await model.recover() }
         }
-        Toggle(isOn: $model.isOwnWallet) {
-            Text("This is my own wallet, not an exchange")
-                .chimpFont(.rowTitle)
-                .foregroundStyle(.chimpTextPrimary)
-        }
-        .toggleStyle(ChimpToggleStyle())
-        ChimpButton("Send all my XLM there", isLoading: model.isWorking) { Task { await model.recover() } }
-            .disabled(model.isWorking || model.recoveryDestination.isEmpty || !model.isOwnWallet)
     }
 }
 
