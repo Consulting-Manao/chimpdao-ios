@@ -100,9 +100,6 @@ struct MainTabView: View {
                 FeeSetupSheet {
                     isShowingFeeSetup = false
                     Task { await setUpFeeAccount() }
-                } onCreate: {
-                    isShowingFeeSetup = false
-                    addFeePasskey()
                 } onLater: {
                     isShowingFeeSetup = false
                 }
@@ -149,8 +146,7 @@ struct MainTabView: View {
                     onAddCard: { walletPath.append(.addCard) }, onOpenDrawer: { walletPath.append(.drawer($0)) },
                     onAddMoney: config.features.addMoney && config.integrations?.nearIntents != nil ? { walletPath.append(.addMoney) } : nil,
                     feeAccount: feeAccount,
-                    onSetUpFees: { Task { await setUpFeeAccount() } },
-                    onRefillFees: refillFees
+                    onOpenFees: { walletPath.append(.feeAccount) }
                 )
                     .toolbar(.hidden, for: .navigationBar)
                     .withTabBar($selection)
@@ -280,6 +276,7 @@ struct MainTabView: View {
                             FeeAccountSettingsView(
                                 status: feeAccount, isBusy: isSettingUpFees,
                                 onSetUp: { Task { await setUpFeeAccount() } }, onNewPasskey: addFeePasskey, onRefill: refillFees,
+                                onRefresh: checkFeeAccount,
                                 onBack: { if !walletPath.isEmpty { walletPath.removeLast() } }
                             )
                             .toolbar(.hidden, for: .navigationBar)

@@ -23,7 +23,7 @@ struct FeeAccountCatalogPage: View {
 }
 
 private enum FeeAccountDemo: String, CaseIterable, Identifiable {
-    case setUpSheet, addPasskeyFunding, walletBanner, settingsNotSetUp, settingsUnfunded, settingsFunded, settingsCannotPay
+    case setUpSheet, addPasskeyFunding, walletBanners, settingsNotSetUp, settingsSetUpFailed, settingsUnfunded, settingsFunded, settingsLow, settingsEmpty
 
     var id: String { rawValue }
 
@@ -33,11 +33,13 @@ private enum FeeAccountDemo: String, CaseIterable, Identifiable {
         switch self {
         case .setUpSheet: "Set up sheet (Wallet, at launch)"
         case .addPasskeyFunding: "Add a passkey · waiting for XLM"
-        case .walletBanner: "Wallet banner · waiting for XLM"
+        case .walletBanners: "Wallet banners"
         case .settingsNotSetUp: "Settings · not set up"
+        case .settingsSetUpFailed: "Settings · set up failed"
         case .settingsUnfunded: "Settings · waiting for XLM"
         case .settingsFunded: "Settings · ready"
-        case .settingsCannotPay: "Settings · almost empty"
+        case .settingsLow: "Settings · low"
+        case .settingsEmpty: "Settings · empty"
         }
     }
 
@@ -45,7 +47,7 @@ private enum FeeAccountDemo: String, CaseIterable, Identifiable {
     var screen: some View {
         switch self {
         case .setUpSheet:
-            FeeSetupSheet(onSetUp: {}, onCreate: {}, onLater: {})
+            FeeSetupSheet(onSetUp: {}, onLater: {})
                 .frame(maxHeight: .infinity)
                 .background(Color(.chimpBackground))
         case .addPasskeyFunding:
@@ -55,7 +57,7 @@ private enum FeeAccountDemo: String, CaseIterable, Identifiable {
                 ScrollView {
                     VStack(spacing: ChimpSpacing.m) {
                         FeeAccountFundingView(address: Self.address)
-                        Text("Your passkey is saved. Once the XLM arrive, Main approves it.")
+                        Text("Then Main approves your new passkey.")
                             .chimpFont(.caption)
                             .foregroundStyle(.chimpTextSecondary)
                             .multilineTextAlignment(.center)
@@ -65,17 +67,24 @@ private enum FeeAccountDemo: String, CaseIterable, Identifiable {
                 }
             }
             .background(Color(.chimpBackground))
-        case .walletBanner:
+        case .walletBanners:
             ScrollView {
-                FeeAccountBanner(status: .unfunded(Self.address), onSetUp: {}, onRefill: { _ in })
-                    .padding(.horizontal, ChimpSpacing.screenMargin)
-                    .padding(.top, ChimpSpacing.xl)
+                VStack(spacing: ChimpSpacing.l) {
+                    FeeAccountBanner(status: .notSetUp(problem: nil), onOpen: {})
+                    FeeAccountBanner(status: .unfunded(Self.address), onOpen: {})
+                    FeeAccountBanner(status: .funded(Self.state(balance: 20_000_000)), onOpen: {})
+                    FeeAccountBanner(status: .funded(Self.state(balance: 11_000_000)), onOpen: {})
+                }
+                .padding(.horizontal, ChimpSpacing.screenMargin)
+                .padding(.top, ChimpSpacing.xl)
             }
             .background(Color(.chimpBackground))
         case .settingsNotSetUp: settings(.notSetUp(problem: nil))
+        case .settingsSetUpFailed: settings(.notSetUp(problem: "The network didn't answer. Try again."))
         case .settingsUnfunded: settings(.unfunded(Self.address))
         case .settingsFunded: settings(.funded(Self.state(balance: 48_000_000)))
-        case .settingsCannotPay: settings(.funded(Self.state(balance: 11_000_000)))
+        case .settingsLow: settings(.funded(Self.state(balance: 20_000_000)))
+        case .settingsEmpty: settings(.funded(Self.state(balance: 11_000_000)))
         }
     }
 
@@ -84,7 +93,7 @@ private enum FeeAccountDemo: String, CaseIterable, Identifiable {
     }
 
     private func settings(_ status: FeeAccountStatus) -> some View {
-        FeeAccountSettingsView(status: status, isBusy: false, onSetUp: {}, onNewPasskey: {}, onRefill: { _ in }, onBack: {})
+        FeeAccountSettingsView(status: status, isBusy: false, onSetUp: {}, onNewPasskey: {}, onRefill: { _ in }, onRefresh: {}, onBack: {})
     }
 }
 #endif
