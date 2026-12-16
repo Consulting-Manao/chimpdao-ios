@@ -5,6 +5,8 @@ import SwiftUI
 enum ChimpDrawerIcon: Equatable {
     case main
     case card(ChimpCardColor, design: String? = nil)
+    /// Le compte de frais : un compte classique, pas un tiroir de Main.
+    case fees
 }
 
 /// Dessin de l'icône d'un tiroir, dans un cadre de la taille demandée.
@@ -24,6 +26,12 @@ struct ChimpDrawerIconView: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: size.width)
+            case .fees:
+                Image(systemName: "fuelpump.fill")
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(.chimpTextPrimary)
+                    .frame(width: size.width * 0.6)
             case .card(let color, let design):
                 let shape = RoundedRectangle(cornerRadius: cornerRadius)
                 // Tant que le dessin n'est pas arrivé, la carte garde sa couleur (comme `ChimpCard`).
@@ -53,7 +61,7 @@ struct ChimpDrawerBadge: View {
     var body: some View {
         ChimpDrawerIconView(
             icon: icon,
-            size: icon == .main
+            size: icon == .main || icon == .fees
                 ? CGSize(width: width, height: width)
                 : CGSize(width: width, height: (width / ChimpSize.cardAspectRatio).rounded()),
             cornerRadius: (width * 0.14).rounded()

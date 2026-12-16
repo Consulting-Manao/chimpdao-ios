@@ -7,6 +7,8 @@ struct ReceiveDrawer: Equatable, Identifiable {
         case main
         /// Pocket d'une carte : seule cette carte peut dépenser. Nom et couleur sont des données locales.
         case card(name: String, color: ChimpCardColor)
+        /// Le compte de frais de ce téléphone (un G) : n'y arrivent que des XLM, et c'est lui qui paie les frais.
+        case feeAccount
     }
 
     /// « main », ou l'identifiant de la carte (sa clé publique ; le numéro dans les données factices).
@@ -29,8 +31,9 @@ protocol ReceiveDataSource {
     func fetchReceiveOptions() async throws -> ReceiveOptions
 }
 
-/// Les vraies adresses, depuis le stockage local : le Main account, puis la Pocket de chaque carte connue sur ce
-/// téléphone (adresses vérifiées sur la chaîne à l'onboarding). Rien à lire sur le réseau, rien à signer.
+/// Les vraies adresses, depuis le stockage local : le Main account, la Pocket de chaque carte connue sur ce téléphone
+/// (adresses vérifiées sur la chaîne à l'onboarding), puis le compte de frais si ce téléphone le connaît. Rien à lire
+/// sur le réseau, rien à signer, aucune passkey demandée.
 struct LocalReceiveDataSource: ReceiveDataSource {
     let session: AppSession
     /// Pour vérifier qu'une Pocket gardée est bien celle de sa carte (F2).
@@ -48,7 +51,10 @@ struct LocalReceiveDataSource: ReceiveDataSource {
             return ReceiveDrawer(id: card.publicKey, kind: .card(name: card.name ?? String(localized: "Card"), color: color), address: pocket,
                                  design: card.usesDesign == true ? card.publicKey : nil)
         }
-        return ReceiveOptions(network: session.network, drawers: [main] + cards)
+        let fees = FeeAccounts.live(config).known(for: account.address).map {
+            ReceiveDrawer(id: "fees", kind: .feeAccount, address: $0.address)
+        }
+        return ReceiveOptions(network: session.network, drawers: [main] + cards + (fees.map { [$0] } ?? []))
     }
 }
 

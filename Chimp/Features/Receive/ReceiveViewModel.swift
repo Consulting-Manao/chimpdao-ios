@@ -135,19 +135,21 @@ final class ReceiveViewModel {
     /// Message de « Share my address » pour le tiroir choisi.
     var shareText: String? {
         selectedDrawer.flatMap { drawer in
-            network.map { Self.shareText(address: drawer.address, drawerTitle: drawer.icon == .main ? nil : drawer.title, network: $0) }
+            network.map {
+                Self.shareText(address: drawer.address, drawerTitle: drawer.icon == .main ? nil : drawer.title, network: $0, xlmOnly: drawer.icon == .fees)
+            }
         }
     }
 
     /// Texte validé par Barth le 2026-10-01 : l'adresse **complète**, les actifs acceptés, et sur testnet l'avertissement
-    /// sur le réseau. `drawerTitle` : wallet d'une carte (`nil` pour Main).
-    static func shareText(address: String, drawerTitle: String?, network: StellarNetwork) -> String {
+    /// sur le réseau. `drawerTitle` : wallet d'une carte (`nil` pour Main). Le compte de frais n'accepte que des XLM.
+    static func shareText(address: String, drawerTitle: String?, network: StellarNetwork, xlmOnly: Bool = false) -> String {
         let intro = if let drawerTitle {
             String(localized: "Send me money on \(drawerTitle) (\(network.displayName)):")
         } else {
             String(localized: "Send me money on \(network.displayName):")
         }
-        var lines = [intro, address, "", String(localized: "Accepted: XLM and USDC.")]
+        var lines = [intro, address, "", xlmOnly ? String(localized: "Accepted: XLM only.") : String(localized: "Accepted: XLM and USDC.")]
         if network != .mainnet {
             lines.append(String(localized: "⚠️ \(network.displayName) only. Money sent from another network will be lost."))
         }
@@ -175,6 +177,15 @@ final class ReceiveViewModel {
                 icon: .card(color, design: drawer.design),
                 title: String(localized: "\(name)'s wallet"),
                 spendRule: String(localized: "Only this card can spend it"),
+                address: address,
+                shortAddress: shortAddress
+            )
+        case .feeAccount:
+            return DrawerContent(
+                id: drawer.id,
+                icon: .fees,
+                title: String(localized: "Fee account"),
+                spendRule: String(localized: "Pays your network fees · XLM only"),
                 address: address,
                 shortAddress: shortAddress
             )
