@@ -83,6 +83,12 @@ struct WelcomeBackView: View {
                             marker: .error
                         )
                         .padding(.top, ChimpSpacing.l)
+                    } else if model.otherSignersUnread {
+                        ChimpNoticeBanner(
+                            text: "I couldn't check which other cards and passkeys can spend from this account. Open it only if you know they're all yours.",
+                            marker: .error
+                        )
+                        .padding(.top, ChimpSpacing.l)
                     }
 
                     if model.asksFirstName {
