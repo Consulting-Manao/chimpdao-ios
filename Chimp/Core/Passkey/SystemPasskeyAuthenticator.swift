@@ -234,8 +234,8 @@ extension SystemPasskeyAuthenticator: ASAuthorizationControllerDelegate {
     }
 
     /// Les erreurs d'`AuthenticationServices`, nommées (§10 « Client-side faults »). Avec `onlyHere`
-    /// (`preferImmediatelyAvailableCredentials`), « rien sur ce téléphone » revient en `.canceled` (l'exemple passkey
-    /// d'Apple le traite ainsi) ou en `.notInteractive`, et une feuille fermée aussi en `.canceled` : les deux sont `.notHere`.
+    /// (`preferImmediatelyAvailableCredentials`), « rien sur ce téléphone » revient en `.canceled` ou en `.notInteractive`
+    /// (lequel, selon la version d'iOS : à confirmer sur l'appareil), et une feuille fermée en `.canceled` : tous sont `.notHere`.
     static func fault(for error: any Error, onlyHere: Bool = false) -> PasskeyError {
         guard let error = error as? ASAuthorizationError else {
             return .invalid("the passkey prompt failed: \(error.localizedDescription)")

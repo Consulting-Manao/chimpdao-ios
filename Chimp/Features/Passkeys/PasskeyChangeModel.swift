@@ -492,8 +492,8 @@ final class PasskeyChangeModel {
         switch error.fault {
         case .unsupported: String(localized: "This iPhone can't use a passkey. Check that it has a passcode.")
         case .timeout: String(localized: "The passkey sheet closed on its own. Try again.")
-        // Le compte de frais d'un envoi, la première fois sur ce téléphone : aucune passkey du Main n'y est.
-        case .notHere: String(localized: "None of your passkeys is on this iPhone yet, so your fee account isn't either. Set it up from the Wallet: you can make a passkey here.")
+        // Le compte de frais d'un envoi, la première fois sur ce téléphone : aucune passkey du Main ici, ou Face ID fermé.
+        case .notHere: String(localized: "Your fee account isn't unlocked on this iPhone yet. Set it up from the Wallet or in Settings › Fee account: you can make a passkey there.")
         case .cancelled, .invalid: signing
             ? String(localized: "That passkey didn't approve it. Nothing was sent. Try again.")
             : String(localized: "That passkey didn't work. Nothing was added. Try again.")
