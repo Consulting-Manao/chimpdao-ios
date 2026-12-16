@@ -3,8 +3,8 @@ import SwiftUI
 /// Le code d'un tiroir, Main ou le wallet d'une carte (demande du 2026-12-14) : la version qu'il fait tourner, le contrat
 /// sur l'explorateur, la mise à jour quand elle est prête, et la politique de mise à jour (CLIENT-INTEGRATION §6.8). La
 /// politique est un interrupteur qui se signe comme une mise à jour, puis s'applique sans signature. `Manual` tant que le
-/// détenteur n'a pas choisi `Managed`, après avoir lu ce qu'il cède : les phrases de `policyCopy.ts` du terminal, les deux
-/// options à poids égal, aucune recommandée.
+/// détenteur n'a pas choisi `Managed`, après avoir lu ce qu'il cède (`explainer`), les deux options à poids égal, aucune
+/// recommandée.
 struct CodeView: View {
     let address: String
     let updates: UpdatesModel
@@ -172,8 +172,7 @@ struct CodeView: View {
         return row?.isManaged == true ? String(localized: "Automatic") : nil
     }
 
-    // `policyCopy.ts` du terminal ; « wallet » pour celui d'une carte.
-
+    // « wallet » pour celui d'une carte.
     private static func explainer(_ row: UpdatesModel.Row) -> String {
         switch (row.isManaged, row.isAccount) {
         case (true, true):
