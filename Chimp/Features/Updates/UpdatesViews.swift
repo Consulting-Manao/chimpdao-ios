@@ -108,6 +108,8 @@ struct UpdateReviewView: View {
                         model.row.isAccount
                             ? Text("Next updates can only come from ChimpDAO's code registry")
                             : Text("Only this card can ever change its wallet's code"),
+                        // Le rappel de l'option automatique : un choix du titulaire, pour chaque carte et pour le Main.
+                        Text("Prefer updates without a tap? Turn on automatic updates on its Code page. It's your choice, for each card and for your account."),
                     ])
                     .padding(.top, ChimpSpacing.sm)
 

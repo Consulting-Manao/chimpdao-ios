@@ -52,8 +52,6 @@ protocol AccountCreationChain {
     func latestLedger() async throws -> UInt32
     /// Envoie `set_owner` (ordre 1, `recovery_id` par simulation) ; renvoie le hash.
     func linkCard(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws -> String
-    /// Avant `set_owner` : signe la politique `Manual` (`signed`, 3e signature du tap) et la fait suivre au code.
-    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest?) async throws
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool
 }
 
@@ -105,9 +103,6 @@ struct AccountCreator {
             if plan.setOwner.needsRefresh(currentLedger: try await chain.latestLedger()) {
                 throw AccountCreationError.signatureExpired
             }
-            // `Manual` d'abord : un échec arrête avant le lien, jamais une carte liée qui suivrait la flotte sans l'avoir
-            // choisi (CLIENT-INTEGRATION §6.9, comme `provision:card` du terminal).
-            try await chain.setManualPolicy(plan, signed: plan.policy.map { _ in signatures[2] })
             linkHash = try await chain.linkCard(plan, signed: signatures[1])
         }
 
@@ -173,12 +168,6 @@ struct ChainAccountCreation: AccountCreationChain {
         try await CardMembershipClient(client: client, config: config).submitLink(
             plan.setOwner, pocket: plan.pocket, account: plan.account, curve: plan.card.curve,
             signed: signed, feeSigner: try Self.fees(plan).fee
-        )
-    }
-
-    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest?) async throws {
-        try await CardMembershipClient(client: client, config: config).submitPolicy(
-            plan.policy.flatMap { declared in signed.map { (declared, $0) } }, pocket: plan.pocket, curve: plan.card.curve, feeSigner: try Self.fees(plan).fee
         )
     }
 
@@ -250,10 +239,6 @@ final class MockAccountCreationChain: AccountCreationChain, @unchecked Sendable 
         }
         linkedAccount = plan.account
         return String(repeating: "b", count: 64)
-    }
-
-    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest?) async throws {
-        try await Task.sleep(for: delay)
     }
 
     /// Comme sur la chaîne : le déploiement d'une naissance par carte liste déjà la carte.

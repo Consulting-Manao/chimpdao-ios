@@ -69,7 +69,7 @@ struct CreationResumeTests {
     func afreshRunStillChecksPossessionFirst() async throws {
         let chain = ResumeChain(deployed: false, linked: false, hasTheCard: true)
         let (result, _) = try await run(chain)
-        #expect(chain.calls == ["possession", "deploy", "policy", "link"], "La possession avant tout ce qui coûte, Manual avant le lien")
+        #expect(chain.calls == ["possession", "deploy", "link"], "La possession passe avant tout ce qui coûte")
         #expect(result.deploymentHash == "deploy-hash")
         #expect(result.linkHash == "link-hash")
     }
@@ -78,7 +78,7 @@ struct CreationResumeTests {
     func aHalfDoneRunStillChecksPossession() async throws {
         let chain = ResumeChain(deployed: true, linked: false, hasTheCard: true)
         let (result, _) = try await run(chain)
-        #expect(chain.calls == ["possession", "policy", "link"], "Manual est réappliqué à chaque essai")
+        #expect(chain.calls == ["possession", "link"])
         #expect(result.deploymentHash == nil, "Le déploiement est sauté")
         #expect(result.linkHash == "link-hash")
     }
@@ -89,15 +89,6 @@ struct CreationResumeTests {
         let (result, _) = try await run(chain)
         #expect(chain.calls == ["possession", "deploy"])
         #expect(result.linkHash == nil)
-    }
-
-    /// CLIENT-INTEGRATION §6.9 : une carte n'est jamais liée en suivant la flotte sans l'avoir choisi.
-    @Test("Manual échoue : la carte n'est pas liée")
-    func aFailedManualStopsTheLink() async {
-        let chain = ResumeChain(deployed: false, linked: false, hasTheCard: true)
-        chain.policyError = StellarError.simulationFailed("Error(Contract, #1)")
-        await #expect(throws: StellarError.simulationFailed("Error(Contract, #1)")) { _ = try await run(chain) }
-        #expect(chain.calls == ["possession", "deploy", "policy"], "Pas de set_owner")
     }
 
     /// Et quand un envoi reste à faire, une possession cassée bloque toujours — c'est son travail.
@@ -178,7 +169,6 @@ private final class ResumeChain: AccountCreationChain, @unchecked Sendable {
     var hasTheCard: Bool
     var ledger: UInt32 = 900
     var possessionError: Error?
-    var policyError: Error?
     let linkLands: Bool
     private(set) var calls: [String] = []
     private let account: String
@@ -217,10 +207,6 @@ private final class ResumeChain: AccountCreationChain, @unchecked Sendable {
         return "link-hash"
     }
 
-    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest?) async throws {
-        calls.append("policy")
-        if let policyError { throw policyError }
-    }
 
     /// Comme sur la chaîne : le déploiement d'une naissance par carte liste déjà la carte.
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool {

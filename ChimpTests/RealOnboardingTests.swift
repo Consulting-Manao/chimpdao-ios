@@ -351,7 +351,6 @@ private final class FakeChain: AccountCreationChain, @unchecked Sendable {
         if linkLandsOnChain { linkedAccount = plan.account }
         return "link-hash"
     }
-    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest?) async throws {}
 
     /// Comme sur la chaîne : le déploiement d'une naissance par carte liste déjà la carte.
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool { deployed }

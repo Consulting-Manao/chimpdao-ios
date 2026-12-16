@@ -103,41 +103,6 @@ struct CardMembershipClient {
         return try await client.refitAndSubmit(prepared.transaction, feeSigner: feeSigner)
     }
 
-    // MARK: set_upgrade_policy (prise en main, CLIENT-INTEGRATION §6.9)
-
-    /// Une carte livrée `Managed` passe `Manual` à sa prise en main : l'option automatique est un choix du titulaire, plus
-    /// tard, sur la page « Code » de la carte.
-    static let manualPolicyArguments = [ChipAuthEncoding.upgradePolicy(managed: false)]
-
-    /// Avant le tap : `set_upgrade_policy(Manual)` à signer au même tap que `set_owner`, si la Pocket est encore
-    /// `Managed` ; sinon `nil` (déjà `Manual`, ou code trop ancien pour en avoir une). Une panne réseau remonte : mieux
-    /// vaut un nouvel essai qu'une carte restée `Managed`.
-    func declarePolicy(pocket: String) async throws -> DeclaredAuthorization? {
-        guard try await ContractUpdateClient(client: client, config: config).upgradePolicy(pocket) == true else { return nil }
-        return try await AuthorizedCall.declare(
-            try SorobanAuth.contractInvocation(contract: pocket, function: "set_upgrade_policy", arguments: Self.manualPolicyArguments),
-            authorizer: pocket, client: client, passphrase: config.passphrase
-        )
-    }
-
-    /// **Avant** `set_owner`, à chaque essai : la politique `Manual` si la Pocket est encore `Managed` (`signed` est la
-    /// signature prise au tap ; une reprise ne renvoie pas une signature consommée), puis `apply_upgrade_policy`, sans
-    /// signature, même quand `Manual` était déjà là : un essai précédent a pu l'enregistrer sans l'appliquer. Une Pocket
-    /// trop ancienne pour avoir une politique n'a rien à faire. Un échec remonte : la carte n'est pas liée.
-    func submitPolicy(_ signed: (declared: DeclaredAuthorization, signature: ChipSignedDigest)?, pocket: String, curve: ChipCurve, feeSigner: FeeAccount) async throws {
-        let updates = ContractUpdateClient(client: client, config: config)
-        guard let managed = try await updates.upgradePolicy(pocket) else { return }
-        if managed {
-            guard let signed else { throw StellarError.invalidResponse("the card's wallet is Managed, and no Manual signature was taken") }
-            let prepared = try await PocketClient(client: client).prepareSigned(
-                declared: signed.declared, pocket: pocket, function: "set_upgrade_policy", arguments: Self.manualPolicyArguments,
-                curve: curve, signed: signed.signature, source: try await client.source(paidBy: feeSigner)
-            )
-            _ = try await client.refitAndSubmit(prepared.transaction, feeSigner: feeSigner)
-        }
-        try await updates.applyUpgradePolicy(pocket, feeSigner: feeSigner)
-    }
-
     // MARK: add_card (signé pour le compte)
 
     /// Arguments de `add_card(card: CardSigner)` (`scCardSigner(pubBytesFromHex(newPublicKey), newCurve)`).

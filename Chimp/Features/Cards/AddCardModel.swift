@@ -157,8 +157,6 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
     private(set) var addingPhase: AddingPhase = .running(.linking)
     private var link: DeclaredAuthorization?
     private var linkSignature: ChipSignedDigest?
-    /// `set_upgrade_policy(Manual)` signé au même tap que le lien, envoyé avant lui (une reprise ne le renvoie pas).
-    private var policy: (declared: DeclaredAuthorization, signature: ChipSignedDigest)?
     private var linkTask: Task<Void, Never>?
     private var prepared: CardMembershipClient.PreparedAddCard?
     private var memberSignature: Approval?
@@ -460,17 +458,15 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
             isGettingReady = false
         }
         let declared: DeclaredAuthorization
-        let policyDeclared: DeclaredAuthorization?
         do {
             declared = try await service.declareLink(pocket: addable.pocket, account: account)
-            policyDeclared = try await service.declarePolicy(pocket: addable.pocket)
         } catch {
             problem = AddCardProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
             return
         }
         isGettingReady = false
         do {
-            let digests = [declared.digest] + (policyDeclared.map { [$0.digest] } ?? [])
+            let digests = [declared.digest]
             let signatures: [ChipSignedDigest]
             if pinMode == .choose, let chosenPIN {
                 let result = try await signer.setPINAndSign(digests: digests, expectedKey: newCard.publicKey, newPIN: chosenPIN)
@@ -488,7 +484,6 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
             }
             link = declared
             linkSignature = signatures[0]
-            policy = policyDeclared.map { ($0, signatures[1]) }
             clearPIN()
             if pinWasSet { pinMode = .existing }
             isShowingTapSheet = false
@@ -794,8 +789,6 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
         guard try await service.pocketOwner(addable.pocket) != account else { return }
         guard let link, let linkSignature else { throw AddCardError.newCardSignatureExpired }
         if link.needsRefresh(currentLedger: try await service.latestLedger()) { throw AddCardError.newCardSignatureExpired }
-        // `Manual` d'abord : un échec arrête avant le lien, jamais une carte liée qui suivrait la flotte sans l'avoir choisi.
-        try await service.submitPolicy(policy, pocket: addable.pocket, account: account, curve: newCard.curve)
         _ = try await service.submitLink(link, pocket: addable.pocket, account: account, curve: newCard.curve, signed: linkSignature)
     }
 

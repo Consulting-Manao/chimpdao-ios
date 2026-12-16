@@ -12,10 +12,8 @@ protocol AddCardService {
     /// Entrée `set_owner` à faire signer par la nouvelle carte.
     func declareLink(pocket: String, account: String) async throws -> DeclaredAuthorization
     /// Entrée `set_upgrade_policy(Manual)` à faire signer au même tap, `nil` si la Pocket n'est pas `Managed`.
-    func declarePolicy(pocket: String) async throws -> DeclaredAuthorization?
     func latestLedger() async throws -> UInt32
     /// Envoie `set_upgrade_policy(Manual)` puis son apply, avant `set_owner`.
-    func submitPolicy(_ signed: (declared: DeclaredAuthorization, signature: ChipSignedDigest)?, pocket: String, account: String, curve: ChipCurve) async throws
     /// Envoie `set_owner` ; renvoie le hash.
     func submitLink(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve, signed: ChipSignedDigest) async throws -> String
     func pocketOwner(_ pocket: String) async throws -> String
@@ -57,17 +55,11 @@ struct ChainAddCardService: AddCardService {
         try await membership.declareLink(pocket: pocket, account: account)
     }
 
-    func declarePolicy(pocket: String) async throws -> DeclaredAuthorization? {
-        try await membership.declarePolicy(pocket: pocket)
-    }
 
     func latestLedger() async throws -> UInt32 {
         try await SorobanClient(config: config).latestLedger()
     }
 
-    func submitPolicy(_ signed: (declared: DeclaredAuthorization, signature: ChipSignedDigest)?, pocket: String, account: String, curve: ChipCurve) async throws {
-        try await membership.submitPolicy(signed, pocket: pocket, curve: curve, feeSigner: try await payer(account))
-    }
 
     func submitLink(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve, signed: ChipSignedDigest) async throws -> String {
         try await membership.submitLink(declared, pocket: pocket, account: account, curve: curve, signed: signed, feeSigner: try await payer(account))
@@ -169,9 +161,7 @@ final class MockAddCardService: AddCardService, @unchecked Sendable {
         )
     }
 
-    func declarePolicy(pocket: String) async throws -> DeclaredAuthorization? { nil }
 
-    func submitPolicy(_ signed: (declared: DeclaredAuthorization, signature: ChipSignedDigest)?, pocket: String, account: String, curve: ChipCurve) async throws {}
 
     func latestLedger() async throws -> UInt32 { ledger }
 

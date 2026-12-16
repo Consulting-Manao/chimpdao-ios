@@ -19,11 +19,8 @@ struct AccountSetupPlan {
     let challenge: Data
     /// Entrée `set_owner` déclarée (ordre 1), et son digest.
     let setOwner: DeclaredAuthorization
-    /// Entrée `set_upgrade_policy(Manual)`, seulement si la Pocket est encore `Managed` : signée au même tap.
-    var policy: DeclaredAuthorization?
-
-    /// Dans l'ordre du tap : preuve de possession, `set_owner`, puis la politique s'il y en a une.
-    var digests: [Data] { [challenge, setOwner.digest] + (policy.map { [$0.digest] } ?? []) }
+    /// Dans l'ordre du tap : preuve de possession, puis `set_owner`.
+    var digests: [Data] { [challenge, setOwner.digest] }
 }
 
 #if CHIMP_ADMIN
@@ -41,8 +38,6 @@ struct RehearsalReport: Equatable {
     let setOwnerFee: UInt32
     /// Texte exact d'un refus de signature par la Pocket, s'il a été observé.
     let rejectionSamples: [String]
-    /// Frais simulés de `set_upgrade_policy(Manual)` ; `nil` si la Pocket n'est pas `Managed` (rien à changer).
-    var policyFee: UInt32?
 }
 
 /// Répétition à blanc (Debug et Testing seulement, décision du 2026-09-29) : après le tap, vérifie la preuve de
@@ -91,10 +86,9 @@ struct ChainAccountSetupService: AccountSetupService {
             pocket: pocket, newOwner: account, passphrase: config.passphrase,
             currentLedger: ledger, nonce: try SorobanAuth.randomNonce()
         )
-        let policy = try await CardMembershipClient(client: client, config: config).declarePolicy(pocket: pocket)
         return AccountSetupPlan(
             card: card, pocket: pocket, nftContract: state.nftContract, accountSalt: accountSalt,
-            account: account, fees: fees, challenge: try CardPossession.challenge(), setOwner: setOwner, policy: policy
+            account: account, fees: fees, challenge: try CardPossession.challenge(), setOwner: setOwner
         )
     }
 
@@ -157,20 +151,10 @@ extension ChainAccountSetupService: AccountRehearsing {
             rejections.append("recovery_id \(wrong): \(error.map(Self.details) ?? "accepted too (unexpected)")")
         }
 
-        // 5. La politique `Manual`, si la Pocket est `Managed` : même simulation, rien d'envoyé.
-        var policyFee: UInt32?
-        if let policy = plan.policy {
-            let signedPolicy = try await pocketClient.prepareSigned(
-                declared: policy, pocket: plan.pocket, function: "set_upgrade_policy", arguments: CardMembershipClient.manualPolicyArguments,
-                curve: plan.card.curve, signed: signatures[2], source: try config.readAccount()
-            )
-            policyFee = signedPolicy.transaction.fee
-        }
-
         return RehearsalReport(
             account: plan.account, accountAlreadyDeployed: deployed, deploymentFee: deploymentFee,
             possessionRecoveryID: possessionID, setOwnerRecoveryID: prepared.recoveryID,
-            setOwnerFee: prepared.transaction.fee, rejectionSamples: rejections, policyFee: policyFee
+            setOwnerFee: prepared.transaction.fee, rejectionSamples: rejections
         )
     }
 }

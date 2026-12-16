@@ -255,9 +255,6 @@ struct SetupCheckView: View {
                 : "Would cost \(xlm(report.deploymentFee ?? 0)) XLM, paid by your fee account"),
             ChimpDetailItem(id: "link", label: untranslated("Linking the card"), value: "Would cost \(xlm(report.setOwnerFee)) XLM, paid by your fee account"),
         ]
-        if let fee = report.policyFee {
-            items.append(ChimpDetailItem(id: "policy", label: untranslated("Manual updates"), value: "Would cost \(xlm(fee)) XLM, paid by your fee account"))
-        }
         if let id = report.possessionRecoveryID {
             items.append(ChimpDetailItem(id: "possession", label: untranslated("Card check (recovery_id)"), value: String(id), isMonospaced: true))
         }
