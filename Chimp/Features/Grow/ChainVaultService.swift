@@ -136,7 +136,7 @@ final class ChainVaultService: VaultService {
     // MARK: Avant le tap
 
     func prepare(_ draft: VaultDraft) async throws -> PreparedVault {
-        try await session.checkFeeAccount(payer)
+        try await SorobanClient(config: session.config).checkCanPay(try await session.feeAccount(payer))
         let (adapter, venue, asset) = try vault()
         // Juste avant une signature, l'état du vault et la position sont relus sur la chaîne, rien de `ReadCache`.
         ReadCache.shared.clear()

@@ -33,12 +33,13 @@ final class PasskeyOnboardingModel: FirstNameEditing {
     private(set) var step: PasskeyBirthStep?
     /// Le compte de frais à financer, pendant l'attente de ses XLM.
     private(set) var fundingAddress: String?
-    /// Une création jamais finie, sans sa note (réinstallation, téléphone effacé), dont le compte de frais a reçu des
-    /// XLM : le compte ne peut plus naître, on rend les XLM. `account` est l'adresse prévue, sous laquelle la graine est
-    /// gardée.
-    private(set) var stranded: (account: String, feeAccount: String)?
+    /// Une passkey qui n'ouvre aucun compte mais dont le compte de frais tient des XLM (`PasskeySignInOutcome`) : on
+    /// les rend, vers un portefeuille de la personne.
+    private(set) var stranded: (account: String, fee: FeeAccount, balance: Int64)?
     var recoveryDestination = ""
-    var recoveryMemo = ""
+    /// La personne confirme que la destination est à elle, pas une plateforme d'échange : beaucoup ne créditent pas
+    /// une fusion de compte, et l'argent s'y perdrait.
+    var isOwnWallet = false
     /// L'adresse où les XLM sont partis, pour le dire.
     private(set) var recoveredTo: String?
 
@@ -117,42 +118,42 @@ final class PasskeyOnboardingModel: FirstNameEditing {
             authenticator: authenticator
         )
         do {
-            let result = try await signIn.run()
+            let result: PasskeySignInResult
+            switch try await signIn.run() {
+            case .signedIn(let signedIn):
+                result = signedIn
+            case .strandedFees(let account, let fee, let balance):
+                // Ce téléphone paie déjà avec ce compte de frais : sa création ou son ajout attend ici, et se finit.
+                guard FeeAccounts(config: config, authenticator: authenticator).known(for: account)?.address != fee.address else {
+                    phase = .failed(String(localized: "This passkey's setup isn't finished yet. Finish it on this iPhone."))
+                    return
+                }
+                stranded = (account, fee, balance)
+                phase = .idle
+                return
+            }
             if refusesCurrentAccount, session.wallet.account?.address == result.account {
                 phase = .failed(Self.alreadyOpenWording)
                 return
             }
             try session.signIn(account: result.account, passkeys: result.passkeys)
             phase = .done(account: result.account)
-        } catch PasskeySignInError.unfinished(let account, let feeAccount) where session.passkeyBirthNote?.account != account {
-            stranded = (account, feeAccount)
-            phase = .idle
-        } catch PasskeySignInError.unfinished {
-            // La note est là : la création se reprend, rien n'est perdu.
-            phase = .failed(String(localized: "This passkey's account isn't finished yet. Tap Create an account with Face ID to finish it."))
         } catch {
             phase = .failed(Self.signInWording(error))
         }
     }
 
-    /// Tout le compte de frais d'une création jamais finie part vers une adresse de la personne (une plateforme
-    /// d'échange, un autre portefeuille), avec le mémo qu'elle demande. Le compte de frais disparaît, sa graine aussi.
+    /// Tout le compte de frais part vers un portefeuille de la personne, et le compte de frais disparaît.
     func recover() async {
-        guard let stranded, let fee = FeeAccounts(config: session.config, authenticator: authenticator).known(for: stranded.account) else { return }
+        guard let stranded, isOwnWallet else { return }
         let destination = recoveryDestination.trimmingCharacters(in: .whitespacesAndNewlines)
-        let memo = recoveryMemo.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard (try? KeyPair(accountId: destination)) != nil, destination != fee.address else {
+        guard (try? KeyPair(accountId: destination)) != nil, destination != stranded.fee.address else {
             phase = .failed(String(localized: "That isn't a Stellar address. It starts with G and has 56 characters."))
-            return
-        }
-        guard memo.utf8.count <= 28 else {
-            phase = .failed(String(localized: "A memo holds at most 28 characters."))
             return
         }
         phase = .working
         do {
-            _ = try await SorobanClient(config: session.config).mergeFeeAccount(fee, into: destination, memo: memo.isEmpty ? nil : memo)
-            FeeKeyStore.forget(stranded.account)
+            _ = try await SorobanClient(config: session.config).mergeFeeAccount(stranded.fee, into: destination)
             self.stranded = nil
             recoveredTo = destination
             phase = .idle
@@ -161,7 +162,7 @@ final class PasskeyOnboardingModel: FirstNameEditing {
         }
     }
 
-    /// Le panneau des XLM à rendre fermé : la graine reste, une nouvelle connexion le rouvre.
+    /// Le panneau des XLM à rendre fermé : une nouvelle connexion avec la passkey le rouvre.
     func dismissRecovery() {
         stranded = nil
         recoveredTo = nil
@@ -308,22 +309,28 @@ struct StrandedFeeAccountView: View {
                 .chimpFont(.sheetTitle)
                 .foregroundStyle(.chimpTextPrimary)
                 .accessibilityAddTraits(.isHeader)
-            Text("This passkey started an account that was never finished, and this iPhone no longer has what's needed to finish it. Its fee account still holds the XLM you sent. Send them to one of your Stellar wallets.")
+            Text("This passkey doesn't open an account: its setup never finished, or it was removed. Its fee account still holds \(FeeAccount.xlm(model.stranded?.balance ?? 0)) XLM. Send them to a Stellar wallet of yours.")
                 .chimpFont(.bodyM)
                 .foregroundStyle(.chimpTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+            ChimpNoticeBanner(
+                text: "Not to an exchange: exchanges often don't credit this kind of transfer, and the XLM would be lost. Use a wallet whose recovery phrase or passkey you hold.",
+                marker: .error
+            )
             ChimpInputField {
-                TextField("Stellar address (G…)", text: $model.recoveryDestination)
+                TextField("Your wallet's address (G…)", text: $model.recoveryDestination)
                     .textInputAutocapitalization(.characters)
                     .autocorrectionDisabled()
                     .chimpFont(.address)
             }
-            ChimpInputField {
-                TextField("Memo, if the exchange asks for one", text: $model.recoveryMemo)
-                    .autocorrectionDisabled()
+            Toggle(isOn: $model.isOwnWallet) {
+                Text("This is my own wallet, not an exchange")
+                    .chimpFont(.rowTitle)
+                    .foregroundStyle(.chimpTextPrimary)
             }
+            .toggleStyle(ChimpToggleStyle())
             ChimpButton("Send all my XLM there", isLoading: model.isWorking) { Task { await model.recover() } }
-                .disabled(model.isWorking || model.recoveryDestination.isEmpty)
+                .disabled(model.isWorking || model.recoveryDestination.isEmpty || !model.isOwnWallet)
         }
     }
 }

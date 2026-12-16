@@ -139,9 +139,7 @@ struct ChainAccountCreation: AccountCreationChain {
     func deployAccount(_ plan: AccountSetupPlan) async throws -> String {
         let client = client
         let fees = try Self.fees(plan)
-        let fleet = try await FleetClient.readFleet(
-            ChainFleetReader(reader: SimulationReader(client: client, source: config.legacyDeployer), factory: config.contracts.factory)
-        )
+        let fleet = try await FleetClient.readFleet(ChainFleetReader(client))
         let transaction = try await ChimpAccountClient(client: client, config: config).deployTransaction(
             card: plan.card, passkeys: [fees.passkey], salt: plan.accountSalt,
             wasmHash: try PasskeyAccountBirth.birthWasmHash(fleet: fleet), fee: fees.fee

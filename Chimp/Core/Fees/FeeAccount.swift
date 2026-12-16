@@ -53,6 +53,10 @@ enum FeeAccountError: Error, Equatable, LocalizedError {
     case aboveCap(fee: Int64, cap: Int64)
     /// Aucun Main n'est ouvert sur ce téléphone : personne pour qui payer.
     case noAccount
+    /// Le compte de frais existe mais ne peut plus payer une transaction ordinaire (`FeeAccount.oneTransaction`).
+    case cannotPay(String)
+    /// La destination n'existe pas encore, et l'ouvrir demande plus que ce que le compte de frais peut céder.
+    case tooLittleToOpen
 
     var errorDescription: String? {
         switch self {
@@ -64,6 +68,10 @@ enum FeeAccountError: Error, Equatable, LocalizedError {
             "This passkey cannot unlock a fee account. Use a passkey saved in iCloud Keychain."
         case .noAccount:
             "No account is open on this phone."
+        case .cannotPay(let address):
+            "Your fee account has almost nothing left for fees. Send XLM to \(address) from an exchange or another Stellar wallet."
+        case .tooLittleToOpen:
+            "That address isn't open on Stellar yet, and opening it takes 1 XLM more than this fee account can spare. Use a wallet that already holds XLM."
         case .aboveCap(let fee, let cap):
             "This transaction would cost \(FeeAccount.xlm(fee)) XLM in fees, above the \(FeeAccount.xlm(cap)) XLM limit. Try again later."
         }
@@ -96,6 +104,9 @@ struct FeeAccount: Sendable {
     static let lowSpendable: Int64 = 15_000_000
     /// Le solde disponible à partir duquel un compte de frais tout neuf est utilisé : une naissance en coûte ~0,3.
     static let readySpendable: Int64 = 10_000_000
+    /// Assez pour payer une transaction ordinaire (~0,01 XLM sur mainnet), avec de la marge. En dessous, rien ne se
+    /// signe, et la recharge depuis le Main, elle-même une transaction, n'est pas proposée.
+    static let oneTransaction: Int64 = 500_000
     /// L'enchère par opération d'une transaction classique (pas de Soroban) : 0,001 XLM, cent fois le minimum.
     static let classicOperationFee: UInt32 = 10_000
     static let baseReserve: Int64 = 5_000_000
@@ -128,6 +139,7 @@ struct FeeAccountState: Equatable, Sendable {
     var isLow: Bool { spendable < FeeAccount.lowSpendable }
     /// Assez pour commencer : un dépôt de 1 XLM crée le compte sans rien à dépenser, et la naissance échouerait.
     var isReady: Bool { spendable >= FeeAccount.readySpendable }
+    var canPay: Bool { spendable >= FeeAccount.oneTransaction }
     /// Ce qu'une recharge depuis le Main envoie : de quoi revenir à `keep`.
     var refill: Int64 { max(0, FeeAccount.keep - balance) }
 
@@ -217,13 +229,34 @@ struct FeeAccounts {
     @MainActor
     func payer(for main: String) async throws -> FeeAccount {
         if let known = known(for: main) { return known }
+        let assertion = try await unlock(main).assertion
+        return try remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: main)
+    }
+
+    /// Une passkey que la chaîne liste pour `main`, parmi celles que `allowed` retient, déverrouille son compte de
+    /// frais, sans qu'on le garde.
+    @MainActor
+    func unlock(_ main: String, where allowed: (PasskeySigner) -> Bool = { _ in true }) async throws -> (fee: FeeAccount, assertion: PasskeyAssertion) {
         let client = SorobanClient(config: config)
         let passkeys = try await ChimpAccountClient(client: client, config: config).passkeys(account: main, source: try config.readAccount())
+            .filter(allowed)
         guard !passkeys.isEmpty else { throw FeeAccountError.needsPasskey }
         let assertion = try await authenticator.assertion(
             challenge: PasskeyAccountBirth.randomSalt(), allowedCredentialIDs: passkeys.map(\.credentialID), prf: FeeKey.prfInput
         )
-        return try remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: main)
+        return (try derive(prf: assertion.prfOutput), assertion)
+    }
+
+    /// « Another of my passkeys already pays my fees » : le compte de frais de ce téléphone est vide, celui d'une autre
+    /// passkey du Main paie peut-être déjà ailleurs (un second téléphone). S'il existe, c'est lui qui paie désormais
+    /// ici ; `false` : il n'existe pas non plus, rien ne change.
+    @MainActor
+    func useAnotherPasskey(for main: String) async throws -> Bool {
+        let mine = FeeKeyStore.credential(for: main)
+        let (fee, assertion) = try await unlock(main) { $0.credentialID != mine }
+        guard try await SorobanClient(config: config).feeAccountState(fee.address) != nil else { return false }
+        _ = try remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: main)
+        return true
     }
 
     /// Dérive, garde et rend le compte de frais d'une sortie PRF.
@@ -257,7 +290,7 @@ extension SorobanClient {
         )
     }
 
-    /// Attend que le compte de frais existe. Sur testnet, friendbot l'ouvre (demandé une fois, sans retenir l'attente) ;
+    /// Attend que le compte de frais puisse servir (`isReady`). Sur testnet, friendbot l'ouvre (demandé une fois, sans retenir l'attente) ;
     /// sur mainnet, la personne y envoie des XLM, souvent l'app quittée : une lecture ratée compte pour « pas encore ».
     /// Seule l'annulation de la tâche arrête l'attente.
     func waitForFunds(_ address: String, every poll: Duration = .seconds(5)) async throws {
@@ -269,6 +302,13 @@ extension SorobanClient {
 
     /// La source d'une transaction payée par `fee` : un compte qui n'existe pas est un compte à financer, pas une panne.
     /// Attend la fin d'un renvoi en cours, et note l'usage pour qu'aucun renvoi ne parte pendant cette transaction.
+    /// **Avant** de faire signer : le compte de frais existe et peut payer une transaction. Sans lui, une carte
+    /// signerait pour rien, et l'envoi resterait en attente jusqu'à l'expiration de sa signature.
+    func checkCanPay(_ fee: FeeAccount) async throws {
+        guard let state = try await feeAccountState(fee.address) else { throw FeeAccountError.notFunded(fee.address) }
+        guard state.canPay else { throw FeeAccountError.cannotPay(fee.address) }
+    }
+
     func source(paidBy fee: FeeAccount) async throws -> Account {
         try await FeeSubmitGate.use()
         guard let state = try await feeAccountState(fee.address) else { throw FeeAccountError.notFunded(fee.address) }
@@ -288,17 +328,23 @@ extension SorobanClient {
     /// Tout ce que tient le compte de frais part vers `destination` (un compte G), et le compte de frais disparaît : la
     /// réserve aussi, rien ne reste en route. Une destination qui n'existe pas encore est ouverte au passage. Sert à
     /// rendre les XLM d'une création jamais finie, et à passer le compte de frais à une autre passkey avant qu'on
-    /// retire la sienne. `memo` : celui qu'une plateforme d'échange demande.
-    func mergeFeeAccount(_ fee: FeeAccount, into destination: String, memo: String? = nil) async throws -> String {
+    /// retire la sienne. Jamais vers une plateforme d'échange : beaucoup ne créditent pas une fusion de compte.
+    func mergeFeeAccount(_ fee: FeeAccount, into destination: String) async throws -> String {
         guard destination != fee.address else { throw StellarError.invalidResponse("the destination is the fee account itself") }
+        // Un compte qui ne tient que sa réserve ne paie même pas sa propre fusion.
+        try await checkCanPay(fee)
         var operations: [stellarsdk.Operation] = []
         if try await feeAccountState(destination) == nil {
+            // Ouvrir la destination prend 1 XLM, en plus de la réserve que le compte de frais garde jusqu'à la fusion.
+            guard try await feeAccountState(fee.address)?.spendable ?? 0 >= 2 * FeeAccount.baseReserve + FeeAccount.oneTransaction else {
+                throw FeeAccountError.tooLittleToOpen
+            }
             operations.append(try CreateAccountOperation(sourceAccountId: nil, destinationAccountId: destination, startBalance: 1))
         }
         operations.append(try AccountMergeOperation(destinationAccountId: destination, sourceAccountId: nil))
         let transaction = try Transaction(
             sourceAccount: try await source(paidBy: fee), operations: operations,
-            memo: memo.map { Memo.text($0) } ?? Memo.none, maxOperationFee: FeeAccount.classicOperationFee
+            memo: Memo.none, maxOperationFee: FeeAccount.classicOperationFee
         )
         return try await submitAndWait(try fee.sign(transaction, network: network))
     }

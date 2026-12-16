@@ -537,26 +537,15 @@ struct MainTabView: View {
         }
     }
 
-    /// « Another of my passkeys already pays my fees » : une autre passkey du Main déverrouille son compte de frais ; s'il
-    /// existe sur la chaîne, c'est lui qui paie désormais sur ce téléphone. Sinon rien ne change, et on le dit.
+    /// `FeeAccounts.useAnotherPasskey` ; sans compte de frais derrière cette autre passkey, rien ne change, et on le dit.
     private func useAnotherFeePasskey() async {
         guard let main = session.wallet.account?.address else { return }
-        let client = SorobanClient(config: config)
-        let fees = FeeAccounts.live(config)
         otherFeePasskeyNote = nil
         do {
-            let mine = FeeKeyStore.credential(for: main)
-            let others = try await ChimpAccountClient(client: client, config: config).listedPasskeys(account: main)
-                .map(\.credentialID).filter { $0 != mine }
-            let assertion = try await fees.authenticator.assertion(
-                challenge: PasskeyAccountBirth.randomSalt(), allowedCredentialIDs: others, prf: FeeKey.prfInput
-            )
-            let fee = try fees.derive(prf: assertion.prfOutput)
-            guard try await client.feeAccountState(fee.address) != nil else {
+            guard try await FeeAccounts.live(config).useAnotherPasskey(for: main) else {
                 otherFeePasskeyNote = String(localized: "That passkey's fee account is empty too. Send \(FeeAccount.activationXLM) XLM to the address above.")
                 return
             }
-            _ = try fees.remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: main)
             await checkFeeAccount()
         } catch let error as PasskeyError where error.fault == .cancelled {
             return

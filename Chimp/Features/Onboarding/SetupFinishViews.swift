@@ -250,9 +250,6 @@ struct SetupCheckView: View {
     static func items(_ report: RehearsalReport) -> [ChimpDetailItem] {
         var items = [
             ChimpDetailItem(id: "account", label: untranslated("Main account address"), value: report.account, isMonospaced: true),
-            ChimpDetailItem(id: "deploy", label: untranslated("Creating it"), value: report.accountAlreadyDeployed
-                ? "Already exists, nothing to create"
-                : "Would cost \(xlm(report.deploymentFee ?? 0)) XLM, paid by your fee account"),
             ChimpDetailItem(id: "link", label: untranslated("Linking the card"), value: "Would cost \(xlm(report.setOwnerFee)) XLM, paid by your fee account"),
         ]
         if let id = report.possessionRecoveryID {

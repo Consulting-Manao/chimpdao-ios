@@ -8,14 +8,6 @@ extension AppSession {
         guard let main = wallet.account?.address else { throw FeeAccountError.noAccount }
         return try await payer(main)
     }
-
-    /// **Avant** de faire signer : le compte de frais existe et a des XLM. Sans lui (pas de passkey, pas d'XLM), une
-    /// carte signerait pour rien et l'envoi resterait en attente jusqu'à l'expiration de sa signature.
-    @MainActor
-    func checkFeeAccount(_ payer: FeePayer) async throws {
-        let fee = try await feeAccount(payer)
-        guard try await SorobanClient(config: config).feeAccountState(fee.address) != nil else { throw FeeAccountError.notFunded(fee.address) }
-    }
 }
 
 extension PasskeyAccountBirth {
@@ -29,7 +21,7 @@ extension PasskeyAccountBirth {
             client: client,
             config: config,
             authenticator: authenticator,
-            fleetReader: ChainFleetReader(reader: SimulationReader(client: client, source: config.legacyDeployer), factory: config.contracts.factory),
+            fleetReader: ChainFleetReader(client),
             readNote: { session.passkeyBirthNote },
             writeNote: { try session.savePasskeyBirthNote($0) }
         )

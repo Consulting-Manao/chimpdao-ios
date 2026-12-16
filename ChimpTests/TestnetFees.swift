@@ -14,19 +14,23 @@ enum TestnetFees {
     /// le disant.
     static func account() async throws -> FeeAccount {
         guard !opened else { return fee }
+        try await friendbot(fee.address)
+        opened = true
+        return fee
+    }
+
+    /// Ouvre `address` par friendbot, et attend de le voir sur la chaîne.
+    static func friendbot(_ address: String) async throws {
         let config = ChimpNetworkConfig.testnet
         let client = SorobanClient(config: config)
-        let request = try #require(config.friendbotRequest(for: fee.address))
+        let request = try #require(config.friendbotRequest(for: address))
         let deadline = ContinuousClock.now + .seconds(60)
         var lastError: (any Error)?
         while ContinuousClock.now < deadline {
             do { _ = try await URLSession.shared.data(for: request) } catch { lastError = error }
-            if try await client.feeAccountState(fee.address) != nil {
-                opened = true
-                return fee
-            }
+            if try await client.feeAccountState(address) != nil { return }
             try await Task.sleep(for: .seconds(3))
         }
-        throw StellarError.rpc("friendbot did not fund \(fee.address) within 60 s: \(lastError.map { "\($0)" } ?? "no answer")")
+        throw StellarError.rpc("friendbot did not fund \(address) within 60 s: \(lastError.map { "\($0)" } ?? "no answer")")
     }
 }

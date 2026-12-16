@@ -120,6 +120,12 @@ enum UpdateRun {
         return false
     }
 
+    /// Fait tourner la tête `hash`, ou suit la flotte, qui la fait tourner.
+    static func isCurrent(_ executable: ContractExecutable, head hash: String) -> Bool {
+        if case .fleet = executable { return true }
+        return runs(executable, hash)
+    }
+
     /// Avant le tap (`inspectUpdate` + les refus du début de `performUpdate`) : y a-t-il quelque chose à faire, et
     /// peut-on le faire ? Une Pocket qui suit la flotte, ou une version absente ou archivée : refus, sans tap.
     static func preflight(_ target: UpdateTarget, chain: UpdateChainReading) async throws -> Preflight {

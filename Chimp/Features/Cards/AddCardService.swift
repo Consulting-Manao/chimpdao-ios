@@ -49,8 +49,10 @@ struct ChainAddCardService: AddCardService {
         }
     }
 
+    /// Avant le tap qui signe : le compte de frais de `account` peut payer l'envoi.
     func declareLink(pocket: String, account: String) async throws -> DeclaredAuthorization {
-        try await membership.declareLink(pocket: pocket, account: account)
+        try await SorobanClient(config: config).checkCanPay(try await payer(account))
+        return try await membership.declareLink(pocket: pocket, account: account)
     }
 
 
@@ -71,8 +73,10 @@ struct ChainAddCardService: AddCardService {
         try await membership.hasCard(account: account, publicKey: publicKey)
     }
 
+    /// Avant le tap qui signe : le compte de frais de `account` peut payer l'envoi.
     func prepareAddCard(account: String, newCard: ChipPublicKey, curve: ChipCurve) async throws -> CardMembershipClient.PreparedAddCard {
-        try await membership.prepareAddCard(account: account, newCard: newCard, curve: curve)
+        try await SorobanClient(config: config).checkCanPay(try await payer(account))
+        return try await membership.prepareAddCard(account: account, newCard: newCard, curve: curve)
     }
 
     func needsRefresh(_ prepared: CardMembershipClient.PreparedAddCard) async throws -> Bool {

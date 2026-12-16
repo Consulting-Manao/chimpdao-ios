@@ -133,6 +133,9 @@ struct FeeAccountBanner: View {
                     ChimpFieldMessage(text: "\(otherPasskeyNote)", kind: .info)
                 }
             }
+        case .funded(let state) where !state.canPay:
+            // La recharge depuis le Main est elle-même une transaction : elle ne passerait pas.
+            FeeAccountFundingView(address: state.address, isWaiting: false)
         case .funded(let state) where state.isLow:
             VStack(alignment: .leading, spacing: ChimpSpacing.sm) {
                 ChimpNoticeBanner(

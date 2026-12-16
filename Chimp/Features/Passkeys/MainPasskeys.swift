@@ -38,9 +38,7 @@ final class MainPasskeysModel {
                 state = .hidden
                 return
             }
-            // Un Main `Managed` pointe vers la flotte : il fait tourner sa tête.
-            let followsFleet = if case .fleet = executables[account] { true } else { false }
-            guard let executable = executables[account], followsFleet || UpdateRun.runs(executable, head) else {
+            guard let executable = executables[account], UpdateRun.isCurrent(executable, head: head) else {
                 state = .needsUpdate
                 return
             }

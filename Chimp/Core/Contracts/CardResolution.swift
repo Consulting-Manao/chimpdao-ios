@@ -114,9 +114,7 @@ struct ChainCardResolver: CardResolving {
     /// `nil` : pas pu le lire (réseau, instance archivée) ; jamais une raison de refuser, seulement de re-taper.
     private func runsChimpAccountCode(_ account: String) async -> Bool? {
         do {
-            let fleet = try await FleetClient.readFleet(
-                ChainFleetReader(reader: SimulationReader(client: client, source: config.legacyDeployer), factory: config.contracts.factory)
-            )
+            let fleet = try await FleetClient.readFleet(ChainFleetReader(client))
             guard let executable = try await FleetClient.readExecutables([account], reader: SorobanLedgerEntryReader(client: client))[account] else {
                 return nil
             }

@@ -17,13 +17,9 @@ enum PasskeySignInError: Error, Equatable, LocalizedError {
     case notOurPasskey
     /// La poignée ne nomme pas une adresse de contrat lisible.
     case handleNamesNoAccount
-    /// Le compte existe mais ne liste pas cette passkey. Seule raison légitime : une création
-    /// interrompue, qu'il faut finir depuis sa note (§5.9, point 4).
+    /// Le compte n'existe pas ou ne liste pas cette passkey, et son compte de frais ne tient rien : une création ou un
+    /// ajout interrompu, à finir depuis sa note (§5.9, point 4), ou une passkey retirée.
     case notOnThatAccount(account: String)
-    /// La création de ce compte n'a jamais fini (le téléphone a perdu sa note), et le compte de frais de la passkey
-    /// a reçu des XLM. Le compte ne peut plus naître d'ici (une assertion ne rend pas la clé publique de la passkey) :
-    /// on rend ses XLM (`SorobanClient.mergeFeeAccount`). Sa graine est gardée sous `account`.
-    case unfinished(account: String, feeAccount: String)
 
     var errorDescription: String? {
         switch self {
@@ -33,10 +29,19 @@ enum PasskeySignInError: Error, Equatable, LocalizedError {
             "This passkey does not name a ChimpDAO account."
         case .notOnThatAccount(let account):
             "That passkey is not on this account (\(account))."
-        case .unfinished:
-            "This passkey started an account that was never finished. Its fee account still holds your XLM: send them back to one of your wallets."
         }
     }
+}
+
+/// Ce qu'une connexion apprend : le compte que la passkey ouvre, ou, quand elle n'en ouvre aucun, son compte de frais
+/// qui tient encore des XLM.
+enum PasskeySignInOutcome {
+    case signedIn(PasskeySignInResult)
+    /// Une création ou un ajout jamais fini (le téléphone a perdu sa note), ou une passkey retirée sans que son compte
+    /// de frais soit passé à une autre. La passkey n'ouvrira plus ce compte (une assertion ne rend pas sa clé
+    /// publique) : on rend ses XLM (`SorobanClient.mergeFeeAccount`). La clé reste en mémoire, jamais au trousseau :
+    /// elle y remplacerait celle qui paie pour `account` sur ce téléphone.
+    case strandedFees(account: String, fee: FeeAccount, balance: Int64)
 }
 
 /// Ce qu'une connexion réussie apprend.
@@ -59,7 +64,7 @@ struct PasskeySignIn {
     let config: ChimpNetworkConfig
     let authenticator: any PasskeyAuthenticator
 
-    func run() async throws -> PasskeySignInResult {
+    func run() async throws -> PasskeySignInOutcome {
         // 1. Un défi au hasard : il n'est lié à aucune transaction, il ne sert qu'à faire parler
         //    l'authentificateur. Aucune liste de passkeys autorisées, pour qu'il les propose toutes.
         let assertion = try await authenticator.assertion(
@@ -70,25 +75,21 @@ struct PasskeySignIn {
         // 2 et 3. La poignée, puis le compte qu'elle nomme.
         let account = try Self.account(ofUserHandle: assertion.userHandle, feeAccount: fee?.accountId, network: client.network)
 
-        let fees = FeeAccounts(config: config, authenticator: authenticator)
-        if try await !client.isDeployed(account) {
-            if let fee, try await client.feeAccountState(fee.accountId) != nil {
-                _ = try fees.remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: account)
-                throw PasskeySignInError.unfinished(account: account, feeAccount: fee.accountId)
+        // 4. La chaîne tranche.
+        let listed = try await client.isDeployed(account) ? try await accounts.passkeys(account: account, source: try config.readAccount()) : []
+        guard let signer = listed.first(where: { $0.credentialID == assertion.credentialID }) else {
+            // Un compte de frais qui ne tient que sa réserve ne peut rien rendre : il ne paierait pas sa fusion.
+            if let fee, let state = try await client.feeAccountState(fee.accountId), state.canPay {
+                return .strandedFees(account: account, fee: FeeAccount(keyPair: fee, network: config.network), balance: state.balance)
             }
             throw PasskeySignInError.notOnThatAccount(account: account)
         }
-
-        // 4. La chaîne tranche.
-        let listed = try await accounts.passkeys(account: account, source: try config.readAccount())
-        guard let signer = listed.first(where: { $0.credentialID == assertion.credentialID }) else {
-            throw PasskeySignInError.notOnThatAccount(account: account)
-        }
+        let fees = FeeAccounts(config: config, authenticator: authenticator)
         // Un compte de frais déjà connu ici reste celui qui paie : celui d'une autre passkey serait vide.
         if let prf = assertion.prfOutput, fees.known(for: account) == nil {
             _ = try fees.remember(prf: prf, credential: assertion.credentialID, for: account)
         }
-        return PasskeySignInResult(account: account, signer: signer, passkeys: listed)
+        return .signedIn(PasskeySignInResult(account: account, signer: signer, passkeys: listed))
     }
 
     /// La partie pure de §5.9 : le compte qu'une poignée nomme. 64 octets : `salt ‖ compte`, le compte est écrit.

@@ -27,9 +27,6 @@ struct AccountSetupPlan {
 /// Résultat de la répétition à blanc : tout ce qui a été vérifié, sans rien envoyer.
 struct RehearsalReport: Equatable {
     let account: String
-    let accountAlreadyDeployed: Bool
-    /// Frais simulés du déploiement (stroops), `nil` si le compte existe déjà.
-    let deploymentFee: UInt32?
     /// `recovery_id` de la preuve de possession (Infineon) ; `nil` pour une DUOX (vérification locale).
     let possessionRecoveryID: UInt32?
     /// `recovery_id` accepté pour `set_owner` (Infineon) ; `nil` pour une DUOX.
@@ -41,7 +38,9 @@ struct RehearsalReport: Equatable {
 }
 
 /// Répétition à blanc (Debug et Testing seulement, décision du 2026-09-29) : après le tap, vérifie la preuve de
-/// possession, simule le déploiement et `set_owner`. **N'envoie rien** : jamais `sendTransaction`.
+/// possession et simule `set_owner`, les deux signatures de la carte. **N'envoie rien** : jamais `sendTransaction`.
+/// Le déploiement n'est pas répété : une vraie naissance est déployée par le compte de frais de sa passkey, que la
+/// répétition n'a pas.
 protocol AccountRehearsing {
     func rehearse(_ plan: AccountSetupPlan, signatures: [ChipSignedDigest]) async throws -> RehearsalReport
 }
@@ -111,26 +110,7 @@ extension ChainAccountSetupService: AccountRehearsing {
             nfcNft: nfcNft, nftContract: plan.nftContract, source: source
         )
 
-        // 2. Déploiement du Main account : simulé seulement.
-        let accounts = ChimpAccountClient(client: client, config: config)
-        let deployed = try await client.isDeployed(plan.account)
-        let deploymentFee: UInt32?
-        if deployed {
-            deploymentFee = nil
-        } else {
-            let fleet = try await FleetClient.readFleet(
-                ChainFleetReader(reader: SimulationReader(client: client, source: config.legacyDeployer), factory: config.contracts.factory)
-            )
-            let operation = try ChimpAccountClient.deployOperation(
-                wasmHash: try PasskeyAccountBirth.birthWasmHash(fleet: fleet), deployer: config.legacyDeployer, card: plan.card,
-                passkeys: [], factory: config.contracts.factory, salt: plan.accountSalt
-            )
-            let transaction = try client.singleOperation(source: try config.readAccount(), operation: operation)
-            try client.assemble(transaction, with: try await client.simulate(transaction))
-            deploymentFee = transaction.fee
-        }
-
-        // 3. set_owner : simulation avec recherche du recovery_id, puis refitAuth (une simulation de plus).
+        // 2. set_owner : simulation avec recherche du recovery_id, puis refitAuth (une simulation de plus).
         var rejections: [String] = []
         let pocketClient = PocketClient(client: client)
         let prepared = try await pocketClient.prepareSigned(
@@ -141,7 +121,7 @@ extension ChainAccountSetupService: AccountRehearsing {
         )
         try await client.refit(prepared.transaction)
 
-        // 4. Diagnostic : si le premier recovery_id était le bon, on provoque un refus pour lire son texte exact.
+        // 3. Diagnostic : si le premier recovery_id était le bon, on provoque un refus pour lire son texte exact.
         if rejections.isEmpty, let found = prepared.recoveryID, case .secp256k1(let signature) = signatures[1] {
             let wrong = (found + 1) % 4
             let error = try await pocketClient.setOwnerSimulationError(
@@ -152,8 +132,7 @@ extension ChainAccountSetupService: AccountRehearsing {
         }
 
         return RehearsalReport(
-            account: plan.account, accountAlreadyDeployed: deployed, deploymentFee: deploymentFee,
-            possessionRecoveryID: possessionID, setOwnerRecoveryID: prepared.recoveryID,
+            account: plan.account, possessionRecoveryID: possessionID, setOwnerRecoveryID: prepared.recoveryID,
             setOwnerFee: prepared.transaction.fee, rejectionSamples: rejections
         )
     }
@@ -208,8 +187,7 @@ final class MockAccountSetupService: AccountSetupService, @unchecked Sendable {
         switch scenario {
         case .success:
             return RehearsalReport(
-                account: plan.account, accountAlreadyDeployed: false, deploymentFee: 29_353_225,
-                possessionRecoveryID: plan.card.curve == .secp256k1 ? 1 : nil,
+                account: plan.account, possessionRecoveryID: plan.card.curve == .secp256k1 ? 1 : nil,
                 setOwnerRecoveryID: plan.card.curve == .secp256k1 ? 0 : nil,
                 setOwnerFee: 180_000, rejectionSamples: ["recovery_id 1: Simulation failed: HostError: Error(Contract, #201)"]
             )

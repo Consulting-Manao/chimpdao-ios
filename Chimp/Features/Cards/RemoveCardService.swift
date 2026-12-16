@@ -24,8 +24,10 @@ struct ChainRemoveCardService: RemoveCardService {
     private var client: SorobanClient { SorobanClient(config: config) }
     private var membership: CardMembershipClient { CardMembershipClient(client: client, config: config) }
 
+    /// Avant le tap qui signe : le compte de frais de `account` peut payer l'envoi.
     func prepareRemoveCard(account: String, card: ChipPublicKey, signer: CardMembershipClient.RemovalSigner) async throws -> CardMembershipClient.PreparedRemoveCard {
-        try await membership.prepareRemoveCard(account: account, card: card, signer: signer)
+        try await client.checkCanPay(try await payer(account))
+        return try await membership.prepareRemoveCard(account: account, card: card, signer: signer)
     }
 
     func needsRefresh(_ prepared: CardMembershipClient.PreparedRemoveCard) async throws -> Bool {

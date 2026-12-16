@@ -179,6 +179,13 @@ struct ChainFleetReader: FleetReading {
     }
 }
 
+extension ChainFleetReader {
+    /// Le factory du réseau de `client`, simulé depuis son adresse de lecture.
+    init(_ client: SorobanClient, cache: ReadCache? = nil) {
+        self.init(reader: SimulationReader(client: client, source: client.config.legacyDeployer, cache: cache), factory: client.config.contracts.factory)
+    }
+}
+
 /// Les entrées du ledger par le RPC du réseau.
 struct SorobanLedgerEntryReader: LedgerEntryReading {
     let client: SorobanClient

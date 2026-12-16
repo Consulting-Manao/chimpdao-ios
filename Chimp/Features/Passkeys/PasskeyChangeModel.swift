@@ -67,8 +67,7 @@ struct ChainPasskeyChangeService: PasskeyChangeService {
         let (fleet, executables) = try await ChainUpdatesService(config: config, main: account).read(addresses: [account])
         // Rien de lisible : la simulation de l'ajout tranchera.
         guard let executable = executables[account], let head = fleet.account.head else { return true }
-        if case .fleet = executable { return true }
-        return UpdateRun.runs(executable, head)
+        return UpdateRun.isCurrent(executable, head: head)
     }
 }
 
@@ -187,19 +186,22 @@ final class PasskeyChangeModel {
 
     func checkFeeAtRisk() async {
         guard case .remove(let key) = mode, let fee = FeeAccounts(config: session.config, authenticator: authenticator).known(for: account),
-              let credential = FeeKeyStore.credential(for: account), let listed = try? await service.passkeys(of: account),
-              listed.first(where: { $0.publicKey == key })?.credentialID == credential,
+              let listed = try? await service.passkeys(of: account),
               let state = try? await SorobanClient(config: session.config).feeAccountState(fee.address) else {
             feeAtRisk = nil
             return
         }
-        feeAtRisk = state.balance
+        // Une graine gardée par une version d'avant ne dit pas de quelle passkey elle vient : tenue pour à risque.
+        let source = FeeKeyStore.credential(for: account)
+        let fromRemoved = listed.first { $0.publicKey == key }?.credentialID == source || !listed.contains { $0.credentialID == source }
+        feeAtRisk = fromRemoved ? state.balance : nil
         canMoveFee = listed.contains { $0.publicKey != key }
     }
 
     /// « Move it to another passkey » : une autre passkey du Main déverrouille son propre compte de frais, et tout
     /// l'ancien y part (`mergeFeeAccount`) ; c'est lui qui paie ensuite, ce retrait compris. La nouvelle graine n'est
-    /// gardée qu'une fois l'ancien compte vidé : un échec laisse tout comme avant.
+    /// gardée qu'une fois l'ancien compte vidé : un échec laisse tout comme avant. Si c'est le même compte (une graine
+    /// d'avant, qui venait en fait de cette autre passkey), il n'y a rien à déplacer : seule sa passkey est notée.
     func moveFeeAccount() async {
         guard case .remove(let key) = mode, !isBusy else { return }
         isBusy = true
@@ -208,13 +210,10 @@ final class PasskeyChangeModel {
         let fees = FeeAccounts(config: session.config, authenticator: authenticator)
         do {
             guard let old = fees.known(for: account) else { return }
-            let others = try await service.passkeys(of: account).filter { $0.publicKey != key }.map(\.credentialID)
-            guard !others.isEmpty else { return }
-            let assertion = try await authenticator.assertion(
-                challenge: PasskeyAccountBirth.randomSalt(), allowedCredentialIDs: others, prf: FeeKey.prfInput
-            )
-            let new = try fees.derive(prf: assertion.prfOutput)
-            _ = try await SorobanClient(config: session.config).mergeFeeAccount(old, into: new.address)
+            let (new, assertion) = try await fees.unlock(account) { $0.publicKey != key }
+            if new.address != old.address {
+                _ = try await SorobanClient(config: session.config).mergeFeeAccount(old, into: new.address)
+            }
             _ = try fees.remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: account)
             feeAtRisk = nil
         } catch FeeAccountError.noPRF {

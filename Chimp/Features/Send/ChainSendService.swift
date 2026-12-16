@@ -105,7 +105,7 @@ final class ChainSendService: SendService {
     // MARK: Avant le tap
 
     func prepare(_ draft: SendDraft) async throws -> PreparedSend {
-        try await session.checkFeeAccount(payer)
+        try await SorobanClient(config: session.config).checkCanPay(try await session.feeAccount(payer))
         let units = try SACClient.units(of: draft.amount, keypadDecimals: draft.asset.maxFractionDigits)
         guard let token = try SACClient.stellarAssets(config: config).first(where: { $0.code == draft.asset.code })?.contract else {
             throw SendServiceError.unknownDrawer(draft.asset.code)
