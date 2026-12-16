@@ -31,7 +31,7 @@ struct ReceiveView: View {
         .onChange(of: model.copyCount) {
             AccessibilityNotification.Announcement(String(localized: "Address copied")).post()
         }
-        .chimpSheet(isPresented: $model.isPickerPresented, height: pickerSheetHeight) {
+        .chimpSheet(isPresented: $model.isPickerPresented, fitsContent: true) {
             pickerSheet
         }
     }
@@ -122,11 +122,8 @@ struct ReceiveView: View {
 
     // MARK: Feuille de choix du tiroir
 
-    private var pickerSheetHeight: CGFloat {
-        // Poignée et titre, une ligne par tiroir, bulle de Chimpy (maquette C3 : 3 tiroirs).
-        CGFloat(250 + 76 * model.drawers.count)
-    }
-
+    /// Main, Cards, Fees : la règle de chaque section dite une fois, l'adresse courte sous chaque tiroir pour distinguer
+    /// deux cartes du même nom. La feuille prend la hauteur de son contenu et défile au-delà de l'écran.
     private var pickerSheet: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Where should it land?")
@@ -134,19 +131,28 @@ struct ReceiveView: View {
                 .foregroundStyle(.chimpTextPrimary)
                 .accessibilityAddTraits(.isHeader)
 
-            VStack(spacing: ChimpSpacing.listGap) {
-                ForEach(model.drawers) { drawer in
-                    ChimpDrawerOptionRow(
-                        icon: drawer.icon,
-                        title: drawer.title,
-                        subtitle: drawer.spendRule,
-                        isSelected: drawer.id == model.selectedDrawer?.id
-                    ) {
-                        model.select(drawerID: drawer.id)
+            ForEach(model.sections, id: \.group) { section in
+                VStack(alignment: .leading, spacing: ChimpSpacing.s) {
+                    ChimpSectionLabel(section.group.title)
+                    Text(section.group.rule)
+                        .chimpFont(.caption)
+                        .foregroundStyle(.chimpTextSecondary)
+                    VStack(spacing: ChimpSpacing.listGap) {
+                        ForEach(section.drawers) { drawer in
+                            ChimpDrawerOptionRow(
+                                icon: drawer.icon,
+                                title: drawer.title,
+                                subtitle: drawer.shortAddress,
+                                isSelected: drawer.id == model.selectedDrawer?.id
+                            ) {
+                                model.select(drawerID: drawer.id)
+                            }
+                            .accessibilityHint(Text(section.group.rule))
+                        }
                     }
                 }
+                .padding(.top, ChimpSpacing.l)
             }
-            .padding(.top, ChimpSpacing.l)
 
             ChimpySays(
                 text: "Main is the easy pick. Money sent to a card's wallet can only be spent with that exact card.",

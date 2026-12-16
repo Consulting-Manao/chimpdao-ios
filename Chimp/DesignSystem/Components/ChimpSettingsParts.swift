@@ -1,5 +1,20 @@
 import SwiftUI
 
+/// Titre de section en petites capitales (Settings, compte de frais, feuille de Recevoir).
+struct ChimpSectionLabel: View {
+    let text: LocalizedStringKey
+
+    init(_ text: LocalizedStringKey) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .chimpFont(.label)
+            .textCase(.uppercase)
+            .foregroundStyle(.chimpTextSecondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 /// Boîte groupée des réglages (I2) : fond `chimpSurface`, contour 3, rayon 18, lignes séparées par un trait
 /// `chimpSurfaceSecondary` de 2 pt. Comme `ChimpGroupedList`, mais chaque ligne est une vue libre (interrupteur,
 /// sélecteur à segments, ligne avec chevron).

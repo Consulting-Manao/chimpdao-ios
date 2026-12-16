@@ -730,7 +730,7 @@ private struct ReceiveDestination: View {
     @Environment(\.dismiss) private var dismiss
 
     init(session: AppSession, initialDrawerID: String? = nil, onAddMoney: (() -> Void)? = nil) {
-        _model = State(initialValue: ReceiveViewModel(dataSource: LocalReceiveDataSource(session: session), initialDrawerID: initialDrawerID))
+        _model = State(initialValue: ReceiveViewModel(dataSource: LocalReceiveDataSource(session: session, chain: ChainWalletReader(config: session.config)), initialDrawerID: initialDrawerID))
         self.onAddMoney = session.config.features.addMoney && session.config.integrations?.nearIntents != nil ? onAddMoney : nil
     }
 

@@ -174,7 +174,7 @@ struct FeeAccountSettingsView: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 0) {
-            sectionLabel("Balance")
+            ChimpSectionLabel("Balance")
             ChimpGroupedBox {
                 valueRow("Left for fees", "\(feeXLM(funded?.spendable ?? 0)) XLM")
                 if let state = funded { valueRow("Locked by the network", "\(feeXLM(state.balance - state.spendable)) XLM") }
@@ -184,7 +184,7 @@ struct FeeAccountSettingsView: View {
                 caption(need)
             }
 
-            sectionLabel("Add XLM")
+            ChimpSectionLabel("Add XLM")
                 .padding(.top, ChimpSpacing.sectionGap)
             ChimpGroupedBox {
                 // La recharge depuis le Main est elle-même une transaction : seulement quand ce compte peut la payer.
@@ -229,14 +229,6 @@ struct FeeAccountSettingsView: View {
             .foregroundStyle(.chimpTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, ChimpSpacing.s)
-    }
-
-    private func sectionLabel(_ text: LocalizedStringKey) -> some View {
-        Text(text)
-            .chimpFont(.label)
-            .textCase(.uppercase)
-            .foregroundStyle(.chimpTextSecondary)
-            .accessibilityAddTraits(.isHeader)
     }
 
     private func valueRow(_ title: LocalizedStringKey, _ value: String) -> some View {

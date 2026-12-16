@@ -30,7 +30,7 @@ struct SettingsView: View {
             ChimpHeader(title: "Settings", subtitle: "No card needed here", onBack: onBack)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    sectionLabel("You")
+                    ChimpSectionLabel("You")
                     ChimpGroupedBox {
                         you
                         ChimpSettingsRow(title: "Switch account", value: model.accountName) {
@@ -40,7 +40,7 @@ struct SettingsView: View {
                     .padding(.top, ChimpSpacing.s)
 
                     // Maquette : « SAFETY » (paranoid mode masqué, session dédiée).
-                    sectionLabel("Safety")
+                    ChimpSectionLabel("Safety")
                         .padding(.top, ChimpSpacing.sectionGap)
                     ChimpGroupedBox {
                         faceIDRow
@@ -54,7 +54,7 @@ struct SettingsView: View {
                         .padding(.top, ChimpSpacing.s)
                     }
 
-                    sectionLabel("Display")
+                    ChimpSectionLabel("Display")
                         .padding(.top, ChimpSpacing.sectionGap)
                     ChimpGroupedBox {
                         ChimpSettingsRow(title: "Currency", value: model.currency.settingsValue) {
@@ -67,7 +67,7 @@ struct SettingsView: View {
                     }
                     .padding(.top, ChimpSpacing.s)
 
-                    sectionLabel("More")
+                    ChimpSectionLabel("More")
                         .padding(.top, ChimpSpacing.sectionGap)
                     ChimpGroupedBox {
                         ChimpSettingsControlRow(title: "Network") {
@@ -88,7 +88,7 @@ struct SettingsView: View {
 
                     #if DESIGN_CATALOG
                     if let onDeveloper {
-                        sectionLabel("Developer")
+                        ChimpSectionLabel("Developer")
                             .padding(.top, ChimpSpacing.sectionGap)
                         ChimpNavigationRow(title: "Design system and admin mode", subtitle: "Debug and Chimp Admin builds only", action: onDeveloper)
                             .padding(.top, ChimpSpacing.s)
@@ -193,14 +193,6 @@ struct SettingsView: View {
         ChimpSegment(value: .yellowBanana, title: "Yellow banana"),
         ChimpSegment(value: .jungleNight, title: "Jungle night"),
     ]
-
-    private func sectionLabel(_ text: LocalizedStringKey) -> some View {
-        Text(text)
-            .chimpFont(.label)
-            .textCase(.uppercase)
-            .foregroundStyle(.chimpTextSecondary)
-            .accessibilityAddTraits(.isHeader)
-    }
 
     private var you: some View {
         HStack(spacing: ChimpSpacing.m) {

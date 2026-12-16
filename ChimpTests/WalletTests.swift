@@ -186,7 +186,7 @@ struct WalletTests {
         let source = ChainWalletDataSource(session: session(cards: [tampered]), chain: chain, oracle: FakeOracle(prices: [:]))
         await #expect(throws: (any Error).self) { try await source.fetchWallet() }
         #expect(!chain.balanceReads.contains(Self.attackerPocket), "Rien n'est lu à l'adresse refusée, même en avance")
-        await #expect(throws: (any Error).self) { try await LocalReceiveDataSource(session: session(cards: [tampered])).fetchReceiveOptions() }
+        await #expect(throws: (any Error).self) { try await LocalReceiveDataSource(session: session(cards: [tampered]), chain: chain).fetchReceiveOptions() }
     }
 
     @Test("Wallet : numéro illisible → « ···· » ; carte sans Pocket → aucun solde")
@@ -496,13 +496,23 @@ struct WalletTests {
 
     // MARK: Recevoir
 
-    @Test("Recevoir : le Main account puis la Pocket de chaque carte connue, noms et couleurs locaux")
+    @Test("Recevoir : le Main account puis le wallet de chaque carte du compte, même liée depuis un autre téléphone")
     @MainActor func receiveAddresses() async throws {
-        let withoutPocket = SavedCard(publicKey: Self.otherKey.hex, chip: "infineon2Go", tokenID: nil, pocket: nil, name: nil, color: nil)
-        let options = try await LocalReceiveDataSource(session: session(cards: [Self.savedCard, withoutPocket])).fetchReceiveOptions()
+        let otherPocket = "CALWOI2Z6NZ5ULEYRXZZTN7M35CMWMS6YJXTQTVPIOQXKEKWKTVELEMX"
+        let chain = FakeWalletChain()
+        chain.members = [Self.otherKey, Self.cardKey]
+        chain.pockets = [Self.otherKey: otherPocket]
+        // Seule la carte Banana est connue du téléphone ; l'autre a été liée ailleurs.
+        let options = try await LocalReceiveDataSource(session: session(cards: [Self.savedCard]), chain: chain).fetchReceiveOptions()
         #expect(options.network == .testnet)
-        #expect(options.drawers.map(\.address) == [Self.account, Self.pocket])
+        #expect(options.drawers.map(\.address) == [Self.account, otherPocket, Self.pocket], "Dans l'ordre du contrat, comme le Wallet")
         #expect(options.drawers.last?.kind == .card(name: "Banana", color: .banana))
+        #expect(chain.pocketLookups == [Self.otherKey], "Une Pocket gardée au téléphone n'est pas redemandée")
+
+        let model = ReceiveViewModel(dataSource: LocalReceiveDataSource(session: session(cards: [Self.savedCard]), chain: chain))
+        await model.load()
+        #expect(model.sections.map(\.group) == [.main, .cards])
+        #expect(model.sections.last?.drawers.count == 2)
     }
 }
 

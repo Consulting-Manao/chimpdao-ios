@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 
 /// ViewModel de Recevoir (D1) : charge les tiroirs et leurs adresses, gère le choix du tiroir,
 /// la copie et les états. Ne fait aucun calcul crypto et ne connaît que le protocole `ReceiveDataSource`.
@@ -19,12 +20,33 @@ final class ReceiveViewModel {
         let icon: ChimpDrawerIcon
         /// « Main account », « Jungle's wallet ».
         let title: String
-        /// Sous-titre dans la feuille de choix.
-        let spendRule: String
+        /// La section de la feuille de choix où il est rangé.
+        let group: Group
         /// Adresse complète : copiée, partagée, dans le QR.
         let address: String
         /// Adresse raccourcie pour la pilule (8 premiers caractères…6 derniers, comme `AddrCopy` du terminal).
         let shortAddress: String
+    }
+
+    /// Les sections de la feuille de choix, dans cet ordre ; chacune dit sa règle une fois, au-dessus de ses tiroirs.
+    enum Group: CaseIterable {
+        case main, cards, fees
+
+        var title: LocalizedStringKey {
+            switch self {
+            case .main: "Main"
+            case .cards: "Cards"
+            case .fees: "Fees"
+            }
+        }
+
+        var rule: LocalizedStringKey {
+            switch self {
+            case .main: "Any of your cards can spend it"
+            case .cards: "Only that card can spend it"
+            case .fees: "Pays your network fees · XLM only"
+            }
+        }
     }
 
     private(set) var phase: Phase = .loading
@@ -62,6 +84,14 @@ final class ReceiveViewModel {
 
     var selectedDrawer: DrawerContent? {
         drawers.first { $0.id == selectedDrawerID } ?? drawers.first
+    }
+
+    /// Les sections non vides de la feuille de choix.
+    var sections: [(group: Group, drawers: [DrawerContent])] {
+        Group.allCases.compactMap { group in
+            let drawers = drawers.filter { $0.group == group }
+            return drawers.isEmpty ? nil : (group, drawers)
+        }
     }
 
     /// Le choix du tiroir n'a de sens que s'il y en a plusieurs.
@@ -167,7 +197,7 @@ final class ReceiveViewModel {
                 id: drawer.id,
                 icon: .main,
                 title: String(localized: "Main account"),
-                spendRule: String(localized: "Any of your cards can spend it"),
+                group: .main,
                 address: address,
                 shortAddress: shortAddress
             )
@@ -176,7 +206,7 @@ final class ReceiveViewModel {
                 id: drawer.id,
                 icon: .card(color, design: drawer.design),
                 title: String(localized: "\(name)'s wallet"),
-                spendRule: String(localized: "Only this card can spend it"),
+                group: .cards,
                 address: address,
                 shortAddress: shortAddress
             )
@@ -185,7 +215,7 @@ final class ReceiveViewModel {
                 id: drawer.id,
                 icon: .fees,
                 title: String(localized: "Fee account"),
-                spendRule: String(localized: "Pays your network fees · XLM only"),
+                group: .fees,
                 address: address,
                 shortAddress: shortAddress
             )
