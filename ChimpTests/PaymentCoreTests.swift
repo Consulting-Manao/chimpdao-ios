@@ -126,6 +126,19 @@ struct PaymentCoreTests {
         try PaymentClient.checkBalance(10_000_000, units: 10_000_000)
     }
 
+    @Test(
+        "Destinataire G absent : refusé avant la carte ; compte ouvert et contrat : acceptés",
+        .enabled(if: ProcessInfo.processInfo.environment["CHIMP_TESTNET"] == "1")
+    )
+    func destinationGate() async throws {
+        let payments = PaymentClient(client: SorobanClient(config: .testnet), config: .testnet)
+        await #expect(throws: PaymentClient.PaymentError.destinationNotOpen) {
+            try await payments.checkDestination(KeyPair.generateRandomKeyPair().accountId, trustline: nil)
+        }
+        try await payments.checkDestination(admin, trustline: nil)
+        try await payments.checkDestination(account, trustline: nil)
+    }
+
     @Test("Marge avant le tap : moins de 20 ledgers devant l'autorisation → à refaire")
     func refreshMargin() {
         #expect(!SorobanAuth.needsRefresh(expirationLedger: 1120, currentLedger: 1000))
@@ -166,13 +179,17 @@ struct PaymentCoreTests {
         #expect(!card.sent.contains { $0.count > 1 && $0[1] == 0x44 })
     }
 
-    @Test("Carte sans PIN actif : le PIN saisi n'est pas envoyé (pas de VERIFY PIN), la carte signe")
-    func noVerifyWithoutActivePIN() async throws {
+    @Test("Une carte a toujours un PIN : sans PIN actif, elle ne signe pas de paiement ; seule une carte attendue (enrôlement) signe avant son SET PIN")
+    func noSignatureWithoutActivePIN() async throws {
         let card = PaymentInfineon(key: k1Key, pinActive: false)
-        let signed = try await ChipSigning.sign(card, digests: [digest], acceptedKeys: [k1Key], pin: "1234")
-        #expect(signed.signatures.count == 1)
-        #expect(!card.sent.contains { $0.count > 1 && $0[1] == 0x44 })
-        #expect(card.sent.last?.hexString == "0018010020" + digest.hexString + "00")
+        await #expect(throws: ChipError.pinNotSet) {
+            try await ChipSigning.sign(card, digests: [digest], acceptedKeys: [k1Key], pin: "1234")
+        }
+        #expect(!card.sent.contains { $0.count > 1 && ($0[1] == 0x44 || $0[1] == 0x18) }, "Ni PIN ni signature")
+
+        let fresh = PaymentInfineon(key: k1Key, pinActive: false)
+        let signed = try await ChipSigning.sign(fresh, digests: [digest], expectedKey: k1Key, pin: nil)
+        #expect(signed.count == 1)
     }
 
     // MARK: « Check again »

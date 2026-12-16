@@ -40,8 +40,8 @@ struct ChangePINTests {
         #expect(card.sent.last?.hexString == "004200000a0431323334043536373808")
     }
 
-    @Test("Autre carte ou carte sans PIN : aucun PIN ne lui est envoyé")
-    func refusedWithoutSendingPIN() async {
+    @Test("Autre carte : aucun PIN ne lui est envoyé ; carte sans PIN (déblocage interrompu) : elle reçoit le nouveau par SET PIN")
+    func refusedWithoutSendingPIN() async throws {
         let otherKey = try! ChipPublicKey(Data([0x04]) + Data(repeating: 7, count: 64))
         let other = ChangePINCard(key: otherKey, pinActive: true, pin: "1234")
         await #expect(throws: ChipError.wrongCard) {
@@ -50,10 +50,10 @@ struct ChangePINTests {
         #expect(!other.sent.contains { $0.prefix(2) == Data([0x00, 0x42]) })
 
         let noPIN = ChangePINCard(key: key, pinActive: false, pin: nil)
-        await #expect(throws: ChipError.pinNotSet) {
-            try await ChipSigning.changePIN(noPIN, expectedKey: key, currentPIN: "1234", newPIN: "5678")
-        }
-        #expect(!noPIN.sent.contains { $0.prefix(2) == Data([0x00, 0x42]) })
+        let puk = try await ChipSigning.changePIN(noPIN, expectedKey: key, currentPIN: "0000", newPIN: "5678")
+        #expect(puk == Self.puk)
+        #expect(!noPIN.sent.contains { $0.prefix(2) == Data([0x00, 0x42]) }, "Pas de CHANGE PIN : le PIN actuel tapé n'existe pas")
+        #expect(noPIN.sent.last == (try Infineon2Go.setPINAPDU(pin: "5678")))
     }
 
     @Test("PIN actuel faux : la carte répond 63 Cx, rien n'a changé")
@@ -162,6 +162,15 @@ struct ChangePINTests {
         await other.checkNewPIN()
         #expect(other.screen == .current)
         #expect(other.recoveryResult == .oldPINStillActive(triesLeft: 2))
+
+        // Carte sans PIN (déblocage interrompu) dont le premier PIN s'est perdu : elle n'en a toujours pas, on recommence.
+        let stillNone = PINSigner(result: .failure(ChangePINOutcomeUnknown(underlying: .transport("lost"))), verify: .pinNotSet)
+        let fresh = ChangePINModel(card: card, signer: stillNone)
+        typed(fresh)
+        await fresh.scan()
+        await fresh.checkNewPIN()
+        #expect(fresh.screen == .current)
+        #expect(fresh.recoveryResult == .stillNoPIN)
     }
 }
 
@@ -190,6 +199,9 @@ private final class ChangePINCard: APDUTransport, @unchecked Sendable {
         if apdu.prefix(2) == Data([0x00, 0x16]) {
             if dropOnKeyInfo { throw ChipError.transport("Tag connection lost") }
             return ok(Data(count: 8) + key.bytes)
+        }
+        if apdu.prefix(2) == Data([0x00, 0x40]), !pinActive {
+            return ok(Data([0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF]))
         }
         if apdu.prefix(2) == Data([0x00, 0x42]) {
             if dropOnChange { throw ChipError.transport("Tag connection lost") }

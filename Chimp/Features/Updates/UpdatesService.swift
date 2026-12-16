@@ -60,8 +60,7 @@ struct ChainUpdatesService: UpdatesService {
 
     @MainActor
     private func fee() async throws -> FeeAccount {
-        guard let main else { throw FeeAccountError.noAccount }
-        return try await payer(main)
+        try await FeeAccounts.account(of: main, payer)
     }
 }
 

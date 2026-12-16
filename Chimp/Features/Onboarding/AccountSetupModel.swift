@@ -464,6 +464,7 @@ final class AccountSetupModel {
         case .transport, .sessionFailed: .cardMoved
         case .multipleTags: .multipleCards
         case .wrongCard: .wrongCard
+        case .pinNotSet: .noPIN
         default: .readFailed
         }
     }

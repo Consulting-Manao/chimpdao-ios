@@ -1,12 +1,19 @@
 import Foundation
 
+/// Le compte de frais du Main ouvert sur ce téléphone : c'est lui qui paie ce que fait l'écran. Sans réseau : au
+/// moment de l'envoi, une lecture ratée ici laisserait une signature déjà donnée en attente.
+extension FeeAccounts {
+    @MainActor
+    static func account(of main: String?, _ payer: FeePayer) async throws -> FeeAccount {
+        guard let main else { throw FeeAccountError.noAccount }
+        return try await payer(main)
+    }
+}
+
 extension AppSession {
-    /// Le compte de frais du Main ouvert sur ce téléphone : c'est lui qui paie ce que fait l'écran. Sans réseau : au
-    /// moment de l'envoi, une lecture ratée ici laisserait une signature déjà donnée en attente.
     @MainActor
     func feeAccount(_ payer: FeePayer) async throws -> FeeAccount {
-        guard let main = wallet.account?.address else { throw FeeAccountError.noAccount }
-        return try await payer(main)
+        try await FeeAccounts.account(of: wallet.account?.address, payer)
     }
 }
 

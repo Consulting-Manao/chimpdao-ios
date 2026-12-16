@@ -4,14 +4,16 @@ import SwiftUI
 struct UnlockCardScreen: View {
     @State private var model: UnlockCardModel
     let onExit: () -> Void
+    let onRemove: () -> Void
 
-    init(card: PINCard, onExit: @escaping () -> Void) {
+    init(card: PINCard, onExit: @escaping () -> Void, onRemove: @escaping () -> Void) {
         _model = State(initialValue: UnlockCardModel.live(card: card))
         self.onExit = onExit
+        self.onRemove = onRemove
     }
 
     var body: some View {
-        UnlockCardFlowView(model: model, onExit: onExit)
+        UnlockCardFlowView(model: model, onExit: onExit, onRemove: onRemove)
             .toolbar(.hidden, for: .navigationBar)
     }
 }
@@ -21,6 +23,8 @@ struct UnlockCardScreen: View {
 struct UnlockCardFlowView: View {
     @Bindable var model: UnlockCardModel
     let onExit: () -> Void
+    /// Carte bloquée pour de bon : la retirer du compte (« I lost a card », une autre carte ou une passkey signe).
+    var onRemove: (() -> Void)?
 
     @FocusState private var isCodeFocused: Bool
 
@@ -194,12 +198,17 @@ struct UnlockCardFlowView: View {
                 .chimpFont(.displayL)
                 .foregroundStyle(.chimpTextPrimary)
                 .accessibilityAddTraits(.isHeader)
-            Text("The card has no tries left, and no code can open it now. Its PIN can't be used again.")
+            Text("The card has no tries left, and no code can open it now. Money in its own wallet can't be spent any more. Remove it from your account so it can't be used.")
                 .chimpFont(.bodyL)
                 .lineSpacing(4)
                 .foregroundStyle(.chimpTextSecondary)
             Spacer(minLength: ChimpSpacing.l)
-            ChimpButton("Done", action: onExit)
+            if let onRemove {
+                ChimpButton("Remove this card", action: onRemove)
+                ChimpButton("Not now", kind: .secondary, action: onExit)
+            } else {
+                ChimpButton("Done", action: onExit)
+            }
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, ChimpSpacing.xxl)

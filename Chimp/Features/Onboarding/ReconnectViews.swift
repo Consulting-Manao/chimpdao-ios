@@ -162,7 +162,7 @@ struct WelcomeBackView: View {
             .scrollBounceBehavior(.basedOnSize)
             .scrollDismissesKeyboard(.interactively)
             ChimpButton("Let's swing", action: onFinish)
-                .disabled(!model.canSave)
+                .disabled(!model.canSave || !model.signersSettled)
                 .padding(.horizontal, ChimpSpacing.xxl)
                 .padding(.top, ChimpSpacing.ml)
                 .padding(.bottom, ChimpSpacing.l)

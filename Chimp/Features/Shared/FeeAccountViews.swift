@@ -5,6 +5,8 @@ import UIKit
 /// ce téléphone), une phrase. Montré pendant l'attente d'une naissance et d'un ajout de passkey.
 struct FeeAccountFundingView: View {
     let address: String
+    /// Ce que l'attente a lu de ce compte (`waitForFunds`) ; rien tant qu'il n'existe pas sur le réseau.
+    private var state: FeeAccountState? { FeeFundingProgress.shared.states[address] }
 
     var body: some View {
         VStack(spacing: ChimpSpacing.m) {
@@ -21,7 +23,7 @@ struct FeeAccountFundingView: View {
                 .padding(.top, ChimpSpacing.sm)
             HStack(spacing: ChimpSpacing.sm) {
                 ProgressView()
-                Text("Waiting for your XLM…")
+                Text(state.map { "Received \(feeXLM($0.balance)) of \(FeeAccount.activationXLM) XLM" } ?? "Waiting for your XLM…")
                     .chimpFont(.bodyM)
                     .foregroundStyle(.chimpTextSecondary)
             }
@@ -71,7 +73,7 @@ struct FeeSetupSheet: View {
                 .foregroundStyle(.chimpTextPrimary)
                 .padding(.top, ChimpSpacing.m)
                 .accessibilityAddTraits(.isHeader)
-            Text("Your network fees now come from your own fee account. Set it up, then send it \(FeeAccount.activationXLM) XLM.")
+            Text("Your network fees now come from your own fee account. Set it up, then, if it's new, send it \(FeeAccount.activationXLM) XLM.")
                 .chimpFont(.bodyL)
                 .lineSpacing(4)
                 .multilineTextAlignment(.center)
@@ -263,7 +265,7 @@ struct FeeAccountSettingsView: View {
                             .multilineTextAlignment(.leading)
                             .padding(.top, ChimpSpacing.l)
                     } else {
-                        Text("Set it up, then send it \(FeeAccount.activationXLM) XLM.")
+                        Text("Set it up, then, if it's new, send it \(FeeAccount.activationXLM) XLM.")
                             .chimpFont(.bodyM)
                             .foregroundStyle(.chimpTextSecondary)
                             .padding(.top, ChimpSpacing.sm)

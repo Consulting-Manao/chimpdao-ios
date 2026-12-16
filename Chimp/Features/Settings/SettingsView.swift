@@ -383,8 +383,8 @@ struct SettingsView: View {
             return "A payment is still being checked. Open Send to see how it ended, then you can disconnect."
         }
         return model.hasSeveralAccounts
-            ? "I only close this account on this phone. Your money stays on its cards, promise. Your other accounts stay open. Tap any card of this account to come back."
-            : "I only close your account on this phone. Your money stays on your cards, promise. Tap any card of your account to come back."
+            ? "I only close this account on this phone. Your money stays on Stellar, promise. Your other accounts stay open. Come back with any card or passkey of this account."
+            : "I only close your account on this phone. Your money stays on Stellar, promise. Come back with any card or passkey of your account."
     }
 
     // MARK: Erase everything on this phone
@@ -396,7 +396,7 @@ struct SettingsView: View {
     private var eraseMessage: LocalizedStringKey {
         model.hasPendingPayment
             ? "A payment is still being checked. Open Send to see how it ended, then you can erase."
-            : "Your account, names, colours and history leave this phone, for good. Your money stays on your cards. To come back, tap a card of your account. A card that was added to an account may need one of the account's other cards to find it again."
+            : "Your account, names, colours and history leave this phone, for good. Your money stays on Stellar. To come back, use any card or passkey of your account; your fee account comes back with the passkey. A card that was added to an account may need one of the account's other cards to find it again."
     }
 
     // MARK: Prénom
@@ -474,7 +474,7 @@ struct AccountsSheet: View {
                 .padding(.bottom, ChimpSpacing.m)
             }
             .scrollBounceBehavior(.basedOnSize)
-            ChimpySays(text: "I only forget this phone. Your money stays on your cards, promise.", pose: .unsure)
+            ChimpySays(text: "I only forget this phone. Your money stays on Stellar, promise.", pose: .unsure)
             ChimpButton(disconnectTitle, kind: .destructive, action: model.disconnectFromAccounts)
             .padding(.top, ChimpSpacing.m)
             .padding(.bottom, ChimpSpacing.l)

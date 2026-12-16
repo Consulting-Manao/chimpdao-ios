@@ -24,12 +24,11 @@ enum StellarError: Error, Equatable {
     case signatureRejected(String)
 
     /// `isStaleFootprint` du terminal : l'écriture réelle a dépassé l'empreinte déclarée (un ledger s'est fermé entre
-    /// la simulation et l'envoi). Une nouvelle simulation suffit.
+    /// la simulation et l'envoi). Une nouvelle simulation suffit, mais seulement si l'envoi a été refusé : une
+    /// transaction incluse puis échouée a consommé sa séquence, la rejouer finirait en `tx_bad_seq` et cacherait l'erreur.
     var isStaleFootprint: Bool {
-        switch self {
-        case .transactionFailed(_, let detail), .submitFailed(let detail): detail.contains("exceeds amount specified")
-        default: false
-        }
+        guard case .submitFailed(let detail) = self else { return false }
+        return detail.contains("exceeds amount specified")
     }
 
     /// `isContractTrap` du terminal (`lib/errors.ts`) : le contrat a refusé, par opposition à une panne réseau.

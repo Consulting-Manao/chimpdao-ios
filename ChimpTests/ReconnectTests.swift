@@ -37,7 +37,7 @@ struct ReconnectTests {
         #expect(!other.sent.contains { $0.count > 1 && $0[1] == 0x44 })
 
         let noPIN = PINInfineon(key: key, pinActive: false, pin: nil)
-        await #expect(throws: ChipError.pinUnsupported) { try await ChipSigning.verifyPIN(noPIN, expectedKey: self.key, pin: "1234") }
+        await #expect(throws: ChipError.pinNotSet) { try await ChipSigning.verifyPIN(noPIN, expectedKey: self.key, pin: "1234") }
         #expect(!noPIN.sent.contains { $0.count > 1 && $0[1] == 0x44 })
 
         let short = PINInfineon(key: key, pinActive: true, pin: "1234")
@@ -82,6 +82,7 @@ struct ReconnectTests {
 
         #expect(reconnect.asksFirstName && reconnect.asksCard)
         #expect(!reconnect.canSave)
+        #expect(!reconnect.signersSettled, "Compte inconnu : « Let's swing » attend la lecture des autres signataires")
         reconnect.firstName = " Barth "
         reconnect.cardName = "Jungle"
         reconnect.cardColor = .leaf

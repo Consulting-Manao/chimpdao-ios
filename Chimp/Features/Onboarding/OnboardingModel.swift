@@ -91,6 +91,8 @@ struct OnboardingProblem: Equatable {
         case duoxNotSupported
         /// La carte est liée à un compte dont le code n'est pas celui d'un compte ChimpDAO : refusé, rien n'est ouvert.
         case unrecognisedAccount
+        /// Carte à PIN qui n'en a pas : elle ne signe rien avant d'en recevoir un (« Change PIN »).
+        case noPIN
     }
 
     /// Une DUOX refusée sur ce réseau (`NetworkFeatures.duoxCards`), sinon `nil`.

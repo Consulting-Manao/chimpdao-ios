@@ -88,6 +88,10 @@ final class ReconnectModel {
     /// La liste n'a pas pu être lue : on le dit plutôt que de se taire.
     private(set) var otherSignersUnread = false
 
+    /// L'avertissement est tranché : lu, en échec (la bannière le dit), ou sans objet pour un compte déjà connu. Le
+    /// bouton « Let's swing » attend, pour qu'on n'ouvre pas le compte avant de savoir qui d'autre le dépense.
+    var signersSettled: Bool { otherSigners != nil || otherSignersUnread || session.wallet.knownAccount(account) != nil }
+
     func loadOtherSigners() async {
         guard session.wallet.knownAccount(account) == nil else { return }
         let config = session.config

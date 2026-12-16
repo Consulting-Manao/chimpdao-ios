@@ -53,15 +53,13 @@ struct SendErrorTests {
         #expect(!card.sent.contains { $0.count > 1 && ($0[1] == 0x44 || $0[1] == 0x18) })
     }
 
-    @Test("readOrSign, carte sans PIN : signe dans le même tap, sans VERIFY PIN")
+    @Test("readOrSign, carte à PIN sans PIN (déblocage interrompu) : refusée, rien n'est signé")
     func readOrSignWithoutPIN() async throws {
         let card = FakeInfineon(key: k1Key, pinActive: false)
-        let result = try await ChipSigning.readOrSign(card, digests: [digest], acceptedKeys: [r1Key, k1Key])
-        guard case .signed(let signed) = result else { Issue.record("expected signed"); return }
-        #expect(signed.card.publicKey == k1Key)
-        #expect(signed.signatures.count == 1)
-        #expect(!card.sent.contains { $0.count > 1 && $0[1] == 0x44 })
-        #expect(card.sent.last?.hexString == "0018010020" + digest.hexString + "00")
+        await #expect(throws: ChipError.pinNotSet) {
+            try await ChipSigning.readOrSign(card, digests: [digest], acceptedKeys: [r1Key, k1Key])
+        }
+        #expect(!card.sent.contains { $0.count > 1 && ($0[1] == 0x44 || $0[1] == 0x18) })
     }
 
     @Test("readOrSign, carte refusée : refus avec sa clé, aucune commande après la lecture")
@@ -191,6 +189,17 @@ struct SendErrorTests {
     }
 
     // MARK: Vrai service : second tap limité à la carte lue
+
+    @Test("Compte de frais pas prêt, ou destinataire fermé, avant le tap : la phrase propre, jamais « vérifiez la connexion »")
+    func preparationMessages() {
+        let drawer = SendDrawer(id: "main", kind: .main, address: "CDU45A6K2WTMLRDUEQ7SXGOUICJVRWSLZCYPLWB7W6FVQLD7LPNRVVFR", balances: [.xlm: 10], usesPin: true)
+        let offline = SendFlowModel.preparationMessage(for: URLError(.notConnectedToInternet), drawer: drawer)
+        let causes: [Error] = [
+            FeeAccountError.notFunded("G"), FeeAccountError.cannotPay("G"), FeeAccountError.needsPasskey, FeeAccountError.noPRF,
+            FeeAccountError.notSetUp, PaymentClient.PaymentError.destinationNotOpen, PaymentClient.PaymentError.noTrustline(code: "USDC"),
+        ]
+        for cause in causes { #expect(SendFlowModel.preparationMessage(for: cause, drawer: drawer) != offline, "\(cause)") }
+    }
 
     @Test("ChainSendService.sign : `onlyCard` réduit les cartes acceptées à la carte lue, jamais hors du compte")
     func chainSignOnlyCard() async throws {

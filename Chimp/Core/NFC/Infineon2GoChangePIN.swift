@@ -39,14 +39,23 @@ struct ChangePINOutcomeUnknown: Error, Equatable {
 
 extension ChipSigning {
     /// Changer le PIN, dans une seule session NFC : lecture de la clé (SELECT → GET KEY INFO : bonne carte ? PIN actif ?)
-    /// → SELECT → CHANGE PIN. Une autre carte, une DUOX ou une carte sans PIN ne reçoivent **aucun** PIN.
+    /// → SELECT → CHANGE PIN. Une autre carte ou une DUOX ne reçoivent **aucun** PIN.
+    ///
+    /// Une Infineon **sans** PIN (déblocage interrompu) reçoit le nouveau par SET PIN, sans le PIN actuel qu'elle n'a pas :
+    /// c'est le chemin que les paiements indiquent quand ils la refusent (`pinNotSet`).
     /// Renvoie le nouveau PUK. Si la réponse à CHANGE PIN se perd : `ChangePINOutcomeUnknown`.
     static func changePIN(_ transport: some APDUTransport, expectedKey: ChipPublicKey, currentPIN: String, newPIN: String) async throws -> Data {
         let apdu = try Infineon2Go.changePINAPDU(current: currentPIN, new: newPIN)
         let card = try await ChipDetector.readKey(transport)
         guard card.publicKey == expectedKey else { throw ChipError.wrongCard }
         guard card.kind == .infineon2Go else { throw ChipError.pinUnsupported }
-        guard card.pinActive else { throw ChipError.pinNotSet }
+        guard card.pinActive else {
+            do {
+                return try await Infineon2Go.setPIN(transport, pin: newPIN)
+            } catch {
+                throw ChangePINOutcomeUnknown(underlying: error as? ChipError ?? .transport(error.localizedDescription))
+            }
+        }
         _ = try Infineon2Go.parseSelect(try await transport.send(Infineon2Go.selectAPDU))
         let response: APDUResponse
         do {

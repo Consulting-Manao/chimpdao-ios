@@ -205,6 +205,12 @@ struct SwapFlowTests {
         #expect(SwapFlowModel.preparationIssue(for: SwapError.implausibleQuote) == .implausibleQuote)
     }
 
+    @Test("Compte de frais pas prêt : sa phrase, pas « vérifiez la connexion »")
+    func feeAccountNotReady() {
+        #expect(SwapFlowModel.preparationIssue(for: FeeAccountError.notFunded("G")) != .other)
+        #expect(VaultFlowModel.preparationIssue(for: FeeAccountError.cannotPay("G")) != .other)
+    }
+
     @Test("Solde insuffisant : signalé, vérification impossible")
     func insufficientBalance() async {
         let (model, _) = await model()

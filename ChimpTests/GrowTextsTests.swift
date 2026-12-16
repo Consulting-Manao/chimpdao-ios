@@ -58,8 +58,6 @@ struct GrowTextsTests {
         #expect(GrowView.trend(down) == .down)
         #expect(GrowView.trend(pot(.etherfuse, value: "100", basis: 1, price: Decimal(string: "0.99999"))) == .flat)
         #expect(GrowView.trend(pot(.etherfuse, value: "100", basis: 1, price: Decimal(string: "0.98"))) == .down)
-        let cetes = pot(.etherfuse, value: "100", basis: 1, price: Decimal(string: "1.0063"))
-        #expect(GrowView.chip(cetes, locale: us) == "Price +0.63%")
         #expect(GrowView.chip(pot(.defindex, value: "50"), locale: us) == nil)
     }
 

@@ -146,6 +146,7 @@ struct CardReadingView: View {
         case .notInAnAccount: "This card isn't in an account yet. Tap a card that already has one."
         case .alreadyOpen: "That card belongs to the account you're in. Tap a card of the other account."
         case .unrecognisedAccount: "This card is linked to an account that isn't a ChimpDAO account. Don't send money to it, and ask whoever gave you the card. Nothing was opened."
+        case .noPIN: "This card has no PIN, so it won't sign. Open the card and choose Change PIN: any four digits work as the current one. Nothing was sent."
         case .duoxNotSupported: "This card is an NXP DUOX. ChimpDAO doesn't take DUOX cards yet: use an Infineon card for now. Nothing was sent."
         }
     }

@@ -110,6 +110,9 @@ final class ChainSendService: SendService {
         guard let token = try SACClient.stellarAssets(config: config).first(where: { $0.code == draft.asset.code })?.contract else {
             throw SendServiceError.unknownDrawer(draft.asset.code)
         }
+        try await payments.checkDestination(
+            draft.recipient.address, trustline: draft.asset == .usdc ? Asset(canonicalForm: "USDC:\(config.usdcIssuer)") : nil
+        )
         let payment: PreparedPayment
         switch draft.drawer.kind {
         case .main:

@@ -53,6 +53,9 @@ struct ChipKeyInfo: Equatable, Sendable {
     let pinActive: Bool
 
     var curve: ChipCurve { kind.curve }
+
+    /// Une puce à PIN qui n'en a pas (déblocage interrompu, carte jamais configurée) : elle ne signe rien avant d'en avoir un.
+    var lacksPIN: Bool { kind == .infineon2Go && !pinActive }
 }
 
 /// Erreurs de lecture ou de signature d'une puce. Aucune n'est avalée : elles remontent jusqu'à l'écran.
@@ -103,9 +106,9 @@ enum ChipError: Error, Equatable, Sendable {
     case pinRequired
     /// Infineon : SET PIN refusé d'avance, la carte a déjà un PIN (rien n'a été envoyé).
     case pinAlreadySet
-    /// SET PIN demandé à une puce qui n'a pas de PIN (DUOX).
-    /// CHANGE PIN sur une carte qui n'a pas encore de PIN (`69 85`) : rien n'a changé.
+    /// Carte à PIN qui n'en a pas : refusée avant toute signature, ou CHANGE PIN répondu `69 85`. Rien n'a changé.
     case pinNotSet
+    /// SET PIN demandé à une puce qui n'a pas de PIN (DUOX).
     case pinUnsupported
     #if CHIMP_ADMIN
     /// Mode admin : génération refusée, la carte a déjà une clé n°1.

@@ -1,6 +1,7 @@
 import CryptoKit
 import Synchronization
 import Foundation
+import Observation
 import Security
 import stellarsdk
 
@@ -61,6 +62,7 @@ enum FeeAccountError: Error, Equatable, LocalizedError {
     case onlyReserve(String)
     /// La destination d'une fusion n'est pas un compte G, ou c'est le compte de frais lui-même.
     case notAnAddress
+    case contractAddress
     /// Ce téléphone ne le connaît pas, et aucune passkey du Main n'y est (ou Face ID fermé) : « Set up » le règle.
     case notSetUp
 
@@ -92,6 +94,8 @@ enum FeeAccountError: Error, Equatable, LocalizedError {
             "Set up your fee account first, from the Wallet."
         case .notAnAddress:
             "That isn't a Stellar wallet address. It starts with G and has 56 characters."
+        case .contractAddress:
+            "That's a contract address, like your Main. Closing needs a classic wallet address (G…)."
         case .onlyReserve(let address):
             "This fee account holds only the 1 XLM the network locks, which can't pay to move itself. Send 0.01 XLM to \(address), then try again."
         case .aboveCap(let fee, let cap):
@@ -308,6 +312,14 @@ struct FeeAccounts {
     }
 }
 
+/// Dernier état lu par `waitForFunds`, pour que l'écran d'attente dise ce qui est arrivé (« Received 2 of 5 XLM »)
+/// sans une seconde lecture du réseau.
+@MainActor @Observable
+final class FeeFundingProgress {
+    static let shared = FeeFundingProgress()
+    var states: [String: FeeAccountState] = [:]
+}
+
 extension SorobanClient {
     /// L'état du compte de frais, `nil` s'il n'existe pas encore.
     func feeAccountState(_ address: String) async throws -> FeeAccountState? {
@@ -327,7 +339,12 @@ extension SorobanClient {
         if let request = config.friendbotRequest(for: address) {
             Task.detached { _ = try? await URLSession.shared.data(for: request) }
         }
-        repeat { try await Task.sleep(for: poll) } while (try? await feeAccountState(address))??.isReady != true
+        while true {
+            try await Task.sleep(for: poll)
+            guard let state = try? await feeAccountState(address) else { continue }
+            await MainActor.run { FeeFundingProgress.shared.states[address] = state }
+            if state.isReady { return }
+        }
     }
 
     /// La source d'une transaction payée par `fee` : un compte qui n'existe pas est un compte à financer, pas une panne.
@@ -360,6 +377,7 @@ extension SorobanClient {
     /// rendre les XLM d'une création jamais finie, à fermer le compte de frais (Settings), et à le passer à une autre
     /// passkey avant qu'on retire la sienne. Jamais vers une plateforme d'échange : beaucoup ne créditent pas une fusion.
     func mergeFeeAccount(_ fee: FeeAccount, into destination: String) async throws -> String {
+        if destination.hasPrefix("C") { throw FeeAccountError.contractAddress }
         guard (try? KeyPair(accountId: destination)) != nil, destination != fee.address else { throw FeeAccountError.notAnAddress }
         guard let state = try await feeAccountState(fee.address) else { throw FeeAccountError.notFunded(fee.address) }
         // Une transaction classique coûte ce qu'elle déclare, `classicOperationFee` par opération, pris sur ce qui

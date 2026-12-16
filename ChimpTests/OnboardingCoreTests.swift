@@ -385,7 +385,8 @@ struct OnboardingCoreTests {
 
     @Test("Empreinte trop petite (« exceeds amount specified ») : reconnue pour la seule nouvelle tentative")
     func staleFootprint() {
-        #expect(StellarError.transactionFailed(hash: "h", detail: "operation byte-write resources exceeds amount specified").isStaleFootprint)
+        #expect(StellarError.submitFailed("operation byte-write resources exceeds amount specified").isStaleFootprint)
+        #expect(!StellarError.transactionFailed(hash: "h", detail: "operation byte-write resources exceeds amount specified").isStaleFootprint, "incluse : la séquence est consommée")
         #expect(!StellarError.transactionFailed(hash: "h", detail: "Error(Contract, #201)").isStaleFootprint)
         #expect(!StellarError.notConfirmed(hash: "h").isStaleFootprint)
     }

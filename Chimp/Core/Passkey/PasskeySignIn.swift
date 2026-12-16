@@ -70,23 +70,21 @@ struct PasskeySignIn {
         let assertion = try await authenticator.assertion(
             challenge: PasskeyAccountBirth.randomSalt(), allowedCredentialIDs: [], prf: FeeKey.prfInput
         )
-        let fee = try assertion.prfOutput.map { try FeeKey.keyPair(seed: FeeKey.seed(prf: $0)) }
+        let fees = FeeAccounts(config: config, authenticator: authenticator)
+        let fee = try assertion.prfOutput.map { try fees.derive(prf: $0) }
 
         // 2 et 3. La poignée, puis le compte qu'elle nomme.
-        let account = try Self.account(ofUserHandle: assertion.userHandle, feeAccount: fee?.accountId, network: client.network)
+        let account = try Self.account(ofUserHandle: assertion.userHandle, feeAccount: fee?.address, network: client.network)
 
         // 4. La chaîne tranche.
         let listed = try await client.isDeployed(account) ? try await accounts.passkeys(account: account, source: try config.readAccount()) : []
         guard let signer = listed.first(where: { $0.credentialID == assertion.credentialID }) else {
             // Même s'il ne tient que sa réserve : l'écran dit alors comment la débloquer, au lieu d'un « pas sur ce compte ».
-            if let fee, let state = try await client.feeAccountState(fee.accountId) {
-                return .strandedFees(
-                    account: account, credential: assertion.credentialID, fee: FeeAccount(keyPair: fee, network: config.network), state: state
-                )
+            if let fee, let state = try await client.feeAccountState(fee.address) {
+                return .strandedFees(account: account, credential: assertion.credentialID, fee: fee, state: state)
             }
             throw PasskeySignInError.notOnThatAccount(account: account)
         }
-        let fees = FeeAccounts(config: config, authenticator: authenticator)
         // Un compte de frais déjà connu ici reste celui qui paie : celui d'une autre passkey serait vide.
         if let prf = assertion.prfOutput, fees.known(for: account) == nil {
             _ = try fees.remember(prf: prf, credential: assertion.credentialID, for: account)

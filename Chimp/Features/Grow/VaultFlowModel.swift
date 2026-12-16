@@ -473,7 +473,8 @@ final class VaultFlowModel {
     }
 
     static func preparationIssue(for error: Error) -> PreparationIssue {
-        switch error {
+        if let wording = FeeAccountError.wording(error) { return .passkey(wording) }
+        return switch error {
         case VaultServiceError.priceMoved, YieldError.belowMinimum: .priceMoved
         case PaymentClient.PaymentError.insufficientBalance, YieldError.insufficientBalance: .insufficientBalance
         case let error as PasskeyError: .passkey(error.approvalMessage)

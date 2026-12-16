@@ -65,7 +65,7 @@ final class SwapFlowModel {
         case protocolUnavailable
         /// L'émetteur a gelé cet actif dans ce tiroir (relu juste avant de signer).
         case frozen(SendAsset)
-        /// La passkey n'a pas approuvé : la phrase à montrer.
+        /// La passkey n'a pas approuvé, ou le compte de frais n'est pas prêt : la phrase à montrer.
         case passkey(String)
         /// Réseau, serveur, refus inattendu.
         case other
@@ -491,7 +491,8 @@ final class SwapFlowModel {
     }
 
     static func preparationIssue(for error: Error) -> PreparationIssue {
-        switch error {
+        if let wording = FeeAccountError.wording(error) { return .passkey(wording) }
+        return switch error {
         case SwapError.slippageExceeded, SwapError.deadlineExpired: .priceMoved
         case SwapError.noRoute, SwapError.insufficientLiquidity: .noRoute
         case SwapError.implausibleQuote: .implausibleQuote

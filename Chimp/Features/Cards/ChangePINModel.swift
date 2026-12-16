@@ -58,6 +58,8 @@ final class ChangePINModel {
     enum RecoveryResult: Equatable {
         /// L'ancien PIN est toujours le bon : rien n'a changé.
         case oldPINStillActive(triesLeft: Int)
+        /// La carte n'avait pas de PIN, et le nouveau ne l'a pas atteinte.
+        case stillNoPIN
     }
 
     static let pinLength = 4
@@ -228,6 +230,10 @@ final class ChangePINModel {
             screen = .current
         } catch ChipError.pinLocked {
             restartFromCurrent(state: .blocked)
+        } catch ChipError.pinNotSet {
+            // Carte sans PIN dont le SET PIN n'est pas arrivé : rien n'a changé, on recommence depuis le début.
+            recoveryResult = .stillNoPIN
+            restartFromCurrent(state: .entering)
         } catch let error as ChipError {
             problem = ChangePINProblem(kind: .card(AccountSetupModel.problemKind(for: error)), technicalDetails: OnboardingModel.details(error))
         } catch {

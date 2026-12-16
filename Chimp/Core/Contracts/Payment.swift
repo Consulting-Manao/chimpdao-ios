@@ -23,9 +23,15 @@ struct PaymentClient {
         case insufficientBalance(held: Decimal)
         /// Solde illisible : on ne dépense jamais sur un solde inconnu (« fail-closed »).
         case balanceUnknown
+        /// Le compte G destinataire n'existe pas : le SAC ne le crée pas, le transfert échouerait après la carte.
+        case destinationNotOpen
+        /// Le destinataire n'a pas de ligne de confiance vers l'émetteur de cet actif : le transfert échouerait après la carte.
+        case noTrustline(code: String)
 
         var errorDescription: String? {
             switch self {
+            case .destinationNotOpen: "That address isn't open on Stellar yet. Send it at least 1 XLM first."
+            case .noTrustline(let code): "That wallet can't receive \(code) yet: it has no \(code) trustline."
             case .insufficientBalance(let held): "Insufficient balance (\(held) units held)."
             case .balanceUnknown: "The balance couldn't be read, so nothing was signed."
             }
@@ -52,6 +58,28 @@ struct PaymentClient {
             entry: declared.entry, digest: declared.digest, expirationLedger: declared.expirationLedger,
             preparedAtLedger: declared.preparedAtLedger, approvers: try await approvers
         )
+    }
+
+    /// Avant le tap : le compte G destinataire (une adresse M se lit par son G ; un contrat n'a rien à vérifier) existe-t-il, et
+    /// a-t-il une ligne de confiance vers `asset` (`nil` pour XLM) ? Une seule lecture du ledger. Une panne de lecture remonte
+    /// telle quelle : jamais prise pour « absent ».
+    func checkDestination(_ destination: String, trustline asset: Asset?) async throws {
+        guard !destination.hasPrefix("C") else { return }
+        let account = destination.hasPrefix("M") ? try destination.decodeMuxedAccount().ed25519AccountId : destination
+        let id = try KeyPair(accountId: account).publicKey
+        var keys = [LedgerKeyXDR.account(LedgerKeyAccountXDR(accountID: id))]
+        let line = asset?.issuer?.accountId != account ? asset : nil
+        if let line { keys.append(.trustline(LedgerKeyTrustLineXDR(accountID: id, asset: try line.toTrustlineAssetXDR()))) }
+        let encoded = try keys.map { key -> String in
+            guard let value = key.xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
+            return value
+        }
+        let entries = try await client.ledgerEntries(encoded)
+        let kinds = entries.compactMap(\.valueXdr)
+        guard kinds.contains(where: { if case .account = $0 { true } else { false } }) else { throw PaymentError.destinationNotOpen }
+        if let line, !kinds.contains(where: { if case .trustline = $0 { true } else { false } }) {
+            throw PaymentError.noTrustline(code: line.code ?? "")
+        }
     }
 
     /// Juste avant d'ouvrir la session NFC : l'autorisation a-t-elle encore au moins 20 ledgers devant elle

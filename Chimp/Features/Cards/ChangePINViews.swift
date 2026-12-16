@@ -99,6 +99,9 @@ struct ChangePINFlowView: View {
             if case .oldPINStillActive(let triesLeft) = model.recoveryResult {
                 return "Your old PIN still works: nothing was changed. The card has \(triesLeft) tries left. Let's start again."
             }
+            if model.recoveryResult == .stillNoPIN {
+                return "The new PIN didn't reach the card: it still has none. Let's start again, any four digits as the current one."
+            }
             return "Type \(model.card.name)'s PIN as it is today. The card checks it when you tap."
         case .new:
             return "Pick one you won't forget. I don't keep a copy."

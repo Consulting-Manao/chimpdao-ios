@@ -240,7 +240,7 @@ struct PasskeyStartView: View {
                     ChimpySays(text: "You can open an account with Face ID. A card can join it any time.", pose: .head)
 
                     VStack(alignment: .leading, spacing: ChimpSpacing.m) {
-                        point("faceid", "Face ID opens it", "Your iPhone keeps the key. Nothing to write down, nothing to lose.")
+                        point("faceid", "Face ID opens it", "Your passkey lives in your iCloud Keychain, so keep it on. Adding a card later gives you a second way in.")
                         point("creditcard.fill", "A card can join later", "Add one whenever you like. Both sign for the same account.")
                         point("icloud.fill", "It follows your iPhone", "Reinstall the app and sign back in with Face ID.")
                     }

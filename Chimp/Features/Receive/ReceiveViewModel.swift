@@ -42,7 +42,7 @@ final class ReceiveViewModel {
 
         var rule: LocalizedStringKey {
             switch self {
-            case .main: "Any of your cards can spend it"
+            case .main: "Any of your cards or passkeys can spend it"
             case .cards: "Only that card can spend it"
             case .fees: "Pays your network fees · XLM only"
             }

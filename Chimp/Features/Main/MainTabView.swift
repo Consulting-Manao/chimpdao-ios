@@ -250,7 +250,13 @@ struct MainTabView: View {
                             // Débloquer le PIN d'une Infineon, depuis sa page.
                             PINCardDestination(key: key, wallet: walletModel, session: session, onExit: {
                                 if !walletPath.isEmpty { walletPath.removeLast() }
-                            }) { UnlockCardScreen(card: $0, onExit: $1) }
+                            }) { card, exit in
+                                UnlockCardScreen(card: card, onExit: exit) {
+                                    // Bloquée pour de bon : « I lost a card » montre ce qui reste sur elle, une autre carte signe.
+                                    walletPath.removeLast()
+                                    walletPath.append(.removeCard(.lost, key))
+                                }
+                            }
                         case .drawer(let selection):
                             // B2 / B3 : le détail d'un tiroir, sur les soldes déjà lus par le Wallet.
                             DrawerDestination(

@@ -116,7 +116,7 @@ enum ChipSigning {
         pin: String?
     ) async throws -> [ChipSignedDigest] {
         do {
-            return try await sign(transport, digests: digests, acceptedKeys: [expectedKey], pin: pin).signatures
+            return try await sign(transport, digests: digests, acceptedKeys: [expectedKey], pin: pin, refusesNoPIN: false).signatures
         } catch ChipError.cardNotAccepted {
             // Deux taps (lecture, puis signature) : ce n'est pas la carte lue au premier.
             throw ChipError.wrongCard
@@ -128,12 +128,17 @@ enum ChipSigning {
     ///
     /// VERIFY PIN n'est envoyé que si la carte a un PIN actif (octet 0 du SELECT). Écart minimal avec le bridge, qui
     /// l'envoie dès qu'un PIN est fourni : depuis le Main account, le PIN est saisi avant de savoir quelle carte sera
-    /// tapée, et une carte sans PIN (ou une DUOX) n'a rien à vérifier.
+    /// tapée, et une DUOX n'a rien à vérifier.
+    ///
+    /// Une carte à PIN tapée sans PIN actif ne signe pas (`pinNotSet`) : une carte a toujours un PIN, et une Infineon qui
+    /// n'en a plus (déblocage interrompu) doit en recevoir un d'abord (« Change PIN »). Seules l'onboarding et
+    /// l'enrôlement d'une carte attendue (`refusesNoPIN: false`) font signer une carte neuve, avant son SET PIN.
     static func sign(
         _ transport: some APDUTransport,
         digests: [Data],
         acceptedKeys: [ChipPublicKey],
-        pin: String?
+        pin: String?,
+        refusesNoPIN: Bool = true
     ) async throws -> CardSignatures {
         guard !digests.isEmpty else { throw ChipError.malformedResponse("nothing to sign") }
         for digest in digests where digest.count != 32 {
@@ -141,6 +146,7 @@ enum ChipSigning {
         }
         let card = try await ChipDetector.readKey(transport)
         guard acceptedKeys.contains(card.publicKey) else { throw ChipError.cardNotAccepted(tapped: card.publicKey) }
+        if refusesNoPIN, card.lacksPIN { throw ChipError.pinNotSet }
         var signatures: [ChipSignedDigest] = []
         for digest in digests {
             switch card.kind {
@@ -154,7 +160,7 @@ enum ChipSigning {
     }
 
     /// `readOrSign` sur une carte connectée : lecture de la clé → comparaison → carte avec PIN actif : on s'arrête là
-    /// (aucune commande de plus) ; sinon SIGN sans PIN (DUOX : Internal Authenticate), comme `sign(..., pin: nil)`.
+    /// (aucune commande de plus) ; DUOX : Internal Authenticate. Une Infineon sans PIN est refusée, comme par `sign`.
     static func readOrSign(
         _ transport: some APDUTransport,
         digests: [Data],
@@ -167,6 +173,7 @@ enum ChipSigning {
         let card = try await ChipDetector.readKey(transport)
         guard acceptedKeys.contains(card.publicKey) else { throw ChipError.cardNotAccepted(tapped: card.publicKey) }
         if card.pinActive { return .needsPIN(card) }
+        if card.lacksPIN { throw ChipError.pinNotSet }
         var signatures: [ChipSignedDigest] = []
         for digest in digests {
             switch card.kind {
@@ -223,7 +230,8 @@ enum ChipSigning {
         _ = try Infineon2Go.verifyPINAPDU(pin: pin)
         let card = try await ChipDetector.readKey(transport)
         guard card.publicKey == expectedKey else { throw ChipError.wrongCard }
-        guard card.kind == .infineon2Go, card.pinActive else { throw ChipError.pinUnsupported }
+        guard card.kind == .infineon2Go else { throw ChipError.pinUnsupported }
+        guard card.pinActive else { throw ChipError.pinNotSet }
         try await Infineon2Go.verifyPIN(transport, pin: pin)
     }
 }

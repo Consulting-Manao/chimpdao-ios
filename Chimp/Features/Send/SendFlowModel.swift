@@ -859,10 +859,13 @@ final class SendFlowModel {
 
     /// Préparation ratée (avant la carte) : rien n'a été signé.
     static func preparationMessage(for error: Error, drawer: SendDrawer) -> String {
-        switch error {
+        if let wording = FeeAccountError.wording(error) { return wording }
+        return switch error {
         case let error as PasskeyError: error.approvalMessage
         case PaymentClient.PaymentError.insufficientBalance:
             String(localized: "Not enough in \(drawer.title). Nothing was sent.")
+        case let error as PaymentClient.PaymentError where error != .balanceUnknown:
+            "\(error.localizedDescription) Nothing was sent."
         default:
             String(localized: "Couldn't get ready to send. Nothing was sent. Check your connection and try again.")
         }
