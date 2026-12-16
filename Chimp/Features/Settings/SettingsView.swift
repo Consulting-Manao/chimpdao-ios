@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// I2 · Settings (maquette) : prénom, changement de compte (I6), Face ID pour ouvrir l'app, devise (I3), apparence, sons,
-/// réseau, visite, « Sign a transaction » (`RawSigningScreen`), « Disconnect », « Erase everything on this phone », liens
+/// réseau et compte de frais, visite, « Sign a transaction » (`RawSigningScreen`), « Disconnect », « Erase everything on this phone », liens
 /// (licences, aide), version. Ce qui touche une carte ou Main (nom et couleur, PIN, mise à jour du code) est sur la page de
 /// la carte ou de Main, pas ici (demande du 2026-12-14 : la section « Your cards » doublait ces pages). Les lignes
 /// de la maquette pas encore faisables (paranoid mode, shop mode) ne sont pas affichées : aucune ligne sans destination.
@@ -39,15 +39,6 @@ struct SettingsView: View {
                     }
                     .padding(.top, ChimpSpacing.s)
 
-                    if let onFeeAccount {
-                        sectionLabel("Network fees")
-                            .padding(.top, ChimpSpacing.sectionGap)
-                        ChimpGroupedBox {
-                            ChimpSettingsRow(title: "Fee account", value: feeAccountValue, action: onFeeAccount)
-                        }
-                        .padding(.top, ChimpSpacing.s)
-                    }
-
                     // Maquette : « SAFETY » (paranoid mode masqué, session dédiée).
                     sectionLabel("Safety")
                         .padding(.top, ChimpSpacing.sectionGap)
@@ -81,6 +72,10 @@ struct SettingsView: View {
                     ChimpGroupedBox {
                         ChimpSettingsControlRow(title: "Network") {
                             networkPicker
+                        }
+                        // Sous le réseau : chaque réseau a son compte de frais.
+                        if let onFeeAccount {
+                            ChimpSettingsRow(title: "Fee account", value: feeAccountValue, action: onFeeAccount)
                         }
                         ChimpSettingsRow(title: "How ChimpDAO works", value: String(localized: "Replay the tour")) {
                             model.isReplayingTour = true

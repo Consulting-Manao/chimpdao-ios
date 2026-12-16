@@ -132,7 +132,7 @@ struct FeeAccountBanner: View {
     }
 }
 
-/// Settings › Network fees › Fee account, une page de Settings comme les autres : son état en lignes, puis où trouver des
+/// Settings › More › Fee account, une page de Settings comme les autres : son état en lignes, puis où trouver des
 /// XLM (la recharge depuis le Main, une Send ordinaire ; Recevoir sur le compte de frais, avec son QR). Sans compte sur
 /// cet iPhone : sa mise en place. L'état et les actions sont ceux du Wallet (`MainTabView`). Un changement de passkey,
 /// s'il en faut un jour, se fera ici et nulle part ailleurs.
