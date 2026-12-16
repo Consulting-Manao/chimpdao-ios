@@ -41,7 +41,7 @@ enum PasskeySignInOutcome {
     /// de frais soit passé à une autre. La passkey n'ouvrira plus ce compte (une assertion ne rend pas sa clé
     /// publique) : on rend ses XLM (`SorobanClient.mergeFeeAccount`). La clé reste en mémoire, jamais au trousseau :
     /// elle y remplacerait celle qui paie pour `account` sur ce téléphone.
-    case strandedFees(account: String, credential: Data, fee: FeeAccount, balance: Int64)
+    case strandedFees(account: String, credential: Data, fee: FeeAccount, state: FeeAccountState)
 }
 
 /// Ce qu'une connexion réussie apprend.
@@ -78,10 +78,10 @@ struct PasskeySignIn {
         // 4. La chaîne tranche.
         let listed = try await client.isDeployed(account) ? try await accounts.passkeys(account: account, source: try config.readAccount()) : []
         guard let signer = listed.first(where: { $0.credentialID == assertion.credentialID }) else {
-            // Un compte de frais qui ne tient que sa réserve ne peut rien rendre : il ne paierait pas sa fusion.
-            if let fee, let state = try await client.feeAccountState(fee.accountId), state.canPay {
+            // Même s'il ne tient que sa réserve : l'écran dit alors comment la débloquer, au lieu d'un « pas sur ce compte ».
+            if let fee, let state = try await client.feeAccountState(fee.accountId) {
                 return .strandedFees(
-                    account: account, credential: assertion.credentialID, fee: FeeAccount(keyPair: fee, network: config.network), balance: state.balance
+                    account: account, credential: assertion.credentialID, fee: FeeAccount(keyPair: fee, network: config.network), state: state
                 )
             }
             throw PasskeySignInError.notOnThatAccount(account: account)

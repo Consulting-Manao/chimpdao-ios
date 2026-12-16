@@ -100,8 +100,9 @@ struct PasskeyMainSigningStory {
         let after = try #require(try await client.feeAccountState(fee.address))
         #expect(after.balance <= FeeAccount.keep && after.balance > FeeAccount.keep - FeeAccount.sweepAtLeast)
 
-        // La recharge : une Send ordinaire du Main vers le compte de frais, approuvée par la passkey.
-        let refill = try await payments.prepare(from: .account(born.account), token: xlm, destination: fee.address, units: UInt64(FeeAccount.sweepAtLeast))
+        // La recharge : une Send ordinaire du Main vers le compte de frais, approuvée par la passkey. 5 XLM : les frais
+        // du testnet encombré ont déjà dépassé 1 XLM, et la hausse du solde ne se verrait plus.
+        let refill = try await payments.prepare(from: .account(born.account), token: xlm, destination: fee.address, units: UInt64(FeeAccount.keep))
         let refillApproval = try await send.approveWithPasskey(digest: refill.digest, approvers: refill.approvers)
         #expect(try await payments.submit(refill, signed: refillApproval, feeSigner: fee).count == 64)
         #expect(try #require(try await client.feeAccountState(fee.address)).balance > after.balance)
@@ -171,6 +172,12 @@ struct PasskeyMainSigningStory {
         let here = PasskeyOnboardingModel(session: started, authenticator: authenticator)
         await here.signIn()
         #expect(here.stranded == nil && here.failure != nil)
+        // De même pour l'ajout d'une passkey en cours sur ce téléphone : sa note dit de le finir.
+        let adding = AppSession(store: InMemoryLocalWalletStore(), config: config)
+        try adding.savePasskeyToAdd(PasskeyToAdd(account: note.account, credentialID: note.credentialID, publicKey: note.publicKey, paysFees: true))
+        let addingHere = PasskeyOnboardingModel(session: adding, authenticator: authenticator)
+        await addingHere.signIn()
+        #expect(addingHere.stranded == nil && addingHere.failure != nil)
 
         // Réinstallée, l'app a perdu sa note ; la graine, elle, est restée au trousseau.
         #expect(FeeAccounts(config: config, authenticator: authenticator).known(for: note.account)?.address == fee.address)
@@ -212,25 +219,41 @@ struct PasskeyMainSigningStory {
         #expect(try await SorobanClient(config: config).isDeployed(note.account))
     }
 
-    @Test("Un dépôt de 1 XLM ouvre le compte de frais sans rien à dépenser : rien ne se signe, il ne se rend même pas ; avec 1,5 XLM, il ne peut ouvrir aucune adresse mais se fond dans un compte qui existe")
+    @Test("Un dépôt de 1 XLM ouvre le compte de frais sans rien à dépenser : rien ne se signe, il ne se rend même pas, et la connexion par sa passkey dit comment le débloquer ; un millième de plus et il se rend ; ouvrir une adresse en coûte un XLM de plus")
     func aFeeAccountThatCannotPay() async throws {
         let config = ChimpNetworkConfig.testnet
         let client = SorobanClient(config: config)
         let funder = try await TestnetFees.account()
-        let tiny = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair(), network: .testnet)
-        let small = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair(), network: .testnet)
+        // Le compte de frais d'une passkey qui n'ouvre aucun compte (création jamais finie, note perdue).
+        let authenticator = SoftwarePasskeys()
+        let born = PasskeyAccountBirth.live(session: AppSession(store: InMemoryLocalWalletStore(), config: config), authenticator: authenticator)
+        let tiny = try await born.feePasskey(salt: nil).fee
+        // Au stroop près : une fusion déclare `classicOperationFee` par opération.
+        let fee = Int64(FeeAccount.classicOperationFee)
+        func xlm(_ stroops: Int64) -> Decimal { Decimal(stroops) / 10_000_000 }
+        let nearly = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair(), network: .testnet)
+        let two = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair(), network: .testnet)
+        let enough = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair(), network: .testnet)
         let open = try Transaction(
             sourceAccount: try await client.source(paidBy: funder),
             operations: [
                 try CreateAccountOperation(sourceAccountId: nil, destinationAccountId: tiny.address, startBalance: 1),
-                try CreateAccountOperation(sourceAccountId: nil, destinationAccountId: small.address, startBalance: 1.5),
+                try CreateAccountOperation(sourceAccountId: nil, destinationAccountId: nearly.address, startBalance: xlm(FeeAccount.openingBalance + fee)),
+                try CreateAccountOperation(sourceAccountId: nil, destinationAccountId: two.address, startBalance: 2),
+                try CreateAccountOperation(sourceAccountId: nil, destinationAccountId: enough.address, startBalance: xlm(2 * FeeAccount.openingBalance + 2 * fee)),
             ],
             memo: Memo.none, maxOperationFee: FeeAccount.classicOperationFee
         )
         _ = try await client.submitAndWait(try funder.sign(open, network: client.network))
         #expect(try #require(try await client.feeAccountState(tiny.address)).canPay == false)
         await #expect(throws: FeeAccountError.cannotPay(tiny.address)) { try await client.checkCanPay(tiny) }
-        await #expect(throws: FeeAccountError.cannotPay(tiny.address)) { try await client.mergeFeeAccount(tiny, into: funder.address) }
+        await #expect(throws: FeeAccountError.onlyReserve(tiny.address)) { try await client.mergeFeeAccount(tiny, into: funder.address) }
+        let rescue = PasskeyOnboardingModel(session: AppSession(store: InMemoryLocalWalletStore(), config: config), authenticator: authenticator)
+        await rescue.signIn()
+        #expect(rescue.stranded?.fee.address == tiny.address && rescue.stranded?.state.spendable == 0, "\(rescue.phase)")
+        // La fusion coûte ses propres frais, pas le plancher d'une transaction de l'app : un millième au-dessus de la réserve suffit.
+        _ = try await client.mergeFeeAccount(nearly, into: funder.address)
+        #expect(try await client.feeAccountState(nearly.address) == nil)
         // Rien ne se prépare pour un tap de carte quand le compte de frais ne paierait pas : lier, ajouter, retirer une
         // carte, mettre à jour.
         let broke: FeePayer = { _ in tiny }
@@ -249,12 +272,15 @@ struct PasskeyMainSigningStory {
             try await ChainUpdatesService(config: config, main: anyAccount, payer: broke)
                 .prepare(UpdateTarget(kind: .account, address: anyAccount, wasmHash: "", managed: nil), pocketCard: nil)
         }
-        try await client.checkCanPay(small)
+        try await client.checkCanPay(two)
 
         let fresh = try KeyPair.generateRandomKeyPair().accountId
-        await #expect(throws: FeeAccountError.tooLittleToOpen) { try await client.mergeFeeAccount(small, into: fresh) }
-        _ = try await client.mergeFeeAccount(small, into: funder.address)
-        #expect(try await client.feeAccountState(small.address) == nil)
+        await #expect(throws: FeeAccountError.tooLittleToOpen) { try await client.mergeFeeAccount(two, into: fresh) }
+        _ = try await client.mergeFeeAccount(enough, into: fresh)
+        #expect(try await client.feeAccountState(enough.address) == nil)
+        #expect(try #require(try await client.feeAccountState(fresh)).balance >= FeeAccount.openingBalance)
+        _ = try await client.mergeFeeAccount(two, into: funder.address)
+        #expect(try await client.feeAccountState(two.address) == nil)
     }
 
     @Test("Main d'avant les comptes de frais : sa passkey déverrouille son compte de frais, l'ajout d'une passkey attend ses XLM avant toute approbation, puis il paie, et le même compte sur un autre téléphone")

@@ -57,6 +57,8 @@ enum FeeAccountError: Error, Equatable, LocalizedError {
     case cannotPay(String)
     /// La destination n'existe pas encore, et l'ouvrir demande plus que ce que le compte de frais peut céder.
     case tooLittleToOpen
+    /// Le compte de frais ne tient que sa réserve : il ne paie même pas sa propre fusion.
+    case onlyReserve(String)
 
     var errorDescription: String? {
         switch self {
@@ -72,6 +74,8 @@ enum FeeAccountError: Error, Equatable, LocalizedError {
             "Your fee account has almost nothing left for fees. Send XLM to \(address) from an exchange or another Stellar wallet."
         case .tooLittleToOpen:
             "That address isn't open on Stellar yet, and opening it takes 1 XLM more than this fee account can spare. Use a wallet that already holds XLM."
+        case .onlyReserve(let address):
+            "This fee account holds only the 1 XLM the network locks, which can't pay to move itself. Send 0.01 XLM to \(address), then try again."
         case .aboveCap(let fee, let cap):
             "This transaction would cost \(FeeAccount.xlm(fee)) XLM in fees, above the \(FeeAccount.xlm(cap)) XLM limit. Try again later."
         }
@@ -104,13 +108,17 @@ struct FeeAccount: Sendable {
     static let lowSpendable: Int64 = 15_000_000
     /// Le solde disponible à partir duquel un compte de frais tout neuf est utilisé : une naissance en coûte ~0,3.
     static let readySpendable: Int64 = 10_000_000
-    /// Ce qu'une transaction peut déclarer : le réseau exige le plafond de frais déclaré, pas ce qui sera prélevé. Relevé
-    /// sur mainnet (2026-12-16) : 0,03 XLM d'ordinaire, 0,11 au 9e décile, 0,28 pour une naissance. En dessous, rien
-    /// ne se signe, et la recharge depuis le Main, elle-même une transaction, n'est pas proposée.
+    /// Ce qu'une transaction de l'app peut déclarer : le réseau exige le plafond de frais déclaré, pas ce qui sera
+    /// prélevé. Relevé sur mainnet (2026-12-16, 27 transactions) : 0,03 XLM d'ordinaire, 0,11 au 9e décile, 0,28 au plus.
+    /// On garde le plus haut : en dessous, une carte signerait pour une transaction qui peut échouer à l'envoi. La
+    /// recharge depuis le Main, elle-même une transaction, n'est alors plus proposée, mais le bandeau « bas » la
+    /// propose dès `lowSpendable`, bien avant. Une naissance n'est pas contrôlée ici : elle attend `readySpendable`.
     static let oneTransaction: Int64 = 3_000_000
     /// L'enchère par opération d'une transaction classique (pas de Soroban) : 0,001 XLM, cent fois le minimum.
     static let classicOperationFee: UInt32 = 10_000
     static let baseReserve: Int64 = 5_000_000
+    /// Le solde minimum d'un compte G sans entrée : ce que coûte d'ouvrir une adresse, et ce que le compte de frais garde.
+    static let openingBalance: Int64 = 2 * baseReserve
 
     static func xlm(_ stroops: Int64) -> String { "\(Decimal(stroops) / 10_000_000)" }
 
@@ -136,7 +144,7 @@ struct FeeAccountState: Equatable, Sendable {
     let subentries: UInt32
     let lastModifiedLedger: Int
 
-    var spendable: Int64 { balance - (2 + Int64(subentries)) * FeeAccount.baseReserve }
+    var spendable: Int64 { balance - FeeAccount.openingBalance - Int64(subentries) * FeeAccount.baseReserve }
     var isLow: Bool { spendable < FeeAccount.lowSpendable }
     /// Assez pour commencer : un dépôt de 1 XLM crée le compte sans rien à dépenser, et la naissance échouerait.
     var isReady: Bool { spendable >= FeeAccount.readySpendable }
@@ -324,15 +332,18 @@ extension SorobanClient {
     /// retire la sienne. Jamais vers une plateforme d'échange : beaucoup ne créditent pas une fusion de compte.
     func mergeFeeAccount(_ fee: FeeAccount, into destination: String) async throws -> String {
         guard destination != fee.address else { throw StellarError.invalidResponse("the destination is the fee account itself") }
-        // Un compte qui ne tient que sa réserve ne paie même pas sa propre fusion.
-        try await checkCanPay(fee)
+        guard let state = try await feeAccountState(fee.address) else { throw FeeAccountError.notFunded(fee.address) }
+        // Une transaction classique coûte ce qu'elle déclare, `classicOperationFee` par opération, pris sur ce qui
+        // dépasse la réserve ; pas le plancher des transactions Soroban (`oneTransaction`).
+        let operationFee = Int64(FeeAccount.classicOperationFee)
+        guard state.spendable >= operationFee else { throw FeeAccountError.onlyReserve(fee.address) }
         var operations: [stellarsdk.Operation] = []
         if try await feeAccountState(destination) == nil {
-            // Ouvrir la destination prend 1 XLM, en plus de la réserve que le compte de frais garde jusqu'à la fusion.
-            guard try await feeAccountState(fee.address)?.spendable ?? 0 >= 2 * FeeAccount.baseReserve + FeeAccount.oneTransaction else {
-                throw FeeAccountError.tooLittleToOpen
-            }
-            operations.append(try CreateAccountOperation(sourceAccountId: nil, destinationAccountId: destination, startBalance: 1))
+            // Ouvrir la destination prend son solde minimum, en plus de la réserve que le compte de frais garde jusqu'à la fusion.
+            guard state.spendable >= FeeAccount.openingBalance + 2 * operationFee else { throw FeeAccountError.tooLittleToOpen }
+            operations.append(try CreateAccountOperation(
+                sourceAccountId: nil, destinationAccountId: destination, startBalance: Decimal(FeeAccount.openingBalance) / 10_000_000
+            ))
         }
         operations.append(try AccountMergeOperation(destinationAccountId: destination, sourceAccountId: nil))
         let transaction = try Transaction(

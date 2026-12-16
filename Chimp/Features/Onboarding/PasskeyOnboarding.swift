@@ -35,7 +35,7 @@ final class PasskeyOnboardingModel: FirstNameEditing {
     private(set) var fundingAddress: String?
     /// Une passkey qui n'ouvre aucun compte mais dont le compte de frais tient des XLM (`PasskeySignInOutcome`) : on
     /// les rend, vers un portefeuille de la personne.
-    private(set) var stranded: (account: String, fee: FeeAccount, balance: Int64)?
+    private(set) var stranded: (account: String, fee: FeeAccount, state: FeeAccountState)?
     var recoveryDestination = ""
     /// La personne confirme que la destination est à elle, pas une plateforme d'échange : beaucoup ne créditent pas
     /// une fusion de compte, et l'argent s'y perdrait.
@@ -122,14 +122,14 @@ final class PasskeyOnboardingModel: FirstNameEditing {
             switch try await signIn.run() {
             case .signedIn(let signedIn):
                 result = signedIn
-            case .strandedFees(let account, let credential, let fee, let balance):
+            case .strandedFees(let account, let credential, let fee, let state):
                 // Sa note est encore là (création ou ajout en cours sur ce téléphone) : il se finit, rien n'est rendu. Pas
                 // la graine du trousseau, qui survit à une réinstallation, quand la note, elle, est perdue.
                 guard session.passkeyBirthNote?.credentialID != credential, session.passkeyToAdd?.credentialID != credential else {
                     phase = .failed(String(localized: "This passkey's setup isn't finished yet. Finish it on this iPhone."))
                     return
                 }
-                stranded = (account, fee, balance)
+                stranded = (account, fee, state)
                 recoveryDestination = ""
                 isOwnWallet = false
                 phase = .idle
@@ -308,8 +308,9 @@ struct PasskeyStartView: View {
     }
 }
 
-/// Une création jamais finie dont le compte de frais tient des XLM : où les renvoyer. Un compte G de la personne, et
-/// le mémo qu'une plateforme d'échange demande ; tout part, le compte de frais compris.
+/// Une passkey qui n'ouvre aucun compte, dont le compte de frais tient des XLM : où les renvoyer. Un portefeuille de la
+/// personne, jamais une plateforme d'échange ; tout part, le compte de frais compris. S'il ne tient que sa réserve, ce
+/// qui le débloque.
 struct StrandedFeeAccountView: View {
     @Bindable var model: PasskeyOnboardingModel
 
@@ -319,29 +320,45 @@ struct StrandedFeeAccountView: View {
                 .chimpFont(.sheetTitle)
                 .foregroundStyle(.chimpTextPrimary)
                 .accessibilityAddTraits(.isHeader)
-            Text("This passkey doesn't open an account: its setup never finished, or it was removed. Its fee account still holds \(FeeAccount.xlm(model.stranded?.balance ?? 0)) XLM. Send them to a Stellar wallet of yours.")
+            Text("This passkey doesn't open an account: its setup never finished, or it was removed. Its fee account still holds \(FeeAccount.xlm(model.stranded?.state.balance ?? 0)) XLM.")
                 .chimpFont(.bodyM)
                 .foregroundStyle(.chimpTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            ChimpNoticeBanner(
-                text: "Not to an exchange: exchanges often don't credit this kind of transfer, and the XLM would be lost. Use a wallet whose recovery phrase or passkey you hold.",
-                marker: .error
-            )
-            ChimpInputField {
-                TextField("Your wallet's address (G…)", text: $model.recoveryDestination)
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                    .chimpFont(.address)
+            if let stranded = model.stranded, stranded.state.spendable < Int64(FeeAccount.classicOperationFee) {
+                Text("That is only the 1 XLM the network locks, which can't pay to move itself. Send 0.01 XLM to this address, then sign in with this passkey again.")
+                    .chimpFont(.bodyM)
+                    .foregroundStyle(.chimpTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                FeeAccountAddressView(address: stranded.fee.address)
+            } else {
+                form
             }
-            Toggle(isOn: $model.isOwnWallet) {
-                Text("This is my own wallet, not an exchange")
-                    .chimpFont(.rowTitle)
-                    .foregroundStyle(.chimpTextPrimary)
-            }
-            .toggleStyle(ChimpToggleStyle())
-            ChimpButton("Send all my XLM there", isLoading: model.isWorking) { Task { await model.recover() } }
-                .disabled(model.isWorking || model.recoveryDestination.isEmpty || !model.isOwnWallet)
         }
+    }
+
+    @ViewBuilder
+    private var form: some View {
+        Text("Send them to a Stellar wallet of yours.")
+            .chimpFont(.bodyM)
+            .foregroundStyle(.chimpTextSecondary)
+        ChimpNoticeBanner(
+            text: "Not to an exchange: exchanges often don't credit this kind of transfer, and the XLM would be lost. Use a wallet whose recovery phrase or passkey you hold.",
+            marker: .error
+        )
+        ChimpInputField {
+            TextField("Your wallet's address (G…)", text: $model.recoveryDestination)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .chimpFont(.address)
+        }
+        Toggle(isOn: $model.isOwnWallet) {
+            Text("This is my own wallet, not an exchange")
+                .chimpFont(.rowTitle)
+                .foregroundStyle(.chimpTextPrimary)
+        }
+        .toggleStyle(ChimpToggleStyle())
+        ChimpButton("Send all my XLM there", isLoading: model.isWorking) { Task { await model.recover() } }
+            .disabled(model.isWorking || model.recoveryDestination.isEmpty || !model.isOwnWallet)
     }
 }
 
