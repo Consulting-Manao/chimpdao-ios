@@ -60,7 +60,9 @@ struct AddCardTests {
         #expect(model.pinMode == .choose)
         #expect(model.cardNumber == "0913")
         model.cardName = "Leaf"
+        // Une pastille de couleur touchée : le dessin, choisi par défaut, ne l'est plus.
         model.cardColor = .leaf
+        model.usesCardDesign = false
         model.continueFromCard()
         #expect(model.screen == .confirm, "La confirmation vient avant le PIN")
         #expect(model.confirmLeadsToPIN)
@@ -94,7 +96,7 @@ struct AddCardTests {
 
         let saved = try #require(store.wallet.account?.cards.first { $0.publicKey == k1.hex })
         #expect(saved == SavedCard(publicKey: k1.hex, chip: "infineon2Go", tokenID: 913, pocket: MockAddCardService.pocket(for: k1), name: "Leaf", color: "leaf"))
-        #expect(saved.usesDesign == nil, "Dessin non choisi : rien d'écrit, la carte garde sa couleur")
+        #expect(saved.usesDesign == nil, "La couleur choisie : rien d'écrit, la carte garde sa couleur")
         #expect(store.wallet.hint(for: k1) == account, "Une carte ajoutée n'a que son indice pour retrouver son compte")
         #expect(store.wallet.account?.cards.count == 2)
 

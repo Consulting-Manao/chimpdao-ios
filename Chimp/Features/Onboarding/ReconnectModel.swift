@@ -43,8 +43,9 @@ final class ReconnectModel {
     var firstName: String
     var cardName: String
     var cardColor: ChimpCardColor
-    /// La carte s'affichera avec le dessin de son NFT au lieu de sa couleur (choix local, comme la couleur).
-    var usesCardDesign = false
+    /// La carte s’affichera avec le dessin de son NFT au lieu de sa couleur (choix local, comme la couleur) ; le dessin
+    /// par défaut (demande du 2026-12-16), la couleur restant celle d’une carte sans dessin.
+    var usesCardDesign = true
     /// Ce que « Welcome back! » demande : seulement ce qui manque sur ce téléphone.
     let asksFirstName: Bool
     let asksCard: Bool

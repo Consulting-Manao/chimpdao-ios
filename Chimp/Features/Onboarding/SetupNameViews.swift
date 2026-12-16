@@ -114,7 +114,7 @@ struct NameYourCardView<Model: CardNaming>: View {
                         .padding(.top, ChimpSpacing.xl)
                     ChimpColorSwatchPicker(
                         selection: $model.cardColor, design: design,
-                        designSelection: design == nil ? nil : $model.usesCardDesign
+                        designSelection: $model.usesCardDesign
                     )
                     .padding(.top, ChimpSpacing.xs)
 
