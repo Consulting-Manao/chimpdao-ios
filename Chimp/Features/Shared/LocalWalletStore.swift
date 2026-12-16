@@ -180,7 +180,8 @@ struct SavedCard: Codable, Equatable, Identifiable {
     var color: String?
     /// La carte s'affiche avec le dessin de son NFT au lieu de sa couleur (« Rename & colour », demande de Barth du
     /// 2026-11-16). Choix **local et purement visuel**, exactement comme la couleur : il ne change rien sur la chaîne.
-    /// Optionnel : un fichier écrit avant ce champ reste lisible, et la carte garde sa couleur.
+    /// `false` seulement si l'on a choisi une couleur ; sans choix écrit (`nil`, fichier plus ancien, carte retrouvée),
+    /// la carte prend son dessin (demande du 2026-12-16). Sans dessin, elle garde sa couleur.
     var usesDesign: Bool?
 
     var id: String { publicKey }

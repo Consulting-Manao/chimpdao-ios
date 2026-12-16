@@ -580,7 +580,7 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
 
     /// Sa clé si elle s'affiche avec le dessin de son NFT.
     var expectedMemberDesign: String? {
-        expectedMember.flatMap { $0.usesDesign == true ? $0.publicKey : nil }
+        expectedMember.flatMap { $0.usesDesign != false ? $0.publicKey : nil }
     }
 
     private var expectedMember: SavedCard? {
@@ -861,7 +861,7 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
         let saved = SavedCard(
             publicKey: card.publicKey.hex, chip: card.kind.rawValue, tokenID: tokenID ?? addable.state.tokenID,
             pocket: addable.pocket, name: trimmedCardName, color: cardColor.rawValue,
-            usesDesign: usesCardDesign ? true : nil
+            usesDesign: usesCardDesign
         )
         switch entry {
         case .wallet:

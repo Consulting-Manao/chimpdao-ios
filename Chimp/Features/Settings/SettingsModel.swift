@@ -74,7 +74,7 @@ final class SettingsModel {
                 number: card.number,
                 name: local?.name,
                 color: local?.color.flatMap(ChimpCardColor.init(rawValue:)) ?? .jungle,
-                usesDesign: local?.usesDesign == true,
+                usesDesign: local?.usesDesign != false,
                 chip: card.chip ?? local.flatMap { ChipKind(rawValue: $0.chip) },
                 tokenID: card.tokenID ?? local?.tokenID,
                 pocket: card.pocket ?? local?.pocket
@@ -86,7 +86,7 @@ final class SettingsModel {
                 number: local.tokenID.map { String(format: "%04u", $0) } ?? "····",
                 name: local.name,
                 color: local.color.flatMap(ChimpCardColor.init(rawValue:)) ?? .jungle,
-                usesDesign: local.usesDesign == true,
+                usesDesign: local.usesDesign != false,
                 chip: ChipKind(rawValue: local.chip),
                 tokenID: local.tokenID,
                 pocket: local.pocket
@@ -128,7 +128,7 @@ final class SettingsModel {
         // suppose une Infineon (le PIN sera demandé ; la carte dira au tap si elle en a vraiment un).
         let saved = SavedCard(
             publicKey: card.id, chip: (card.chip ?? .infineon2Go).rawValue, tokenID: card.tokenID, pocket: card.pocket,
-            name: trimmedName, color: editedColor.rawValue, usesDesign: editedUsesDesign ? true : nil
+            name: trimmedName, color: editedColor.rawValue, usesDesign: editedUsesDesign
         )
         do {
             try session.renameCard(saved)

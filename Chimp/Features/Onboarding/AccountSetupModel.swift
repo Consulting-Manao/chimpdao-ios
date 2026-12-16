@@ -502,7 +502,7 @@ final class AccountSetupModel {
                 card: SavedCard(
                     publicKey: choice.card.publicKey.hex, chip: choice.card.kind.rawValue, tokenID: choice.tokenID,
                     pocket: choice.pocket, name: trimmedCardName, color: cardColor.rawValue,
-                    usesDesign: usesCardDesign ? true : nil
+                    usesDesign: usesCardDesign
                 ),
                 firstName: trimmedFirstName
             )

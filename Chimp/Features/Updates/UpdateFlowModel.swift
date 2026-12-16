@@ -96,7 +96,7 @@ final class UpdateFlowModel {
     /// La clé de la carte si elle s'affiche avec le dessin de son NFT ; `nil` pour le compte.
     var cardDesign: String? {
         guard case .card(let key, _, _, _, _) = row.subject,
-              session.wallet.account?.cards.first(where: { $0.publicKey == key })?.usesDesign == true else { return nil }
+              session.wallet.account?.cards.first(where: { $0.publicKey == key })?.usesDesign != false else { return nil }
         return key
     }
 

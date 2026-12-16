@@ -88,10 +88,12 @@ struct SettingsTests {
         let model = SettingsModel(session: session, walletCards: [duoxFromWallet])
         model.edit(try #require(model.cards.first { $0.id == r1 }))
         model.editedName = "Leaf"
+        // Une pastille de couleur touchée : le dessin, choisi par défaut, ne l'est plus.
         model.editedColor = .leaf
+        model.editedUsesDesign = false
         #expect(model.saveCard())
         let saved = try #require(store.wallet.account?.cards.first { $0.publicKey == r1 })
-        #expect(saved == SavedCard(publicKey: r1, chip: "duox", tokenID: 913, pocket: "CPOCKET913", name: "Leaf", color: "leaf"))
+        #expect(saved == SavedCard(publicKey: r1, chip: "duox", tokenID: 913, pocket: "CPOCKET913", name: "Leaf", color: "leaf", usesDesign: false))
         #expect(store.wallet.account?.cards.count == 2)
     }
 
@@ -100,31 +102,31 @@ struct SettingsTests {
         let (session, store) = session(namedWallet)
         let model = SettingsModel(session: session, walletCards: [])
         model.edit(model.cards[0])
-        #expect(!model.editedUsesDesign, "Une carte s'affiche de sa couleur tant qu'on n'a rien choisi")
-        model.editedUsesDesign = true
+        #expect(model.editedUsesDesign, "Une carte prend son dessin tant qu'on n'a rien choisi")
+        model.editedUsesDesign = false
         #expect(model.canSaveCard, "Changer d'allure suffit, même sans toucher au nom")
         #expect(model.saveCard())
         let saved = try #require(store.wallet.account?.cards.first)
-        #expect(saved.usesDesign == true)
+        #expect(saved.usesDesign == false, "La couleur choisie est écrite : elle ne retombe pas sur le dessin")
         #expect(saved.color == "banana", "La couleur reste choisie dessous : elle revient telle quelle")
 
-        // Et on peut revenir à la couleur.
+        // Et on peut revenir au dessin.
         model.edit(try #require(model.cards.first))
-        #expect(model.editedUsesDesign)
-        model.editedUsesDesign = false
+        #expect(!model.editedUsesDesign)
+        model.editedUsesDesign = true
         #expect(model.canSaveCard)
         #expect(model.saveCard())
-        #expect(store.wallet.account?.cards.first?.usesDesign == nil, "Rien de choisi : rien d'écrit")
+        #expect(store.wallet.account?.cards.first?.usesDesign == true)
     }
 
-    @Test("Un téléphone qui a enregistré ses cartes avant ce choix les relit : elles gardent leur couleur")
-    func oldFileHasNoDesign() throws {
+    @Test("Un téléphone qui a enregistré ses cartes sans ce choix les relit : elles prennent leur dessin")
+    func oldFileTakesDesign() throws {
         let old = Data(#"{"publicKey":"\#(k1)","chip":"infineon2Go","tokenID":7,"name":"Jungle","color":"jungle"}"#.utf8)
         let card = try JSONDecoder().decode(SavedCard.self, from: old)
         #expect(card.usesDesign == nil)
         let (session, _) = session(namedWallet)
         let model = SettingsModel(session: session, walletCards: [])
-        #expect(!model.cards[0].usesDesign)
+        #expect(model.cards[0].usesDesign)
     }
 
     @Test("Nom vide ou trop long : refusé")

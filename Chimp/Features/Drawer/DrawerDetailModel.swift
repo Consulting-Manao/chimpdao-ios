@@ -103,7 +103,7 @@ final class DrawerDetailModel {
     /// La carte s'affiche avec le dessin de son NFT (choix local, « Rename & colour »).
     var cardUsesDesign: Bool {
         guard case .card(let key) = selection else { return false }
-        return savedCard(key)?.usesDesign == true
+        return savedCard(key)?.usesDesign != false
     }
 
     /// Nombre de cartes du compte à la dernière lecture.

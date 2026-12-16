@@ -51,7 +51,7 @@ struct LocalReceiveDataSource: ReceiveDataSource {
             let pocket = try config.checkedPocket(saved, of: key)
             let color = card.color.flatMap(ChimpCardColor.init(rawValue:)) ?? .jungle
             return ReceiveDrawer(id: card.publicKey, kind: .card(name: card.name ?? String(localized: "Card"), color: color), address: pocket,
-                                 design: card.usesDesign == true ? card.publicKey : nil)
+                                 design: card.usesDesign != false ? card.publicKey : nil)
         }
         let fees = FeeAccounts.live(config).known(for: account.address).map {
             ReceiveDrawer(id: ReceiveDrawer.feesID, kind: .feeAccount, address: $0.address)

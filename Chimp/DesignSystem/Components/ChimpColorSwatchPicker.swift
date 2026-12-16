@@ -4,7 +4,8 @@ import SwiftUI
 /// entourée d'un anneau jaune de 4 pt.
 ///
 /// Quand la carte a un dessin (son NFT), une pastille de plus le propose **à la place** de la couleur (demande de
-/// Barth du 2026-11-16). La couleur reste choisie en dessous : repasser sur une couleur la retrouve telle quelle.
+/// Barth du 2026-11-16), en premier, à gauche. La couleur reste choisie en dessous : repasser sur une couleur la
+/// retrouve telle quelle.
 struct ChimpColorSwatchPicker: View {
     @Binding var selection: ChimpCardColor
     /// Le dessin imprimé de la carte, s'il y en a un : sans lui, le choix se limite aux couleurs.
@@ -17,6 +18,9 @@ struct ChimpColorSwatchPicker: View {
 
     var body: some View {
         HStack(spacing: ChimpSpacing.m) {
+            if let design, let designSelection {
+                designSwatch(design, isSelected: showsDesign, selection: designSelection)
+            }
             ForEach(ChimpCardColor.allCases) { color in
                 let isSelected = color == selection && !showsDesign
                 let shape = RoundedRectangle(cornerRadius: ChimpRadius.control - 2)
@@ -39,9 +43,6 @@ struct ChimpColorSwatchPicker: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(color.accessibilityName))
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-            if let design, let designSelection {
-                designSwatch(design, isSelected: showsDesign, selection: designSelection)
             }
         }
         .sensoryFeedback(.selection, trigger: selection)

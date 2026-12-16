@@ -615,7 +615,7 @@ struct CardRenameView: View {
                         .padding(.top, ChimpSpacing.xl)
                     ChimpColorSwatchPicker(
                         selection: $model.editedColor, design: design,
-                        designSelection: design == nil ? nil : $model.editedUsesDesign
+                        designSelection: $model.editedUsesDesign
                     )
                     .padding(.top, ChimpSpacing.xs)
 

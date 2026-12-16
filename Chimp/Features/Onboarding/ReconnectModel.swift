@@ -194,7 +194,7 @@ final class ReconnectModel {
                 card: SavedCard(
                     publicKey: card.publicKey.hex, chip: card.kind.rawValue, tokenID: tokenID, pocket: pocket,
                     name: asksCard ? trimmedCardName : nil, color: asksCard ? cardColor.rawValue : nil,
-                    usesDesign: asksCard && usesCardDesign ? true : nil
+                    usesDesign: asksCard ? usesCardDesign : nil
                 ),
                 firstName: asksFirstName ? trimmedFirstName : nil
             )
