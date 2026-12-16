@@ -493,7 +493,7 @@ final class PasskeyChangeModel {
         case .unsupported: String(localized: "This iPhone can't use a passkey. Check that it has a passcode.")
         case .timeout: String(localized: "The passkey sheet closed on its own. Try again.")
         // Le compte de frais d'un envoi, la première fois sur ce téléphone : aucune passkey du Main ici, ou Face ID fermé.
-        case .notHere: String(localized: "Set up your fee account first, from the Wallet.")
+        case .notHere: FeeAccountError.notSetUp.localizedDescription
         case .cancelled, .invalid: signing
             ? String(localized: "That passkey didn't approve it. Nothing was sent. Try again.")
             : String(localized: "That passkey didn't work. Nothing was added. Try again.")

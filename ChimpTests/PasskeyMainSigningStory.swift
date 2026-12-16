@@ -362,6 +362,13 @@ struct PasskeyMainSigningStory {
             #expect(error.fault == .notHere, "\(error)")
         }
         #expect(fees.known(for: main) == nil && here.signedWith.isEmpty)
+        // Un ajout de carte, avant le tap : l'écran dit de mettre en place le compte de frais, pas « réseau ».
+        do {
+            _ = try await ChainAddCardService(config: config, payer: fees.payer).declareLink(pocket: main, account: main)
+            Issue.record("prepared a card tap with no fee account")
+        } catch {
+            #expect(FeeAccountError.wording(error) == FeeAccountError.notSetUp.localizedDescription, "\(error)")
+        }
 
         // L'ajout : une seule passkey créée ici, dont vient le compte de frais qu'on montre à financer ; rien n'est approuvé.
         let add = PasskeyChangeModel(

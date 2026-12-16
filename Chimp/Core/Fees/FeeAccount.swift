@@ -59,6 +59,18 @@ enum FeeAccountError: Error, Equatable, LocalizedError {
     case tooLittleToOpen
     /// Le compte de frais ne tient que sa réserve : il ne paie même pas sa propre fusion.
     case onlyReserve(String)
+    /// Ce téléphone ne le connaît pas, et aucune passkey du Main n'y est (ou Face ID fermé) : « Set up » le règle.
+    case notSetUp
+
+    /// Ce qu'un écran dit d'un échec avant le tap quand il tient au compte de frais : le sien, ou le premier
+    /// déverrouillage sur un iPhone sans passkey du Main (`.notHere`). `nil` : autre chose (le réseau).
+    static func wording(_ error: Error) -> String? {
+        switch error {
+        case let error as FeeAccountError: error.localizedDescription
+        case let error as PasskeyError where error.fault == .notHere: FeeAccountError.notSetUp.localizedDescription
+        default: nil
+        }
+    }
 
     var errorDescription: String? {
         switch self {
@@ -74,6 +86,8 @@ enum FeeAccountError: Error, Equatable, LocalizedError {
             "Your fee account has almost nothing left for fees. Send XLM to \(address) from an exchange or another Stellar wallet."
         case .tooLittleToOpen:
             "That address isn't open on Stellar yet, and opening it takes 1 XLM more than this fee account can spare. Use a wallet that already holds XLM."
+        case .notSetUp:
+            "Set up your fee account first, from the Wallet."
         case .onlyReserve(let address):
             "This fee account holds only the 1 XLM the network locks, which can't pay to move itself. Send 0.01 XLM to \(address), then try again."
         case .aboveCap(let fee, let cap):

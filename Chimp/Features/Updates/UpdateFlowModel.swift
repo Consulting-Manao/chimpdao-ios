@@ -138,11 +138,8 @@ final class UpdateFlowModel {
         } catch let error as UpdateError {
             problem = UpdateProblem(kind: .refused(error), technicalDetails: OnboardingModel.details(error))
             return
-        } catch let error as FeeAccountError {
-            problem = UpdateProblem(kind: .feeAccount(error.localizedDescription), technicalDetails: OnboardingModel.details(error))
-            return
         } catch {
-            problem = UpdateProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
+            problem = UpdateProblem(kind: FeeAccountError.wording(error).map { .feeAccount($0) } ?? .network, technicalDetails: OnboardingModel.details(error))
             return
         }
         switch prepared?.call.approvers.route {

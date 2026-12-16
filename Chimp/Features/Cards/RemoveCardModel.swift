@@ -297,10 +297,8 @@ final class RemoveCardModel {
             isShowingTapSheet = false
             screen = .removing
             await run()
-        } catch let error as FeeAccountError {
-            problem = RemoveCardProblem(kind: .feeAccount(error.localizedDescription), technicalDetails: OnboardingModel.details(error))
         } catch {
-            problem = RemoveCardProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
+            problem = RemoveCardProblem(kind: FeeAccountError.wording(error).map { .feeAccount($0) } ?? .network, technicalDetails: OnboardingModel.details(error))
         }
         return nil
     }
