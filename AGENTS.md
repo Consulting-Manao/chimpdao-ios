@@ -32,8 +32,9 @@ between runs, so only the first run is a full build. It must stay under 5 minute
 a fresh `-derivedDataPath`, and do not run the same suite twice to "be sure".
 
 The build folders are the cache: `chimp-tests-<configuration>` stays and builds incrementally, and
-`scripts/test.sh` keeps only its last three result bundles. `make prune` removes what Xcode never does:
-simulators of a retired runtime, and DerivedData folders whose project is gone.
+`scripts/test.sh` keeps only its last three result bundles. One simulator only: iPhone 17 Pro on the
+newest runtime. `make prune` removes what Xcode never does: every other simulator that is not booted,
+and DerivedData folders whose project is gone.
 
 ## Uploading a build
 

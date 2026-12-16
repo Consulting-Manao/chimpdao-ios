@@ -17,10 +17,13 @@ test:
 release-tests:
 	CHIMP_CONFIGURATION=ReleaseTests scripts/test.sh
 
-# Ce que Xcode ne nettoie jamais : les simulateurs d'un runtime retiré, et les dossiers de build dont le projet n'existe
-# plus ou qui n'en nomment aucun. Les caches partagés (ModuleCache.noindex…) n'ont pas de tiret et restent.
+# Ce que Xcode ne nettoie jamais. Un seul simulateur, celui de scripts/test.sh : les autres (hors démarrés) partent,
+# comme ceux d'un runtime retiré. Puis les dossiers de build dont le projet n'existe plus ou qui n'en nomment aucun ;
+# les caches partagés (ModuleCache.noindex…) n'ont pas de tiret et restent.
 prune:
 	xcrun simctl delete unavailable
+	@xcrun simctl list devices available | grep '(Shutdown)' | grep -vF "    $${CHIMP_SIMULATOR:-iPhone 17 Pro} (" \
+		| grep -oE '[0-9A-F-]{36}' | while read -r id; do echo "simctl delete $$id"; xcrun simctl delete "$$id"; done
 	@for d in $(HOME)/Library/Developer/Xcode/DerivedData/*-*; do \
 		p=$$(/usr/libexec/PlistBuddy -c 'Print :WorkspacePath' "$$d/info.plist" 2>/dev/null); \
 		[ -n "$$p" ] && [ -e "$$p" ] || { echo "rm -rf $$d"; rm -rf "$$d"; }; \
