@@ -70,10 +70,10 @@ private enum FeeAccountDemo: String, CaseIterable, Identifiable {
         case .walletBanners:
             ScrollView {
                 VStack(spacing: ChimpSpacing.l) {
-                    FeeAccountBanner(status: .notSetUp(problem: nil), onOpen: {})
-                    FeeAccountBanner(status: .unfunded(Self.address), onOpen: {})
-                    FeeAccountBanner(status: .funded(Self.state(balance: 20_000_000)), onOpen: {})
-                    FeeAccountBanner(status: .funded(Self.state(balance: 11_000_000)), onOpen: {})
+                    FeeAccountBanner(status: .notSetUp(problem: nil), onOpen: {}, onReceive: {})
+                    FeeAccountBanner(status: .unfunded(Self.address), onOpen: {}, onReceive: {})
+                    FeeAccountBanner(status: .funded(Self.state(balance: 20_000_000)), onOpen: {}, onReceive: {})
+                    FeeAccountBanner(status: .funded(Self.state(balance: 11_000_000)), onOpen: {}, onReceive: {})
                 }
                 .padding(.horizontal, ChimpSpacing.screenMargin)
                 .padding(.top, ChimpSpacing.xl)
@@ -93,7 +93,7 @@ private enum FeeAccountDemo: String, CaseIterable, Identifiable {
     }
 
     private func settings(_ status: FeeAccountStatus) -> some View {
-        FeeAccountSettingsView(status: status, isBusy: false, onSetUp: {}, onNewPasskey: {}, onRefill: { _ in }, onRefresh: {}, onBack: {})
+        FeeAccountSettingsView(status: status, isBusy: false, onSetUp: {}, onNewPasskey: {}, onRefill: { _ in }, onReceive: {}, onRefresh: {}, onBack: {})
     }
 }
 #endif

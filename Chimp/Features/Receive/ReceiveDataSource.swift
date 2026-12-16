@@ -11,8 +11,10 @@ struct ReceiveDrawer: Equatable, Identifiable {
         case feeAccount
     }
 
-    /// « main », ou l'identifiant de la carte (sa clé publique ; le numéro dans les données factices).
+    /// « main », « fees », ou l'identifiant de la carte (sa clé publique ; le numéro dans les données factices).
     let id: String
+    /// Le compte de frais, que Settings et le bandeau du Wallet ouvrent d'avance.
+    static let feesID = "fees"
     let kind: Kind
     /// Adresse Stellar complète du contrat (`C…`, 56 caractères) : c'est elle qu'on copie, partage et met dans le QR.
     let address: String
@@ -52,7 +54,7 @@ struct LocalReceiveDataSource: ReceiveDataSource {
                                  design: card.usesDesign == true ? card.publicKey : nil)
         }
         let fees = FeeAccounts.live(config).known(for: account.address).map {
-            ReceiveDrawer(id: "fees", kind: .feeAccount, address: $0.address)
+            ReceiveDrawer(id: ReceiveDrawer.feesID, kind: .feeAccount, address: $0.address)
         }
         return ReceiveOptions(network: session.network, drawers: [main] + cards + (fees.map { [$0] } ?? []))
     }

@@ -19,7 +19,12 @@ struct FeeAccountFundingView: View {
                 .foregroundStyle(.chimpTextSecondary)
             FeeAccountAddressView(address: address)
                 .padding(.top, ChimpSpacing.sm)
-            FeeWaitingRow()
+            HStack(spacing: ChimpSpacing.sm) {
+                ProgressView()
+                Text("Waiting for your XLM…")
+                    .chimpFont(.bodyM)
+                    .foregroundStyle(.chimpTextSecondary)
+            }
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
@@ -92,18 +97,6 @@ enum FeeAccountStatus: Equatable {
     case funded(FeeAccountState)
 }
 
-/// « Waiting for your XLM… » : le compte de frais attend un envoi venu d'ailleurs.
-private struct FeeWaitingRow: View {
-    var body: some View {
-        HStack(spacing: ChimpSpacing.sm) {
-            ProgressView()
-            Text("Waiting for your XLM…")
-                .chimpFont(.bodyM)
-                .foregroundStyle(.chimpTextSecondary)
-        }
-    }
-}
-
 /// Un montant de compte de frais à l'écran : deux décimales au plus. Vers le bas pour ce qui reste, vers le haut pour ce
 /// qu'il faut envoyer.
 private func feeXLM(_ stroops: Int64, up: Bool = false) -> String {
@@ -113,57 +106,59 @@ private func feeXLM(_ stroops: Int64, up: Bool = false) -> String {
     return "\(shown)"
 }
 
-/// Le bandeau du Wallet : une ligne et une pilule vers Settings › Fee account, seulement quand le compte de frais demande
-/// quelque chose. Aucune pilule ne déplace d'argent depuis le Wallet.
+/// Le bandeau du Wallet : une ligne et une pilule, seulement quand le compte de frais demande quelque chose. « Set up » et
+/// « Refill » ouvrent Settings › Fee account ; « Activate » et « Add XLM » ouvrent Recevoir sur le compte de frais. Aucune
+/// pilule ne déplace d'argent depuis le Wallet.
 struct FeeAccountBanner: View {
     let status: FeeAccountStatus
     let onOpen: () -> Void
+    let onReceive: () -> Void
 
     var body: some View {
         switch status {
-        case .notSetUp: banner("Set up your fee account", pill: "Set up")
-        case .unfunded: banner("Your fee account needs \(FeeAccount.activationXLM) XLM", pill: "Activate")
-        case .funded(let state) where !state.canPay: banner("Your fee account needs XLM", pill: "Add XLM")
-        case .funded(let state) where state.isLow: banner("Your fee account is low", pill: "Refill")
+        case .notSetUp: banner("Set up your fee account", pill: "Set up", action: onOpen)
+        case .unfunded: banner("Your fee account needs \(FeeAccount.activationXLM) XLM", pill: "Activate", action: onReceive)
+        case .funded(let state) where !state.canPay: banner("Your fee account needs XLM", pill: "Add XLM", action: onReceive)
+        case .funded(let state) where state.isLow: banner("Your fee account is low", pill: "Refill", action: onOpen)
         case .funded: EmptyView()
         }
     }
 
-    /// Tout le bandeau ouvre la page ; la pilule reste le bouton pour VoiceOver.
-    private func banner(_ text: LocalizedStringKey, pill: LocalizedStringKey) -> some View {
-        ChimpNoticeBanner(text: text) { ChimpPillButton(pill, action: onOpen) }
+    /// Tout le bandeau répond ; la pilule reste le bouton pour VoiceOver.
+    private func banner(_ text: LocalizedStringKey, pill: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        ChimpNoticeBanner(text: text) { ChimpPillButton(pill, action: action) }
             .contentShape(Rectangle())
-            .onTapGesture(perform: onOpen)
+            .onTapGesture(perform: action)
     }
 }
 
-/// Settings › Network fees › Fee account : le compte de frais du Main ouvert. Le QR seulement quand des XLM doivent venir
-/// d'ailleurs ; sinon l'adresse s'affiche sur demande. L'état et les actions sont ceux du Wallet (`MainTabView`). Un
-/// changement de passkey, s'il en faut un jour, se fera ici et nulle part ailleurs.
+/// Settings › Network fees › Fee account, une page de Settings comme les autres : son état en lignes, puis où trouver des
+/// XLM (la recharge depuis le Main, une Send ordinaire ; Recevoir sur le compte de frais, avec son QR). Sans compte sur
+/// cet iPhone : sa mise en place. L'état et les actions sont ceux du Wallet (`MainTabView`). Un changement de passkey,
+/// s'il en faut un jour, se fera ici et nulle part ailleurs.
 struct FeeAccountSettingsView: View {
     let status: FeeAccountStatus?
     let isBusy: Bool
     let onSetUp: () -> Void
     let onNewPasskey: () -> Void
     let onRefill: (FeeAccountState) -> Void
+    let onReceive: () -> Void
     /// Relu tant que la page est ouverte : les XLM arrivent d'un autre wallet, sans rien toucher ici.
     let onRefresh: () async -> Void
     let onBack: () -> Void
 
     @Environment(\.chimpScreenInsets) private var screenInsets
-    @State private var isShowingAddress = false
 
     var body: some View {
         VStack(spacing: 0) {
             ChimpHeader(title: "Fee account", subtitle: "Pays your network fees", onBack: onBack)
-            GeometryReader { proxy in
+            if case .notSetUp(let problem) = status {
+                setUp(problem)
+            } else {
                 ScrollView {
-                    VStack(spacing: 0) { content }
-                        .multilineTextAlignment(.center)
+                    details
                         .padding(.horizontal, ChimpSpacing.xxl)
-                        .padding(.top, ChimpSpacing.xl)
-                        .padding(.bottom, screenInsets.hasHomeIndicator ? ChimpSpacing.bottomBar.bottom : ChimpSpacing.xl)
-                        .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .top)
+                        .padding(.vertical, ChimpSpacing.xl)
                 }
                 .scrollBounceBehavior(.basedOnSize)
             }
@@ -173,119 +168,118 @@ struct FeeAccountSettingsView: View {
         .sensoryFeedback(.success, trigger: isReady) { _, ready in ready }
     }
 
-    private var isReady: Bool { if case .funded(let state) = status, state.canPay { true } else { false } }
+    private var funded: FeeAccountState? { if case .funded(let state) = status { state } else { nil } }
+    private var isReady: Bool { funded?.canPay == true }
 
-    @ViewBuilder
-    private var content: some View {
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            sectionLabel("Balance")
+            ChimpGroupedBox {
+                valueRow("Left for fees", "\(feeXLM(funded?.spendable ?? 0)) XLM")
+                if let state = funded { valueRow("Locked by the network", "\(feeXLM(state.balance - state.spendable)) XLM") }
+            }
+            .padding(.top, ChimpSpacing.s)
+            if let need {
+                caption(need)
+            }
+
+            sectionLabel("Add XLM")
+                .padding(.top, ChimpSpacing.sectionGap)
+            ChimpGroupedBox {
+                // La recharge depuis le Main est elle-même une transaction : seulement quand ce compte peut la payer.
+                if let state = funded, state.canPay, state.isLow {
+                    ChimpSettingsRow(title: "Refill from Main", value: "\(feeXLM(state.refill, up: true)) XLM") { onRefill(state) }
+                }
+                ChimpSettingsRow(title: "Receive XLM", value: String(localized: "From another wallet"), action: onReceive)
+            }
+            .padding(.top, ChimpSpacing.s)
+            if isReady {
+                caption("Above \(FeeAccount.xlm(FeeAccount.keep)) XLM, the extra goes back to Main.")
+            }
+        }
+        .redacted(reason: status == nil ? .placeholder : [])
+    }
+
+    /// Une phrase sous le solde, seulement quand il manque quelque chose ; le mot d'état est celui de la liste de Settings.
+    private var need: LocalizedStringKey? {
         switch status {
-        case nil:
-            hero(spendable: 0)
-                .redacted(reason: .placeholder)
-        case .notSetUp(let problem):
-            // Chimpy une fois par moment : après un échec, c'est lui qui le dit.
-            if problem == nil {
-                Image(.chimpyTeacher)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(height: 150)
-                    .padding(.bottom, ChimpSpacing.m)
-                    .accessibilityHidden(true)
-            }
-            Text("Not set up on this iPhone")
-                .chimpFont(.sheetTitle)
-                .foregroundStyle(.chimpTextPrimary)
-                .accessibilityAddTraits(.isHeader)
-            if problem == nil {
-                Text("Set it up, then send it \(FeeAccount.activationXLM) XLM.")
-                    .chimpFont(.bodyM)
-                    .foregroundStyle(.chimpTextSecondary)
-                    .padding(.top, ChimpSpacing.sm)
-            }
-            if let problem {
-                ChimpySays(text: "\(problem)", pose: .head)
-                    .multilineTextAlignment(.leading)
-                    .padding(.top, ChimpSpacing.l)
-            }
-            Spacer(minLength: ChimpSpacing.xl)
-            VStack(spacing: 11) {
-                ChimpButton("Set up", isLoading: isBusy, action: onSetUp)
-                if problem != nil {
-                    // Après un échec seulement : la seule fois où « une autre passkey » répond à une question.
-                    ChimpButton("Create a new passkey instead", kind: .link, action: onNewPasskey)
-                        .disabled(isBusy)
-                }
-            }
-        case .unfunded(let address):
-            Text("Send \(FeeAccount.activationXLM) XLM to activate it")
-                .chimpFont(.sheetTitle)
-                .foregroundStyle(.chimpTextPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text("From an exchange or another wallet, not from Main.")
-                .chimpFont(.bodyM)
-                .foregroundStyle(.chimpTextSecondary)
-                .padding(.top, ChimpSpacing.sm)
-            FeeAccountAddressView(address: address)
-                .padding(.top, ChimpSpacing.xxxl)
-            FeeWaitingRow()
-                .padding(.top, ChimpSpacing.l)
-        case .funded(let state) where !state.canPay:
-            // La recharge depuis le Main est elle-même une transaction : elle ne passerait pas.
-            hero(spendable: state.spendable, isShort: true) {
-                Text("Not enough to pay a fee. Send \(FeeAccount.activationXLM) XLM from an exchange or another wallet.")
-                    .chimpFont(.bodyM)
-                    .foregroundStyle(.chimpTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, ChimpSpacing.xs)
-            }
-            FeeAccountAddressView(address: state.address)
-                .padding(.top, ChimpSpacing.xxxl)
-            FeeWaitingRow()
-                .padding(.top, ChimpSpacing.l)
-        case .funded(let state):
-            hero(spendable: state.spendable) {
-                if state.isLow {
-                    Text("Running low")
-                        .chimpFont(.captionStrong)
-                        .foregroundStyle(.chimpTextPrimary)
-                }
-                Text("Plus 1 XLM locked by the network.")
-                    .chimpFont(.captionS)
-                    .foregroundStyle(.chimpTextSecondary)
-            }
-            // L'adresse seulement sur demande : rien ne manque, le QR n'a rien à demander.
-            ChimpButton(isShowingAddress ? "Hide address" : "Show address", kind: .link) {
-                withAnimation(.easeInOut(duration: 0.2)) { isShowingAddress.toggle() }
-            }
-            .padding(.top, ChimpSpacing.sectionGap)
-            if isShowingAddress {
-                FeeAccountAddressView(address: state.address)
-                    .padding(.top, ChimpSpacing.m)
-                Text("Above \(FeeAccount.xlm(FeeAccount.keep)) XLM, the extra goes back to Main.")
-                    .chimpFont(.captionS)
-                    .foregroundStyle(.chimpTextSecondary)
-                    .padding(.top, ChimpSpacing.m)
-            }
-            if state.isLow {
-                Spacer(minLength: ChimpSpacing.xl)
-                ChimpButton("Refill \(feeXLM(state.refill, up: true)) XLM from Main") { onRefill(state) }
-            }
+        case .funded(let state) where !state.canPay: "Not enough to pay a fee, so Main can't refill it. Send XLM from another wallet."
+        case .funded(let state) where state.isLow: "Running low. Refill it from Main."
+        case .unfunded: "Send \(FeeAccount.activationXLM) XLM from an exchange or another wallet to activate it."
+        case .funded, .notSetUp, nil: nil
         }
     }
 
-    /// Ce qui reste pour les frais, en texte seul (rien qui ressemble à un bouton) : l'état se lit à la phrase dessous et
-    /// à ce que la page propose (rien, la recharge, ou le QR). `isShort` : le montant en rouge, comme un montant trop petit
-    /// dans Swap.
-    private func hero(spendable: Int64, isShort: Bool = false, @ViewBuilder caption: () -> some View = { EmptyView() }) -> some View {
-        VStack(spacing: ChimpSpacing.xs) {
-            Text("Left for fees")
-                .chimpFont(.label)
-                .textCase(.uppercase)
+    private func caption(_ text: LocalizedStringKey) -> some View {
+        Text(text)
+            .chimpFont(.captionS)
+            .foregroundStyle(.chimpTextSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, ChimpSpacing.s)
+    }
+
+    private func sectionLabel(_ text: LocalizedStringKey) -> some View {
+        Text(text)
+            .chimpFont(.label)
+            .textCase(.uppercase)
+            .foregroundStyle(.chimpTextSecondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func valueRow(_ title: LocalizedStringKey, _ value: String) -> some View {
+        ChimpSettingsControlRow(title: title) {
+            Text(verbatim: value)
+                .chimpFont(.captionS)
                 .foregroundStyle(.chimpTextSecondary)
-            Text(verbatim: "\(feeXLM(spendable)) XLM")
-                .chimpFont(.amountL)
-                .foregroundStyle(isShort ? Color(.chimpNegative) : Color(.chimpTextPrimary))
-            caption()
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Aucun compte de frais sur cet iPhone : Chimpy, une phrase, « Set up » en bas, comme une annonce.
+    private func setUp(_ problem: String?) -> some View {
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    // Chimpy une fois par moment : après un échec, c'est lui qui le dit.
+                    if problem == nil {
+                        Image(.chimpyTeacher)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(height: 150)
+                            .padding(.bottom, ChimpSpacing.m)
+                            .accessibilityHidden(true)
+                    }
+                    Text("Not set up on this iPhone")
+                        .chimpFont(.sheetTitle)
+                        .foregroundStyle(.chimpTextPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                    if let problem {
+                        ChimpySays(text: "\(problem)", pose: .head)
+                            .multilineTextAlignment(.leading)
+                            .padding(.top, ChimpSpacing.l)
+                    } else {
+                        Text("Set it up, then send it \(FeeAccount.activationXLM) XLM.")
+                            .chimpFont(.bodyM)
+                            .foregroundStyle(.chimpTextSecondary)
+                            .padding(.top, ChimpSpacing.sm)
+                    }
+                    Spacer(minLength: ChimpSpacing.xl)
+                    VStack(spacing: 11) {
+                        ChimpButton("Set up", isLoading: isBusy, action: onSetUp)
+                        if problem != nil {
+                            // Après un échec seulement : la seule fois où « une autre passkey » répond à une question.
+                            ChimpButton("Create a new passkey instead", kind: .link, action: onNewPasskey)
+                                .disabled(isBusy)
+                        }
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, ChimpSpacing.xxl)
+                .padding(.top, ChimpSpacing.xl)
+                .padding(.bottom, screenInsets.hasHomeIndicator ? ChimpSpacing.bottomBar.bottom : ChimpSpacing.xl)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .top)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
     }
 }

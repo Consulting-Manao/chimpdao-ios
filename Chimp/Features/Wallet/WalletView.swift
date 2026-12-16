@@ -24,6 +24,7 @@ struct WalletView: View {
     /// Le compte de frais à activer ou à recharger, s'il y a lieu.
     var feeAccount: FeeAccountStatus?
     var onOpenFees: () -> Void = {}
+    var onReceiveFees: () -> Void = {}
 
     /// J2, J3 : seulement quand le Wallet lui-même est à l'écran, jamais par-dessus un autre écran.
     @State private var isVisible = false
@@ -108,7 +109,7 @@ struct WalletView: View {
                     .padding(.bottom, ChimpSpacing.l)
             }
             if let feeAccount {
-                FeeAccountBanner(status: feeAccount, onOpen: onOpenFees)
+                FeeAccountBanner(status: feeAccount, onOpen: onOpenFees, onReceive: onReceiveFees)
                     .unredacted()
                     .padding(.bottom, ChimpSpacing.l)
             }

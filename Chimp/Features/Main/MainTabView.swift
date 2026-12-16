@@ -146,7 +146,8 @@ struct MainTabView: View {
                     onAddCard: { walletPath.append(.addCard) }, onOpenDrawer: { walletPath.append(.drawer($0)) },
                     onAddMoney: config.features.addMoney && config.integrations?.nearIntents != nil ? { walletPath.append(.addMoney) } : nil,
                     feeAccount: feeAccount,
-                    onOpenFees: { walletPath.append(.feeAccount) }
+                    onOpenFees: { walletPath.append(.feeAccount) },
+                    onReceiveFees: { walletPath.append(.receive(ReceiveDrawer.feesID)) }
                 )
                     .toolbar(.hidden, for: .navigationBar)
                     .withTabBar($selection)
@@ -276,6 +277,7 @@ struct MainTabView: View {
                             FeeAccountSettingsView(
                                 status: feeAccount, isBusy: isSettingUpFees,
                                 onSetUp: { Task { await setUpFeeAccount() } }, onNewPasskey: addFeePasskey, onRefill: refillFees,
+                                onReceive: { walletPath.append(.receive(ReceiveDrawer.feesID)) },
                                 onRefresh: checkFeeAccount,
                                 onBack: { if !walletPath.isEmpty { walletPath.removeLast() } }
                             )
