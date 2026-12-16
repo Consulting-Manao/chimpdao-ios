@@ -77,6 +77,13 @@ struct WelcomeBackView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ChimpySays(text: "Your money never left your cards. Names stay on each phone, so tell me again.", pose: .armsCrossed)
+                    if let others = model.otherSigners, others.cards + others.passkeys > 0 {
+                        ChimpNoticeBanner(
+                            text: "This account can also be spent with \(others.cards) other card(s) and \(others.passkeys) passkey(s). Open it only if they're all yours.",
+                            marker: .error
+                        )
+                        .padding(.top, ChimpSpacing.l)
+                    }
 
                     if model.asksFirstName {
                         label("Your name")
@@ -157,6 +164,7 @@ struct WelcomeBackView: View {
         .background(Color(.chimpBackground))
         .onAppear { focusedField = model.asksFirstName && model.firstName.isEmpty ? .firstName : nil }
         // Après la session NFC : une lecture réseau qui ne bloque rien. Sans dessin, l'écran est celui d'avant.
+        .task { await model.loadOtherSigners() }
         .task {
             guard model.asksCard else { return }
             await artStore?.load(cards: [model.card.publicKey])

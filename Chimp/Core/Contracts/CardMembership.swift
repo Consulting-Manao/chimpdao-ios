@@ -120,14 +120,19 @@ struct CardMembershipClient {
         )
     }
 
-    /// Après `set_owner` : la politique `Manual`, puis `apply_upgrade_policy`, sans signature.
+    /// **Avant** `set_owner` : la politique `Manual` (si la Pocket est encore `Managed` : une reprise ne renvoie pas une
+    /// signature déjà consommée), puis `apply_upgrade_policy`, sans signature. Un échec remonte : la carte n'est pas liée
+    /// tant qu'elle n'est pas `Manual`, jamais liée en restant `Managed` sans que personne ne le sache.
     func submitPolicy(_ declared: DeclaredAuthorization, pocket: String, curve: ChipCurve, signed: ChipSignedDigest, feeSigner: FeeAccount) async throws {
-        let prepared = try await PocketClient(client: client).prepareSigned(
-            declared: declared, pocket: pocket, function: "set_upgrade_policy", arguments: Self.manualPolicyArguments,
-            curve: curve, signed: signed, source: try await client.source(paidBy: feeSigner)
-        )
-        _ = try await client.refitAndSubmit(prepared.transaction, feeSigner: feeSigner)
-        try await ContractUpdateClient(client: client, config: config).applyUpgradePolicy(pocket, feeSigner: feeSigner)
+        let updates = ContractUpdateClient(client: client, config: config)
+        if try await updates.upgradePolicy(pocket) == true {
+            let prepared = try await PocketClient(client: client).prepareSigned(
+                declared: declared, pocket: pocket, function: "set_upgrade_policy", arguments: Self.manualPolicyArguments,
+                curve: curve, signed: signed, source: try await client.source(paidBy: feeSigner)
+            )
+            _ = try await client.refitAndSubmit(prepared.transaction, feeSigner: feeSigner)
+        }
+        try await updates.applyUpgradePolicy(pocket, feeSigner: feeSigner)
     }
 
     // MARK: add_card (signé pour le compte)

@@ -27,6 +27,8 @@ protocol PasskeyChangeService {
     /// Le compte de frais que ce téléphone connaît pour `account`, s'il n'a pas encore reçu d'XLM.
     func unfundedFeeAccount(of account: String) async throws -> String?
     func waitForFunds(_ address: String) async throws
+    /// Le Main fait-il tourner un code qui prend des passkeys (la tête de la flotte, ou la flotte elle-même) ?
+    func runsPasskeyCode(_ account: String) async throws -> Bool
 }
 
 struct ChainPasskeyChangeService: PasskeyChangeService {
@@ -60,6 +62,14 @@ struct ChainPasskeyChangeService: PasskeyChangeService {
     }
 
     func waitForFunds(_ address: String) async throws { try await SorobanClient(config: config).waitForFunds(address) }
+
+    func runsPasskeyCode(_ account: String) async throws -> Bool {
+        let (fleet, executables) = try await ChainUpdatesService(config: config, main: account).read(addresses: [account])
+        // Rien de lisible : la simulation de l'ajout tranchera.
+        guard let executable = executables[account], let head = fleet.account.head else { return true }
+        if case .fleet = executable { return true }
+        return UpdateRun.runs(executable, head)
+    }
 }
 
 /// Ajouter une passkey au Main, ou en retirer une (CLIENT-INTEGRATION §5.10, terminal `startAddPasskey` /
@@ -105,6 +115,9 @@ final class PasskeyChangeModel {
         case pendingPayment
         case passkey(String)
         case full
+        /// Main tourne sur un code qui ne prend pas encore de passkey : sa mise à jour d'abord, payée par le compte de
+        /// frais déjà prêt.
+        case needsUpdate
     }
 
     enum ChangeError: Error, LocalizedError {
@@ -193,6 +206,15 @@ final class PasskeyChangeModel {
             }
             fundingAddress = try await service.unfundedFeeAccount(of: account)
             if fundingAddress != nil { return nil }
+            if case .add = mode, try await !service.runsPasskeyCode(account) {
+                problem = .needsUpdate
+                return nil
+            }
+        } catch FeeAccountError.noPRF {
+            // Cette passkey ne déverrouillera jamais de compte de frais : oubliée, le prochain essai en crée une autre.
+            try? session.savePasskeyToAdd(nil)
+            problem = .passkey(FeeAccountError.noPRF.localizedDescription)
+            return nil
         } catch let error as PasskeyError {
             problem = error.fault == .cancelled ? nil : .passkey(Self.message(for: error))
             return nil
@@ -514,6 +536,8 @@ final class MockPasskeyChangeService: PasskeyChangeService, @unchecked Sendable 
     func unfundedFeeAccount(of account: String) async throws -> String? { nil }
 
     func waitForFunds(_ address: String) async throws {}
+
+    func runsPasskeyCode(_ account: String) async throws -> Bool { true }
 
     func submit(_ prepared: CardMembershipClient.PreparedPasskeyChange, signed: Approval) async throws -> String {
         try await Task.sleep(for: .milliseconds(600))

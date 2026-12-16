@@ -79,6 +79,22 @@ final class ReconnectModel {
 
     static let pinLength = AccountSetupModel.pinLength
 
+    // MARK: Qui d'autre signe
+
+    /// Un compte que ce téléphone ne connaît pas : combien d'autres cartes et de passkeys peuvent le dépenser, dit avant
+    /// de l'ouvrir (revue de sécurité S-2 : on peut ajouter une carte à son compte sans qu'elle le demande). `nil` tant
+    /// que ce n'est pas lu, ou pour un compte déjà connu.
+    private(set) var otherSigners: (cards: Int, passkeys: Int)?
+
+    func loadOtherSigners() async {
+        guard session.wallet.knownAccount(account) == nil else { return }
+        let config = session.config
+        let accounts = ChimpAccountClient(client: SorobanClient(config: config), config: config)
+        guard let cards = try? await accounts.cards(account: account, source: config.readAccount()),
+              let passkeys = try? await accounts.passkeys(account: account, source: config.readAccount()) else { return }
+        otherSigners = (cards.count - 1, passkeys.count)
+    }
+
     /// Numéro affiché (« 0007 »).
     var cardNumber: String {
         tokenID.map { String(format: "%04u", $0) } ?? "····"

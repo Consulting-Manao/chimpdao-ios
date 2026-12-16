@@ -157,7 +157,7 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
     private(set) var addingPhase: AddingPhase = .running(.linking)
     private var link: DeclaredAuthorization?
     private var linkSignature: ChipSignedDigest?
-    /// `set_upgrade_policy(Manual)` signé au même tap que le lien, à envoyer une fois, après lui.
+    /// `set_upgrade_policy(Manual)` signé au même tap que le lien, envoyé avant lui (une reprise ne le renvoie pas).
     private var policy: (declared: DeclaredAuthorization, signature: ChipSignedDigest)?
     private var linkTask: Task<Void, Never>?
     private var prepared: CardMembershipClient.PreparedAddCard?
@@ -794,13 +794,11 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
         guard try await service.pocketOwner(addable.pocket) != account else { return }
         guard let link, let linkSignature else { throw AddCardError.newCardSignatureExpired }
         if link.needsRefresh(currentLedger: try await service.latestLedger()) { throw AddCardError.newCardSignatureExpired }
-        _ = try await service.submitLink(link, pocket: addable.pocket, account: account, curve: newCard.curve, signed: linkSignature)
-        // La carte est liée : un échec de la politique ne défait rien. Elle reste `Managed`, ce que dit sa page « Code »,
-        // d'où le titulaire la passe `Manual`.
+        // `Manual` d'abord : un échec arrête avant le lien, jamais une carte liée qui suivrait la flotte sans l'avoir choisi.
         if let policy {
-            self.policy = nil
-            try? await service.submitPolicy(policy.declared, pocket: addable.pocket, account: account, curve: newCard.curve, signed: policy.signature)
+            try await service.submitPolicy(policy.declared, pocket: addable.pocket, account: account, curve: newCard.curve, signed: policy.signature)
         }
+        _ = try await service.submitLink(link, pocket: addable.pocket, account: account, curve: newCard.curve, signed: linkSignature)
     }
 
     /// `set_owner` (s'il le faut), puis `add_card` (s'il le faut), puis relecture, puis enregistrement sur le téléphone.

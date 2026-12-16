@@ -90,6 +90,11 @@ struct PasskeyMainSigningStory {
         // autres (signer d'abord ; la simulation « recording » échouerait, CLIENT-INTEGRATION §7). Puis retour à Manual.
         let updates = ChainUpdatesService(config: config, main: born.account)
         let chain = ContractUpdateClient(client: client, config: config)
+        let fleet = try await FleetClient.readFleet(
+            ChainFleetReader(reader: SimulationReader(client: client, source: config.legacyDeployer), factory: config.contracts.factory)
+        )
+        // Un contrat qui n'est pas un compte (le factory lui-même) n'est jamais reconnu.
+        #expect(!ChainCardResolver.isChimpAccount(try await chain.executable(of: config.contracts.factory), fleet: fleet.account, factory: config.contracts.factory))
         for managed in [true, false] {
             let flow = UpdateFlowModel(
                 row: UpdatesModel.Row(subject: .account, address: born.account),
@@ -103,6 +108,8 @@ struct PasskeyMainSigningStory {
             #expect(try await chain.upgradePolicy(born.account) == managed)
             let follows: Bool = if case .fleet = try await chain.executable(of: born.account) { true } else { false }
             #expect(follows == managed)
+            // Revue S-2 : la connexion par carte reconnaît ce Main comme un compte ChimpDAO, Managed comme Manual.
+            #expect(ChainCardResolver.isChimpAccount(try await chain.executable(of: born.account), fleet: fleet.account, factory: config.contracts.factory))
             if managed {
                 let payment = try await payments.prepare(from: .account(born.account), token: xlm, destination: config.legacyDeployer, units: 0)
                 let approval = try await send.approveWithPasskey(digest: payment.digest, approvers: payment.approvers)

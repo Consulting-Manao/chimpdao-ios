@@ -14,7 +14,7 @@ protocol AddCardService {
     /// Entrée `set_upgrade_policy(Manual)` à faire signer au même tap, `nil` si la Pocket n'est pas `Managed`.
     func declarePolicy(pocket: String) async throws -> DeclaredAuthorization?
     func latestLedger() async throws -> UInt32
-    /// Envoie `set_upgrade_policy(Manual)` puis son apply, une fois `set_owner` parti.
+    /// Envoie `set_upgrade_policy(Manual)` puis son apply, avant `set_owner`.
     func submitPolicy(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve, signed: ChipSignedDigest) async throws
     /// Envoie `set_owner` ; renvoie le hash.
     func submitLink(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve, signed: ChipSignedDigest) async throws -> String
@@ -48,7 +48,8 @@ struct ChainAddCardService: AddCardService {
         switch try await ChainCardResolver(config: config).resolve(card.publicKey, hint: hint) {
         case .signIn(let account, _): return account
         case .unknown(let detail): throw StellarError.rpc(detail)
-        case .newCard, .enrolled, .orphan: return nil
+        // Un compte qui n'est pas un compte ChimpDAO ne compte pas : la carte, avec son PIN, se lie au nôtre.
+        case .newCard, .enrolled, .orphan, .unrecognised: return nil
         }
     }
 

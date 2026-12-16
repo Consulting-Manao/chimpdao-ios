@@ -219,13 +219,14 @@ struct PasskeyChangeFlowView: View {
         case .pendingPayment: "A payment is still being checked. Open Send to see how it ended, then try again."
         case .passkey(let text): LocalizedStringKey(text)
         case .full: "Main already has \(PasskeyWebAuthn.maxPasskeys) passkeys, the most it can hold. Remove one first."
+        case .needsUpdate: "Main runs older code that can't take a passkey yet. Your fee account is ready to pay for the update: open Main's Code page, update it with a card, then add the passkey."
         }
     }
 
     static func details(for problem: PasskeyChangeModel.Problem) -> String? {
         switch problem {
         case .card(_, let details), .notAMember(let details), .network(let details): details
-        case .pendingPayment, .passkey, .full: nil
+        case .pendingPayment, .passkey, .full, .needsUpdate: nil
         }
     }
 }

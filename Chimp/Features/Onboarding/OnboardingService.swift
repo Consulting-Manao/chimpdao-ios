@@ -35,7 +35,7 @@ struct ChainOnboardingService: OnboardingService {
         let resolver = ChainCardResolver(config: config)
         let resolution = try await resolver.resolve(card.publicKey, hint: hint)
         switch resolution {
-        case .newCard, .unknown:
+        case .newCard, .unknown, .unrecognised:
             return CardInspection(card: card, resolution: resolution, tokenID: nil, pocket: nil, pocketIsEmpty: nil)
         case .signIn:
             let state = try await resolver.state(of: card.publicKey)

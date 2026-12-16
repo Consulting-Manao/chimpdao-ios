@@ -89,6 +89,8 @@ struct OnboardingProblem: Equatable {
         case alreadyOpen
         /// Carte DUOX sur un réseau qui ne les accepte pas encore (revue de sécurité F1) : rien n'a été envoyé.
         case duoxNotSupported
+        /// La carte est liée à un compte dont le code n'est pas celui d'un compte ChimpDAO : refusé, rien n'est ouvert.
+        case unrecognisedAccount
     }
 
     /// Une DUOX refusée sur ce réseau (`NetworkFeatures.duoxCards`), sinon `nil`.
@@ -314,6 +316,8 @@ final class OnboardingModel {
             path.append(.notAChimpCard)
         case .unknown(let detail):
             readingState = .failed(OnboardingProblem(kind: .couldntCheck, technicalDetails: detail))
+        case .unrecognised(let account):
+            readingState = .failed(OnboardingProblem(kind: .unrecognisedAccount, technicalDetails: "the card's wallet names \(account), whose code is not a ChimpDAO account"))
         case .signIn(let account, _):
             // Carte déjà dans un compte : PIN d'une Infineon, puis « Welcome back! » si besoin, puis le Wallet.
             readingState = .idle
@@ -362,6 +366,8 @@ final class OnboardingModel {
             path.append(.notAChimpCard)
         case .unknown(let detail):
             readingState = .failed(OnboardingProblem(kind: .couldntCheck, technicalDetails: detail))
+        case .unrecognised(let account):
+            readingState = .failed(OnboardingProblem(kind: .unrecognisedAccount, technicalDetails: "the card's wallet names \(account), whose code is not a ChimpDAO account"))
         }
     }
 

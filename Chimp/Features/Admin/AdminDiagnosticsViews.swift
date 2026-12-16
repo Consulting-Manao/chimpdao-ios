@@ -90,6 +90,7 @@ struct AdminDiagnosticsPanel: View {
         case .enrolled: "enrolled (no account yet)"
         case .orphan(let lastKnown): "orphan (last: \(lastKnown.map { String($0.prefix(6)) } ?? "—"))"
         case .unknown(let detail): "unknown: \(detail)"
+        case .unrecognised(let account): "unrecognised account code \(account.prefix(6))…"
         }
     }
 }

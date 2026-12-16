@@ -31,6 +31,9 @@ enum CardResolution: Equatable, Sendable {
     case enrolled
     /// Tous les comptes qu'on a pu nommer ont refusé la carte (retirée d'un compte). `lastKnown` sert seulement au texte.
     case orphan(lastKnown: String?)
+    /// Un compte dit avoir la carte, mais son code n'est pas celui d'un compte ChimpDAO : il pourrait garder ce qu'on y
+    /// dépose. Refusé, jamais ouvert.
+    case unrecognised(account: String)
     /// Au moins une question n'a pas pu être posée (réseau) : **re-taper**, ne jamais conclure « orphelin ».
     case unknown(detail: String)
 }
@@ -49,6 +52,8 @@ struct CardEvidence: Equatable {
     var failed = false
     /// Pocket de la carte, si elle existe. Une Pocket qui se possède elle-même est la marque de l'enregistrement.
     var ownPocket: String?
+    /// Un compte qui dit avoir la carte, mais dont le code n'est pas celui d'un compte ChimpDAO.
+    var unrecognised: String?
 
     /// `decideResolution` : toute la décision en une fonction pure, testable sans réseau.
     func decide() -> CardResolution {
@@ -57,6 +62,7 @@ struct CardEvidence: Equatable {
         }
         // Quelqu'un a refusé mais un autre n'a pas pu être interrogé : « orphelin » est destructeur, on fait re-taper.
         if failed { return .unknown(detail: "Couldn't check this card") }
+        if let unrecognised { return .unrecognised(account: unrecognised) }
         if let first = tried.first {
             if let ownPocket, first.account == ownPocket { return .enrolled }
             return .orphan(lastKnown: first.account)
@@ -89,6 +95,36 @@ struct ChainCardResolver: CardResolving {
     private var nfcNft: NfcNftClient { NfcNftClient(client: client, defaultContract: config.contracts.nfcNft, collection: config.contracts.collection) }
     private var pocketClient: PocketClient { PocketClient(client: client) }
     private var accountClient: ChimpAccountClient { ChimpAccountClient(client: client, config: config) }
+
+    /// Le code d'un compte ChimpDAO : une version que la flotte du factory a publiée (sa tête ou son historique : un
+    /// compte resté sur une ancienne version reste le sien), ou la référence d'un Main `Managed` vers ce factory. Pas la
+    /// tête seule (des comptes tournent sur l'historique), et pas d'acceptation sans tête publiée.
+    static func isChimpAccount(_ executable: ContractExecutable, fleet: FleetTarget, factory: String) -> Bool {
+        switch executable {
+        case .wasm(let hash):
+            let published = (fleet.head.map { [$0] } ?? []) + fleet.history
+            return published.contains { ContractUpdates.normHash($0) == ContractUpdates.normHash(hash) }
+        case .fleet(let owner, let tag):
+            return owner == factory && tag == "account"
+        case .asset:
+            return false
+        }
+    }
+
+    /// `nil` : pas pu le lire (réseau, instance archivée) ; jamais une raison de refuser, seulement de re-taper.
+    private func runsChimpAccountCode(_ account: String) async -> Bool? {
+        do {
+            let fleet = try await FleetClient.readFleet(
+                ChainFleetReader(reader: SimulationReader(client: client, source: config.legacyDeployer), factory: config.contracts.factory)
+            )
+            guard let executable = try await FleetClient.readExecutables([account], reader: SorobanLedgerEntryReader(client: client))[account] else {
+                return nil
+            }
+            return Self.isChimpAccount(executable, fleet: fleet.account, factory: config.contracts.factory)
+        } catch {
+            return nil
+        }
+    }
 
     func state(of publicKey: ChipPublicKey) async throws -> CardState {
         try await Self.readCardState(publicKey, source: try config.readAccount(),
@@ -132,6 +168,18 @@ struct ChainCardResolver: CardResolving {
             guard seen.insert(account).inserted else { return false }
             do {
                 let member = try await accountClient.hasCard(account: account, publicKey: publicKey, source: source)
+                // Revue de sécurité S-2 : `has_card` est la réponse du compte lui-même ; seul un code ChimpDAO la rend vraie.
+                if member {
+                    switch await runsChimpAccountCode(account) {
+                    case true?: break
+                    case false?:
+                        evidence.unrecognised = account
+                        return false
+                    case nil:
+                        evidence.failed = true
+                        return false
+                    }
+                }
                 evidence.tried.append(.init(account: account, source: origin, member: member))
             } catch let error as StellarError where error.isContractTrap {
                 // Un « trap » est une RÉPONSE : ce n'est pas un Main account (souvent une Pocket qui pointe vers elle-même).

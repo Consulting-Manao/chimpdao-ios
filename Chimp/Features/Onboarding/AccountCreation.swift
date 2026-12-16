@@ -98,12 +98,11 @@ struct AccountCreator {
             if plan.setOwner.needsRefresh(currentLedger: try await chain.latestLedger()) {
                 throw AccountCreationError.signatureExpired
             }
+            // `Manual` d'abord : un échec arrête avant le lien, jamais une carte liée qui suivrait la flotte sans l'avoir
+            // choisi (CLIENT-INTEGRATION §6.9, comme `provision:card` du terminal).
+            if plan.policy != nil { try await chain.setManualPolicy(plan, signed: signatures[2]) }
             linkHash = try await chain.linkCard(plan, signed: signatures[1])
         }
-
-        // La carte est à son titulaire : un échec ici ne la défait pas. Elle reste `Managed`, ce que dit sa page « Code »,
-        // d'où le titulaire la passe `Manual`.
-        if plan.policy != nil, !isLinked { try? await chain.setManualPolicy(plan, signed: signatures[2]) }
 
         progress(.confirming)
         guard try await chain.pocketOwner(plan.pocket) == plan.account else {

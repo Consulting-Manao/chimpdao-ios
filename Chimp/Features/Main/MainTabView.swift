@@ -526,6 +526,11 @@ struct MainTabView: View {
     /// ne rend de PRF) ajoute la sienne, qui le déverrouille et paie son propre ajout.
     private func setUpFeeAccount() async {
         guard let main = session.wallet.account?.address else { return }
+        // La passkey qui déverrouille ce compte de frais attend encore d'être sur le Main : finir son ajout.
+        if let note = session.passkeyToAdd, note.account == main, note.paysFees == true {
+            walletPath.append(.passkey(.add))
+            return
+        }
         do {
             if try await ChimpAccountClient(client: SorobanClient(config: config), config: config).listedPasskeys(account: main).isEmpty {
                 walletPath.append(.passkey(.add))
