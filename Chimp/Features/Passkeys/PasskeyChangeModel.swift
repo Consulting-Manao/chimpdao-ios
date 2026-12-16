@@ -264,7 +264,9 @@ final class PasskeyChangeModel {
         // Une passkey listée, présente ici, déverrouille peut-être un compte de frais déjà financé : elle d'abord. Sans
         // elle (ailleurs, sans PRF, ou refusée), la passkey ajoutée en déverrouille un.
         let fees = FeeAccounts(config: session.config, authenticator: authenticator)
-        if !listed.isEmpty, fees.known(for: account) == nil { _ = try? await fees.payer(for: account) }
+        if !listed.isEmpty, fees.known(for: account) == nil, !FeeAccounts.unlockFailed.contains(account) {
+            _ = try? await fees.payer(for: account)
+        }
         // Un sel neuf par passkey : le même identifiant remplacerait la passkey précédente sur cet authentificateur.
         let handle = try PasskeyWebAuthn.userHandle(salt: PasskeyAccountBirth.randomSalt(), account: account)
         let registration = try await authenticator.createPasskey(userHandle: handle, displayName: PasskeyAccountBirth.displayName)

@@ -29,6 +29,10 @@ struct MainTabView: View {
     @State private var updatesModel: UpdatesModel
     /// La pop-up « An update is ready » du Wallet.
     @State private var isShowingUpdateNotice = false
+    /// Le compte de frais à mettre en place : annoncé une fois par lancement et par compte, avant toute mise à jour (qui
+    /// ne pourrait pas être payée sans lui).
+    @State private var isShowingFeeSetup = false
+    @State private var feeSetupAnnouncedFor: String?
     /// Les dessins imprimés des cartes du compte (NFT), lus avec les soldes. Tenu par `RootView`.
     private let cardArt: CardArtStore
     /// Écrans poussés dans l'onglet Grow.
@@ -87,6 +91,14 @@ struct MainTabView: View {
             .task(id: walletModel.cards.compactMap(\.pocket)) { await loadUpdates() }
             .task(id: walletModel.cards.map(\.id)) { await loadCardArt() }
             .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await loadUpdates() } } }
+            .chimpSheet(isPresented: $isShowingFeeSetup, height: 560, fitsContent: true) {
+                FeeSetupSheet {
+                    isShowingFeeSetup = false
+                    Task { await setUpFeeAccount() }
+                } onLater: {
+                    isShowingFeeSetup = false
+                }
+            }
             .chimpSheet(isPresented: $isShowingUpdateNotice, height: 560, fitsContent: true) {
                 UpdateNoticeSheet(count: updatesModel.readyCount) {
                     isShowingUpdateNotice = false
@@ -108,7 +120,8 @@ struct MainTabView: View {
     /// sans opération en attente et sans rien d'autre d'ouvert : elle ne coupe jamais un parcours en cours.
     private func loadUpdates() async {
         await updatesModel.refresh(cards: walletModel.cards)
-        guard updatesModel.shouldAnnounce, selection == .wallet, walletPath.isEmpty, !isShowingUpdateNotice else { return }
+        if case .notSetUp = feeAccount { return }
+        guard updatesModel.shouldAnnounce, selection == .wallet, walletPath.isEmpty, !isShowingUpdateNotice, !isShowingFeeSetup else { return }
         updatesModel.announced()
         isShowingUpdateNotice = true
     }
@@ -129,6 +142,10 @@ struct MainTabView: View {
                     onAddMoney: config.features.addMoney && config.integrations?.nearIntents != nil ? { walletPath.append(.addMoney) } : nil,
                     feeAccount: feeAccount,
                     onSetUpFees: { Task { await setUpFeeAccount() } },
+                    onNewFeePasskey: {
+                        if let main = session.wallet.account?.address { FeeAccounts.unlockFailed.insert(main) }
+                        walletPath.append(.passkey(.add))
+                    },
                     onRefillFees: { state in
                         let xlm = SendAsset(code: "XLM")
                         walletPath.append(.prefilledSend(SendPrefill(
@@ -491,6 +508,10 @@ struct MainTabView: View {
         }
         guard let fee = FeeAccounts.live(config).known(for: main), !addingItsPasskey else {
             feeAccount = .notSetUp(problem: nil)
+            if feeSetupAnnouncedFor != main, selection == .wallet, walletPath.isEmpty, !isShowingUpdateNotice {
+                feeSetupAnnouncedFor = main
+                isShowingFeeSetup = true
+            }
             return
         }
         if (try? await client.sweep(fee, to: main)) != nil { await walletModel.refresh() }
@@ -515,6 +536,8 @@ struct MainTabView: View {
             walletPath.append(.passkey(.add))
             return
         } catch let error as PasskeyError where error.fault == .cancelled {
+            // Fermée, ou iOS n'avait aucune passkey du Main à proposer (il ne montre alors que « un appareil proche »).
+            feeAccount = .notSetUp(problem: String(localized: "None of this account's passkeys answered. If they aren't on this iPhone, make a new one here."))
             return
         } catch {
             feeAccount = .notSetUp(problem: error.localizedDescription)

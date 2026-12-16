@@ -176,6 +176,10 @@ struct FeeAccounts {
     let config: ChimpNetworkConfig
     let authenticator: any PasskeyAuthenticator
 
+    /// Les Mains dont aucune passkey listée n'a déverrouillé de compte de frais ici (la personne a choisi d'en créer une) :
+    /// l'ajout ne redemande pas la même feuille. En mémoire seulement.
+    @MainActor static var unlockFailed: Set<String> = []
+
     /// Le compte de frais déjà connu de ce téléphone, sans rien demander.
     func known(for main: String) -> FeeAccount? {
         guard let seed = FeeKeyStore.seed(for: main), let keyPair = try? FeeKey.keyPair(seed: seed) else { return nil }

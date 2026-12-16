@@ -41,6 +41,43 @@ struct FeeAccountFundingView: View {
     }
 }
 
+/// Le compte de frais à mettre en place, annoncé comme une mise à jour : rien ne part sans lui (chaque envoi, carte et
+/// mise à jour le paie). « Later » laisse le bandeau du Wallet.
+struct FeeSetupSheet: View {
+    let onSetUp: () -> Void
+    let onLater: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Image(.chimpyTeacher)
+                .resizable()
+                .scaledToFit()
+                .frame(height: 150)
+                .chimpBob(duration: 3.4)
+                .accessibilityHidden(true)
+            Text("Set up your fee account")
+                .chimpFont(.sheetTitle)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.chimpTextPrimary)
+                .padding(.top, ChimpSpacing.m)
+                .accessibilityAddTraits(.isHeader)
+            Text("You now pay the network fees of what you do, about 0.01 XLM each, from a fee account that your passkey unlocks. Payments, cards and updates wait until it is set up and holds \(FeeAccount.activationXLM) XLM.")
+                .chimpFont(.bodyL)
+                .lineSpacing(4)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.chimpTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, ChimpSpacing.sm)
+            VStack(spacing: 11) {
+                ChimpButton("Set up", action: onSetUp)
+                ChimpButton("Later", kind: .link, action: onLater)
+            }
+            .padding(.top, ChimpSpacing.xl)
+        }
+        .padding(.horizontal, ChimpSpacing.xxl)
+    }
+}
+
 /// Le compte de frais du Main ouvert, tel que ce téléphone le connaît (sans rien demander à la passkey).
 enum FeeAccountStatus: Equatable {
     /// Ce téléphone n'en connaît pas (un Main d'avant les comptes de frais, ou ouvert ici sans sa passkey), ou la passkey
@@ -54,6 +91,8 @@ enum FeeAccountStatus: Equatable {
 struct FeeAccountBanner: View {
     let status: FeeAccountStatus
     let onSetUp: () -> Void
+    /// Après un échec : une passkey neuve sur cet iPhone, quand celles du Main n'y sont pas.
+    let onNewPasskey: () -> Void
     let onRefill: (FeeAccountState) -> Void
 
     var body: some View {
@@ -68,8 +107,11 @@ struct FeeAccountBanner: View {
                     .chimpFont(.bodyM)
                     .foregroundStyle(.chimpTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if let problem { ChimpNoticeBanner(text: "\(problem)", marker: .error) }
-                ChimpButton("Set up", kind: .secondary) { onSetUp() }
+                if let problem {
+                    ChimpNoticeBanner(text: "\(problem)", marker: .error)
+                    ChimpButton("Make a passkey on this iPhone", kind: .secondary) { onNewPasskey() }
+                }
+                ChimpButton(problem == nil ? "Set up" : "Try my passkey again", kind: problem == nil ? .secondary : .link) { onSetUp() }
             }
         case .unfunded(let address):
             FeeAccountFundingView(address: address, isWaiting: false)
