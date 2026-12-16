@@ -94,7 +94,7 @@ struct RemoveCardFlowView: View {
         case .notAMember: "That card isn't one of yours. Tap another card of your account. Nothing was sent."
         case .network: "I couldn't reach Stellar. Check your connection and try again. Nothing was sent."
         case .pendingPayment: "A payment is still being checked. Open Send to see how it ended, then try again."
-        case .passkey(let message): "\(message)"
+        case .passkey(let message), .feeAccount(let message): "\(message)"
         }
     }
 }

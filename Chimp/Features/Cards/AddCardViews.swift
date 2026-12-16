@@ -67,7 +67,7 @@ struct AddCardFlowView: View {
     static func sound(for problem: AddCardProblem.Kind) -> ChimpSound {
         switch problem {
         case .isTheNewCard, .notTheChosenCard, .notAMember, .alreadyInAccount, .otherAccount, .notAChimpCard: .hurt
-        case .card, .network, .passkey: .error
+        case .card, .network, .passkey, .feeAccount: .error
         }
     }
 
@@ -100,7 +100,7 @@ struct AddCardFlowView: View {
         case .isTheNewCard: "That's the new card. A card can't invite itself: tap one of the account's cards."
         case .notTheChosenCard(let name): "That's another card of your account. Tap \(name), the one you picked, or pick this one instead."
         case .network: "I couldn't check this online. Check your connection and try again."
-        case .passkey(let message): "\(message)"
+        case .passkey(let message), .feeAccount(let message): "\(message)"
         }
     }
 }

@@ -23,6 +23,8 @@ struct AddCardProblem: Equatable {
         case network
         /// La passkey n'a pas approuvé : la phrase à montrer.
         case passkey(String)
+        /// Le compte de frais ne pourrait pas payer (vide, presque vide, pas de passkey) : sa phrase, avant tout tap.
+        case feeAccount(String)
     }
 
     let kind: Kind
@@ -460,6 +462,9 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
         let declared: DeclaredAuthorization
         do {
             declared = try await service.declareLink(pocket: addable.pocket, account: account)
+        } catch let error as FeeAccountError {
+            problem = AddCardProblem(kind: .feeAccount(error.localizedDescription), technicalDetails: OnboardingModel.details(error))
+            return
         } catch {
             problem = AddCardProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
             return
@@ -767,6 +772,9 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
             if let current = prepared, try await !service.needsRefresh(current) { return current }
             prepared = try await service.prepareAddCard(account: account, newCard: newCard.publicKey, curve: newCard.curve)
             return prepared
+        } catch let error as FeeAccountError {
+            problem = AddCardProblem(kind: .feeAccount(error.localizedDescription), technicalDetails: OnboardingModel.details(error))
+            return nil
         } catch {
             problem = AddCardProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
             return nil

@@ -36,6 +36,8 @@ struct RemoveCardProblem: Equatable {
         case pendingPayment
         /// La passkey n'a pas approuvé : la phrase à montrer.
         case passkey(String)
+        /// Le compte de frais ne pourrait pas payer (vide, presque vide, pas de passkey) : sa phrase, avant tout tap.
+        case feeAccount(String)
     }
 
     let kind: Kind
@@ -295,6 +297,8 @@ final class RemoveCardModel {
             isShowingTapSheet = false
             screen = .removing
             await run()
+        } catch let error as FeeAccountError {
+            problem = RemoveCardProblem(kind: .feeAccount(error.localizedDescription), technicalDetails: OnboardingModel.details(error))
         } catch {
             problem = RemoveCardProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
         }

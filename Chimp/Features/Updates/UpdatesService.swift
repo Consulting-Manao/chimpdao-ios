@@ -44,8 +44,10 @@ struct ChainUpdatesService: UpdatesService {
         try await updates.check(target, feeSigner: try await fee())
     }
 
+    /// Avant le tap : le compte de frais peut payer l'envoi.
     func prepare(_ target: UpdateTarget, pocketCard: ChipPublicKey?) async throws -> PreparedUpdate {
-        try await updates.prepare(target, pocketCard: pocketCard)
+        try await client.checkCanPay(try await fee())
+        return try await updates.prepare(target, pocketCard: pocketCard)
     }
 
     func needsRefresh(_ prepared: PreparedUpdate) async throws -> Bool {

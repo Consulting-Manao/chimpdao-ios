@@ -81,7 +81,7 @@ struct UpdateFlowView: View {
         case .network: "I couldn't reach Stellar. Check your connection and try again. Nothing was sent."
         case .pendingPayment: "A payment is still being checked. Open Send to see how it ended, then try again."
         case .refused(let error): LocalizedStringKey(error.localizedDescription)
-        case .passkey(let message): "\(message)"
+        case .passkey(let message), .feeAccount(let message): "\(message)"
         }
     }
 }

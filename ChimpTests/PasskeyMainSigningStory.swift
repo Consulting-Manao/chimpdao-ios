@@ -172,17 +172,20 @@ struct PasskeyMainSigningStory {
         let config = ChimpNetworkConfig.testnet
         let client = SorobanClient(config: config)
         let authenticator = SoftwarePasskeys()
-        var birth = PasskeyAccountBirth.live(session: AppSession(store: InMemoryLocalWalletStore(), config: config), authenticator: authenticator)
+        let started = AppSession(store: InMemoryLocalWalletStore(), config: config)
+        var birth = PasskeyAccountBirth.live(session: started, authenticator: authenticator)
         birth.fundingPoll = .seconds(1)
         let (note, fee, _) = try await birth.feePasskey(salt: nil)
         try await birth.waitForFunds(fee)
+
+        // Le téléphone qui a commencé garde sa note : il finit la création, rien n'est rendu.
+        let here = PasskeyOnboardingModel(session: started, authenticator: authenticator)
+        await here.signIn()
+        #expect(here.stranded == nil && here.failure != nil)
+
+        // Réinstallée, l'app a perdu sa note ; la graine, elle, est restée au trousseau.
+        #expect(FeeAccounts(config: config, authenticator: authenticator).known(for: note.account)?.address == fee.address)
         let model = PasskeyOnboardingModel(session: AppSession(store: InMemoryLocalWalletStore(), config: config), authenticator: authenticator)
-
-        // Le téléphone qui a commencé paie encore avec ce compte de frais : il finit la création, rien n'est rendu.
-        await model.signIn()
-        #expect(model.stranded == nil && model.failure != nil)
-
-        FeeKeyStore.eraseAll()
         await model.signIn()
         #expect(model.stranded?.account == note.account)
         #expect(model.stranded?.fee.address == fee.address)
@@ -199,6 +202,7 @@ struct PasskeyMainSigningStory {
         #expect(model.recoveredTo == destination)
         #expect(try await client.feeAccountState(fee.address) == nil)
         #expect(try #require(try await client.feeAccountState(destination)).balance > FeeAccount.keep)
+        #expect(FeeKeyStore.seed(for: note.account) == nil, "the seed of a merged fee account is forgotten")
     }
 
     @Test("Création par passkey : « Not now » arrête l'attente des XLM, et la reprise finit le même compte avec la même passkey")
@@ -238,6 +242,24 @@ struct PasskeyMainSigningStory {
         #expect(try #require(try await client.feeAccountState(tiny.address)).canPay == false)
         await #expect(throws: FeeAccountError.cannotPay(tiny.address)) { try await client.checkCanPay(tiny) }
         await #expect(throws: FeeAccountError.cannotPay(tiny.address)) { try await client.mergeFeeAccount(tiny, into: funder.address) }
+        // Rien ne se prépare pour un tap de carte quand le compte de frais ne paierait pas : lier, ajouter, retirer une
+        // carte, mettre à jour.
+        let broke: FeePayer = { _ in tiny }
+        let anyAccount = config.contracts.factory
+        let card = ChipKeyInfo(kind: .infineon2Go, publicKey: MockChipReader.secp256k1Key, pinActive: true)
+        let cards = ChainAddCardService(config: config, payer: broke)
+        await #expect(throws: FeeAccountError.cannotPay(tiny.address)) { try await cards.declareLink(pocket: anyAccount, account: anyAccount) }
+        await #expect(throws: FeeAccountError.cannotPay(tiny.address)) {
+            try await cards.prepareAddCard(account: anyAccount, newCard: card.publicKey, curve: card.curve)
+        }
+        await #expect(throws: FeeAccountError.cannotPay(tiny.address)) {
+            try await ChainRemoveCardService(config: config, payer: broke)
+                .prepareRemoveCard(account: anyAccount, card: card.publicKey, signer: .theCardItself)
+        }
+        await #expect(throws: FeeAccountError.cannotPay(tiny.address)) {
+            try await ChainUpdatesService(config: config, main: anyAccount, payer: broke)
+                .prepare(UpdateTarget(kind: .account, address: anyAccount, wasmHash: "", managed: nil), pocketCard: nil)
+        }
         try await client.checkCanPay(small)
 
         let fresh = try KeyPair.generateRandomKeyPair().accountId

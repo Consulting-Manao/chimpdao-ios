@@ -216,8 +216,9 @@ final class PasskeyChangeModel {
             }
             _ = try fees.remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: account)
             feeAtRisk = nil
-        } catch FeeAccountError.noPRF {
-            problem = .passkey(FeeAccountError.noPRF.localizedDescription)
+        } catch let error as FeeAccountError {
+            // Trop peu pour payer la fusion, passkey sans PRF… : sa phrase à elle, pas « Stellar injoignable ».
+            problem = .passkey(error.localizedDescription)
         } catch let error as PasskeyError {
             problem = error.fault == .cancelled ? nil : .passkey(Self.message(for: error))
         } catch {

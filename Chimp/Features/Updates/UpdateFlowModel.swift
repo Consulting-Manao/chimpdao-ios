@@ -17,6 +17,8 @@ struct UpdateProblem: Equatable {
         case refused(UpdateError)
         /// La passkey n'a pas approuvé : la phrase à montrer.
         case passkey(String)
+        /// Le compte de frais ne pourrait pas payer (vide, presque vide, pas de passkey) : sa phrase, avant tout tap.
+        case feeAccount(String)
     }
 
     let kind: Kind
@@ -135,6 +137,9 @@ final class UpdateFlowModel {
             prepared = try await service.prepare(target, pocketCard: pocketCard)
         } catch let error as UpdateError {
             problem = UpdateProblem(kind: .refused(error), technicalDetails: OnboardingModel.details(error))
+            return
+        } catch let error as FeeAccountError {
+            problem = UpdateProblem(kind: .feeAccount(error.localizedDescription), technicalDetails: OnboardingModel.details(error))
             return
         } catch {
             problem = UpdateProblem(kind: .network, technicalDetails: OnboardingModel.details(error))

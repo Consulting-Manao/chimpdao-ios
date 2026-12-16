@@ -104,9 +104,10 @@ struct FeeAccount: Sendable {
     static let lowSpendable: Int64 = 15_000_000
     /// Le solde disponible à partir duquel un compte de frais tout neuf est utilisé : une naissance en coûte ~0,3.
     static let readySpendable: Int64 = 10_000_000
-    /// Assez pour payer une transaction ordinaire (~0,01 XLM sur mainnet), avec de la marge. En dessous, rien ne se
-    /// signe, et la recharge depuis le Main, elle-même une transaction, n'est pas proposée.
-    static let oneTransaction: Int64 = 500_000
+    /// Ce qu'une transaction peut déclarer : le réseau exige le plafond de frais déclaré, pas ce qui sera prélevé. Relevé
+    /// sur mainnet (2026-12-16) : 0,03 XLM d'ordinaire, 0,11 au 9e décile, 0,28 pour une naissance. En dessous, rien
+    /// ne se signe, et la recharge depuis le Main, elle-même une transaction, n'est pas proposée.
+    static let oneTransaction: Int64 = 3_000_000
     /// L'enchère par opération d'une transaction classique (pas de Soroban) : 0,001 XLM, cent fois le minimum.
     static let classicOperationFee: UInt32 = 10_000
     static let baseReserve: Int64 = 5_000_000

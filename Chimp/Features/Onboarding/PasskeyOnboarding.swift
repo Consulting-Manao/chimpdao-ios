@@ -122,13 +122,16 @@ final class PasskeyOnboardingModel: FirstNameEditing {
             switch try await signIn.run() {
             case .signedIn(let signedIn):
                 result = signedIn
-            case .strandedFees(let account, let fee, let balance):
-                // Ce téléphone paie déjà avec ce compte de frais : sa création ou son ajout attend ici, et se finit.
-                guard FeeAccounts(config: config, authenticator: authenticator).known(for: account)?.address != fee.address else {
+            case .strandedFees(let account, let credential, let fee, let balance):
+                // Sa note est encore là (création ou ajout en cours sur ce téléphone) : il se finit, rien n'est rendu. Pas
+                // la graine du trousseau, qui survit à une réinstallation, quand la note, elle, est perdue.
+                guard session.passkeyBirthNote?.credentialID != credential, session.passkeyToAdd?.credentialID != credential else {
                     phase = .failed(String(localized: "This passkey's setup isn't finished yet. Finish it on this iPhone."))
                     return
                 }
                 stranded = (account, fee, balance)
+                recoveryDestination = ""
+                isOwnWallet = false
                 phase = .idle
                 return
             }
@@ -154,7 +157,12 @@ final class PasskeyOnboardingModel: FirstNameEditing {
         phase = .working
         do {
             _ = try await SorobanClient(config: session.config).mergeFeeAccount(stranded.fee, into: destination)
+            // Une graine restée au trousseau (réinstallation) ne déverrouille plus qu'un compte disparu.
+            if FeeAccounts(config: session.config, authenticator: authenticator).known(for: stranded.account)?.address == stranded.fee.address {
+                FeeKeyStore.forget(stranded.account)
+            }
             self.stranded = nil
+            isOwnWallet = false
             recoveredTo = destination
             phase = .idle
         } catch {
@@ -166,6 +174,8 @@ final class PasskeyOnboardingModel: FirstNameEditing {
     func dismissRecovery() {
         stranded = nil
         recoveredTo = nil
+        recoveryDestination = ""
+        isOwnWallet = false
     }
 
     func dismissFailure() {
