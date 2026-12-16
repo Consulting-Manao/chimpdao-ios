@@ -248,7 +248,7 @@ struct ChimpRadio: View {
     }
 }
 
-/// Interrupteur de la maquette (I2 « Face ID to open the app ») : 44 × 26, contour 3 ; vert feuille quand il est mis,
+/// Interrupteur de la maquette (I2) : 44 × 26, contour 3 ; vert feuille quand il est mis,
 /// `chimpSurfaceSecondary` sinon ; rond blanc de 16 pt au contour 2.
 struct ChimpToggleStyle: ToggleStyle {
     @Environment(\.isEnabled) private var isEnabled

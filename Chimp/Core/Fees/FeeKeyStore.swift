@@ -160,6 +160,11 @@ nonisolated enum FeeKeyStore {
     /// sont scellées au passage. Une clé de l'enclave disparue fait oublier ses chiffrés ; un refus les laisse.
     static func openAll(context: LAContext?) -> [String: Data] {
         var seeds: [String: Data] = [:]
+        // Clé introuvable (code retiré puis remis) : ses chiffrés sont oubliés **avant** qu'une graine en clair n'en crée
+        // une nouvelle, sous laquelle ils ne s'ouvriraient plus et ne seraient jamais reconnus comme perdus.
+        if case .some(nil) = try? wrapKey(context: context, create: false) {
+            mains().filter { item($0)?.isSealed == true }.forEach(forget)
+        }
         for main in mains() {
             guard let item = item(main) else { continue }
             if !item.isSealed {
