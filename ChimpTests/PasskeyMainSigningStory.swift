@@ -100,12 +100,13 @@ struct PasskeyMainSigningStory {
         let after = try #require(try await client.feeAccountState(fee.address))
         #expect(after.balance <= FeeAccount.keep && after.balance > FeeAccount.keep - FeeAccount.sweepAtLeast)
 
-        // La recharge : une Send ordinaire du Main vers le compte de frais, approuvée par la passkey. 5 XLM : les frais
-        // du testnet encombré ont déjà dépassé 1 XLM, et la hausse du solde ne se verrait plus.
+        // La recharge : une Send ordinaire du Main vers le compte de frais, approuvée par la passkey. 5 XLM : une
+        // recharge d'1 XLM n'a pas fait monter le solde une fois (cause non établie : frais du testnet ou lecture en retard).
         let refill = try await payments.prepare(from: .account(born.account), token: xlm, destination: fee.address, units: UInt64(FeeAccount.keep))
         let refillApproval = try await send.approveWithPasskey(digest: refill.digest, approvers: refill.approvers)
         #expect(try await payments.submit(refill, signed: refillApproval, feeSigner: fee).count == 64)
-        #expect(try #require(try await client.feeAccountState(fee.address)).balance > after.balance)
+        let refilled = try #require(try await client.feeAccountState(fee.address)).balance
+        #expect(refilled > after.balance, "\(after.balance) → \(refilled)")
 
         // Le choix Managed, approuvé par sa passkey, puis un paiement : un Main qui suit la flotte se signe comme les
         // autres (signer d'abord ; la simulation « recording » échouerait, CLIENT-INTEGRATION §7). Puis retour à Manual.

@@ -324,7 +324,7 @@ struct StrandedFeeAccountView: View {
                 .chimpFont(.bodyM)
                 .foregroundStyle(.chimpTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if let stranded = model.stranded, stranded.state.spendable < Int64(FeeAccount.classicOperationFee) {
+            if let stranded = model.stranded, !stranded.state.canMerge {
                 Text("That is only the 1 XLM the network locks, which can't pay to move itself. Send 0.01 XLM to this address, then sign in with this passkey again.")
                     .chimpFont(.bodyM)
                     .foregroundStyle(.chimpTextSecondary)

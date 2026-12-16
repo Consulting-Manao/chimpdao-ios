@@ -109,10 +109,11 @@ struct FeeAccount: Sendable {
     /// Le solde disponible à partir duquel un compte de frais tout neuf est utilisé : une naissance en coûte ~0,3.
     static let readySpendable: Int64 = 10_000_000
     /// Ce qu'une transaction de l'app peut déclarer : le réseau exige le plafond de frais déclaré, pas ce qui sera
-    /// prélevé. Relevé sur mainnet (2026-12-16, 27 transactions) : 0,03 XLM d'ordinaire, 0,11 au 9e décile, 0,28 au plus.
-    /// On garde le plus haut : en dessous, une carte signerait pour une transaction qui peut échouer à l'envoi. La
-    /// recharge depuis le Main, elle-même une transaction, n'est alors plus proposée, mais le bandeau « bas » la
-    /// propose dès `lowSpendable`, bien avant. Une naissance n'est pas contrôlée ici : elle attend `readySpendable`.
+    /// prélevé. Relevé sur mainnet (2026-12-16, 27 transactions) : 0,03 XLM d'ordinaire, 0,11 au 9e décile, 0,28 au plus,
+    /// pour une naissance, qui n'est pas contrôlée ici (elle attend `readySpendable`). On garde ce plus haut comme marge :
+    /// les mises à jour, plus lourdes qu'un paiement, n'ont pas été relevées à part, et en dessous une carte signerait
+    /// pour une transaction qui peut échouer à l'envoi. La recharge depuis le Main, elle-même une transaction, n'est
+    /// alors plus proposée, mais le bandeau « bas » la propose dès `lowSpendable`, bien avant.
     static let oneTransaction: Int64 = 3_000_000
     /// L'enchère par opération d'une transaction classique (pas de Soroban) : 0,001 XLM, cent fois le minimum.
     static let classicOperationFee: UInt32 = 10_000
@@ -149,6 +150,8 @@ struct FeeAccountState: Equatable, Sendable {
     /// Assez pour commencer : un dépôt de 1 XLM crée le compte sans rien à dépenser, et la naissance échouerait.
     var isReady: Bool { spendable >= FeeAccount.readySpendable }
     var canPay: Bool { spendable >= FeeAccount.oneTransaction }
+    /// Assez pour payer sa propre fusion (une opération classique) : sinon il ne tient que sa réserve.
+    var canMerge: Bool { spendable >= Int64(FeeAccount.classicOperationFee) }
     /// Ce qu'une recharge depuis le Main envoie : de quoi revenir à `keep`.
     var refill: Int64 { max(0, FeeAccount.keep - balance) }
 
@@ -335,8 +338,8 @@ extension SorobanClient {
         guard let state = try await feeAccountState(fee.address) else { throw FeeAccountError.notFunded(fee.address) }
         // Une transaction classique coûte ce qu'elle déclare, `classicOperationFee` par opération, pris sur ce qui
         // dépasse la réserve ; pas le plancher des transactions Soroban (`oneTransaction`).
+        guard state.canMerge else { throw FeeAccountError.onlyReserve(fee.address) }
         let operationFee = Int64(FeeAccount.classicOperationFee)
-        guard state.spendable >= operationFee else { throw FeeAccountError.onlyReserve(fee.address) }
         var operations: [stellarsdk.Operation] = []
         if try await feeAccountState(destination) == nil {
             // Ouvrir la destination prend son solde minimum, en plus de la réserve que le compte de frais garde jusqu'à la fusion.
