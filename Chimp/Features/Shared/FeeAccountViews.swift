@@ -138,7 +138,7 @@ struct FeeAccountBanner: View {
 }
 
 /// Settings › Network fees › Fee account : le compte de frais du Main ouvert. Le QR seulement quand des XLM doivent venir
-/// d'ailleurs ; sinon l'adresse est derrière sa ligne. L'état et les actions sont ceux du Wallet (`MainTabView`). Un
+/// d'ailleurs ; sinon l'adresse s'affiche sur demande. L'état et les actions sont ceux du Wallet (`MainTabView`). Un
 /// changement de passkey, s'il en faut un jour, se fera ici et nulle part ailleurs.
 struct FeeAccountSettingsView: View {
     let status: FeeAccountStatus?
@@ -171,7 +171,6 @@ struct FeeAccountSettingsView: View {
         .background(Color(.chimpBackground))
         .task { while (try? await Task.sleep(for: .seconds(10))) != nil { await onRefresh() } }
         .sensoryFeedback(.success, trigger: isReady) { _, ready in ready }
-        .chimpSheet(isPresented: $isShowingAddress, fitsContent: true) { addressSheet }
     }
 
     private var isReady: Bool { if case .funded(let state) = status, state.canPay { true } else { false } }
@@ -253,10 +252,19 @@ struct FeeAccountSettingsView: View {
                     .chimpFont(.captionS)
                     .foregroundStyle(.chimpTextSecondary)
             }
-            ChimpGroupedBox {
-                ChimpSettingsRow(title: "Address", value: DrawerDetailView.shortAddress(state.address)) { isShowingAddress = true }
+            // L'adresse seulement sur demande : rien ne manque, le QR n'a rien à demander.
+            ChimpButton(isShowingAddress ? "Hide address" : "Show address", kind: .link) {
+                withAnimation(.easeInOut(duration: 0.2)) { isShowingAddress.toggle() }
             }
             .padding(.top, ChimpSpacing.sectionGap)
+            if isShowingAddress {
+                FeeAccountAddressView(address: state.address)
+                    .padding(.top, ChimpSpacing.m)
+                Text("Above \(FeeAccount.xlm(FeeAccount.keep)) XLM, the extra goes back to Main.")
+                    .chimpFont(.captionS)
+                    .foregroundStyle(.chimpTextSecondary)
+                    .padding(.top, ChimpSpacing.m)
+            }
             if state.isLow {
                 Spacer(minLength: ChimpSpacing.xl)
                 ChimpButton("Refill \(feeXLM(state.refill, up: true)) XLM from Main") { onRefill(state) }
@@ -279,23 +287,5 @@ struct FeeAccountSettingsView: View {
             caption()
         }
         .accessibilityElement(children: .combine)
-    }
-
-    @ViewBuilder
-    private var addressSheet: some View {
-        if case .funded(let state) = status {
-            VStack(spacing: ChimpSpacing.l) {
-                Text("Fee account address")
-                    .chimpFont(.sheetTitle)
-                    .foregroundStyle(.chimpTextPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                FeeAccountAddressView(address: state.address)
-                Text("Above \(FeeAccount.xlm(FeeAccount.keep)) XLM, the extra goes back to Main.")
-                    .chimpFont(.captionS)
-                    .foregroundStyle(.chimpTextSecondary)
-            }
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, ChimpSpacing.xxl)
-        }
     }
 }
