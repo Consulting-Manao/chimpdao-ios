@@ -55,13 +55,6 @@ struct AdminDiagnosticsPanel: View {
                     address("NFT campaign", result.state.nftContract)
                     address("Predicted Main account", result.predictedAccount)
                     AdminRow(label: "Main account deployed", value: result.accountDeployed ? "Yes" : "No")
-                    if let fee = result.deploymentFee {
-                        AdminRow(label: "Deployment fee (simulated)", value: "\(fee) stroops")
-                    }
-                    if let error = result.deploymentError {
-                        Text(verbatim: "Deployment simulation failed: \(error)")
-                            .chimpFont(.caption).foregroundStyle(.chimpNegative).textSelection(.enabled)
-                    }
                     ForEach(result.pocketBalances, id: \.code) { balance in
                         AdminRow(label: "Pocket \(balance.code)", value: balance.amount.map { "\($0)" } ?? "unknown")
                     }

@@ -468,7 +468,7 @@ final class OnboardingModel {
         guard let setup, !setup.isBusy else { return }
         setup.choose(mode)
         guard setup.needsFees else { return continueToTap(setup, mode: mode) }
-        Task {
+        setup.feeWait = Task {
             guard await setup.prepareFees() else { return }
             continueToTap(setup, mode: mode)
         }

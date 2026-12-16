@@ -113,6 +113,14 @@ struct CreationResumeTests {
         }
     }
 
+    /// Une naissance par passkey a déjà pris ce sel : son compte ne liste pas la carte. Rien n'est envoyé.
+    @Test("L'adresse porte déjà un compte qui ne liste pas cette carte : refusé avant le Manual et le lien")
+    func anAddressTakenByAnotherBirthIsRefusedBeforeLinking() async {
+        let chain = ResumeChain(deployed: true, linked: false, hasTheCard: false)
+        await #expect(throws: AccountCreationError.self) { _ = try await run(chain) }
+        #expect(!chain.calls.contains("link"))
+    }
+
     @Test("Le tiroir ne pointe pas vers le compte après l'envoi : refusé à la confirmation")
     func alinkThatNeverLandsIsRefused() async {
         let chain = ResumeChain(deployed: false, linked: false, hasTheCard: true, linkLands: false)
@@ -199,9 +207,10 @@ private final class ResumeChain: AccountCreationChain, @unchecked Sendable {
         return "link-hash"
     }
 
-    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws {}
+    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest?) async throws {}
 
+    /// Comme sur la chaîne : le déploiement d'une naissance par carte liste déjà la carte.
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool {
-        hasTheCard && linkedAccount == account
+        hasTheCard && deployed && account == self.account
     }
 }

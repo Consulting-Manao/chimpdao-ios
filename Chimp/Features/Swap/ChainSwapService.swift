@@ -182,6 +182,7 @@ final class ChainSwapService: SwapService {
     // MARK: Avant le tap
 
     func prepare(_ draft: SwapDraft) async throws -> PreparedSwap {
+        _ = try await session.feeAccount(payer)
         guard let adapter = registry.swapAdapter(id: draft.quote.protocolID) else { throw SwapServiceError.protocolUnavailable([draft.quote.protocolName]) }
         let request = try request(given: draft.given, received: draft.received, amount: draft.amount)
         let source = try config.readAccount()

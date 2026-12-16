@@ -177,9 +177,9 @@ struct PasskeyAccountBirth {
         }
     }
 
-    /// Attend que le compte de frais existe, l'étape `funding` montrée.
+    /// Attend que le compte de frais ait de quoi payer, l'étape `funding` montrée.
     func waitForFunds(_ fee: FeeAccount) async throws {
-        guard try await client.feeAccountState(fee.address) == nil else { return }
+        guard try await client.feeAccountState(fee.address)?.isReady != true else { return }
         onStep(.funding)
         onFunding(fee.address)
         try await client.waitForFunds(fee.address, every: fundingPoll)

@@ -1,11 +1,15 @@
 import Foundation
 
 extension AppSession {
-    /// Le compte de frais du Main ouvert sur ce téléphone : c'est lui qui paie ce que fait l'écran.
+    /// Le compte de frais du Main ouvert sur ce téléphone : c'est lui qui paie ce que fait l'écran. Chaque parcours le
+    /// demande aussi **avant** de faire signer : sans lui (pas de passkey, pas d'XLM), une carte signerait pour rien et
+    /// l'envoi resterait en attente jusqu'à l'expiration de sa signature.
     @MainActor
     func feeAccount(_ payer: FeePayer) async throws -> FeeAccount {
         guard let main = wallet.account?.address else { throw FeeAccountError.noAccount }
-        return try await payer(main)
+        let fee = try await payer(main)
+        guard try await SorobanClient(config: config).feeAccountState(fee.address) != nil else { throw FeeAccountError.notFunded(fee.address) }
+        return fee
     }
 }
 

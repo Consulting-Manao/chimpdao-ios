@@ -94,18 +94,23 @@ struct FeeAccount: Sendable {
     static let quietLedgers = 24
     /// En dessous de ce solde disponible, l'app propose de recharger depuis le Main.
     static let lowSpendable: Int64 = 15_000_000
+    /// Le solde disponible à partir duquel un compte de frais tout neuf est utilisé : une naissance en coûte ~0,3.
+    static let readySpendable: Int64 = 10_000_000
     static let baseReserve: Int64 = 5_000_000
 
     static func xlm(_ stroops: Int64) -> String { "\(Decimal(stroops) / 10_000_000)" }
 
-    /// Signe l'enveloppe, après avoir vérifié qu'elle part de ce compte et qu'elle ne coûte pas plus que le plafond.
+    /// Signe une copie de l'enveloppe, après avoir vérifié qu'elle part de ce compte et qu'elle ne coûte pas plus que le
+    /// plafond. Une copie : le SDK ajoute chaque signature, et la nouvelle tentative de `refitAndSubmit` re-signe la même
+    /// transaction après en avoir changé l'empreinte ; une ancienne signature la ferait refuser.
     func sign(_ transaction: Transaction, network: Network) throws -> Transaction {
         guard transaction.sourceAccount.keyPair.accountId == address else {
             throw StellarError.invalidResponse("the transaction is not paid by this fee account")
         }
         guard Int64(transaction.fee) <= cap else { throw FeeAccountError.aboveCap(fee: Int64(transaction.fee), cap: cap) }
-        try transaction.sign(keyPair: keyPair, network: network)
-        return transaction
+        let signed = try Transaction(envelopeXdr: transaction.encodedEnvelope())
+        try signed.sign(keyPair: keyPair, network: network)
+        return signed
     }
 }
 
@@ -119,6 +124,8 @@ struct FeeAccountState: Equatable, Sendable {
 
     var spendable: Int64 { balance - (2 + Int64(subentries)) * FeeAccount.baseReserve }
     var isLow: Bool { spendable < FeeAccount.lowSpendable }
+    /// Assez pour commencer : un dépôt de 1 XLM crée le compte sans rien à dépenser, et la naissance échouerait.
+    var isReady: Bool { spendable >= FeeAccount.readySpendable }
     /// Ce qu'une recharge depuis le Main envoie : de quoi revenir à `keep`.
     var refill: Int64 { max(0, FeeAccount.keep - balance) }
 
@@ -232,7 +239,7 @@ extension SorobanClient {
         if let request = config.friendbotRequest(for: address) {
             Task.detached { _ = try? await URLSession.shared.data(for: request) }
         }
-        repeat { try await Task.sleep(for: poll) } while (try? await feeAccountState(address)) == nil
+        repeat { try await Task.sleep(for: poll) } while (try? await feeAccountState(address))??.isReady != true
     }
 
     /// La source d'une transaction payée par `fee` : un compte qui n'existe pas est un compte à financer, pas une panne.

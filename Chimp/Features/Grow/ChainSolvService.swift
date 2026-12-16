@@ -149,6 +149,7 @@ final class ChainSolvService: VaultService {
     // MARK: Avant le tap
 
     func prepare(_ draft: VaultDraft) async throws -> PreparedVault {
+        _ = try await session.feeAccount(payer)
         let solv = try place()
         guard draft.action == .deposit else { throw YieldError.vaultUnavailable }
         let swap = draft.quote.swap

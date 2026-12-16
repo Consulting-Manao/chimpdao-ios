@@ -318,6 +318,10 @@ final class AccountSetupModel {
     /// vaut que ~10 min. Rien à faire une fois fait, ni pour la répétition à blanc.
     var needsFees: Bool { runMode == .real && fees == nil && feeSetup != nil }
 
+    /// L'attente des XLM, que « Back » arrête : la note garde la passkey et son sel, un retour reprend le même compte.
+    var feeWait: Task<Void, Never>?
+    var isWaitingForFees: Bool { if case .feeAccount = phase { true } else { false } }
+
     func prepareFees() async -> Bool {
         guard needsFees, let feeSetup else { return true }
         phase = .feeAccount(nil)
@@ -326,6 +330,9 @@ final class AccountSetupModel {
             fees = try await feeSetup(accountSalt) { [weak self] address in self?.phase = .feeAccount(address) }
             phase = .editing
             return true
+        } catch is CancellationError {
+            phase = .editing
+            return false
         } catch {
             phase = .editing
             tapProblem = OnboardingProblem(kind: .couldntCheck, technicalDetails: OnboardingModel.details(error))

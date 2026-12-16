@@ -120,15 +120,18 @@ struct CardMembershipClient {
         )
     }
 
-    /// **Avant** `set_owner` : la politique `Manual` (si la Pocket est encore `Managed` : une reprise ne renvoie pas une
-    /// signature déjà consommée), puis `apply_upgrade_policy`, sans signature. Un échec remonte : la carte n'est pas liée
-    /// tant qu'elle n'est pas `Manual`, jamais liée en restant `Managed` sans que personne ne le sache.
-    func submitPolicy(_ declared: DeclaredAuthorization, pocket: String, curve: ChipCurve, signed: ChipSignedDigest, feeSigner: FeeAccount) async throws {
+    /// **Avant** `set_owner`, à chaque essai : la politique `Manual` si la Pocket est encore `Managed` (`signed` est la
+    /// signature prise au tap ; une reprise ne renvoie pas une signature consommée), puis `apply_upgrade_policy`, sans
+    /// signature, même quand `Manual` était déjà là : un essai précédent a pu l'enregistrer sans l'appliquer. Une Pocket
+    /// trop ancienne pour avoir une politique n'a rien à faire. Un échec remonte : la carte n'est pas liée.
+    func submitPolicy(_ signed: (declared: DeclaredAuthorization, signature: ChipSignedDigest)?, pocket: String, curve: ChipCurve, feeSigner: FeeAccount) async throws {
         let updates = ContractUpdateClient(client: client, config: config)
-        if try await updates.upgradePolicy(pocket) == true {
+        guard let managed = try await updates.upgradePolicy(pocket) else { return }
+        if managed {
+            guard let signed else { throw StellarError.invalidResponse("the card's wallet is Managed, and no Manual signature was taken") }
             let prepared = try await PocketClient(client: client).prepareSigned(
-                declared: declared, pocket: pocket, function: "set_upgrade_policy", arguments: Self.manualPolicyArguments,
-                curve: curve, signed: signed, source: try await client.source(paidBy: feeSigner)
+                declared: signed.declared, pocket: pocket, function: "set_upgrade_policy", arguments: Self.manualPolicyArguments,
+                curve: curve, signed: signed.signature, source: try await client.source(paidBy: feeSigner)
             )
             _ = try await client.refitAndSubmit(prepared.transaction, feeSigner: feeSigner)
         }

@@ -351,9 +351,10 @@ private final class FakeChain: AccountCreationChain, @unchecked Sendable {
         if linkLandsOnChain { linkedAccount = plan.account }
         return "link-hash"
     }
-    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws {}
+    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest?) async throws {}
 
-    func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool { linkedAccount == account }
+    /// Comme sur la chaîne : le déploiement d'une naissance par carte liste déjà la carte.
+    func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool { deployed }
 }
 
 /// Infineon simulée qui connaît son PIN : SET PIN (PUK fixe), VERIFY PIN, SIGN (exige le PIN une fois défini).

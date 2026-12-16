@@ -53,7 +53,6 @@ struct ChimpNetworkConfig: Equatable, Sendable {
     /// site, pas la chaîne. Seul endroit où elle est écrite.
     static let cardShopURL = URL(string: "https://chimpdao.xyz/order/")!
 
-    /// La source d'une simulation en lecture seule (un compte à séquence 0, jamais envoyé).
     /// La demande à friendbot d'ouvrir `address` (testnet seulement), bornée à 15 s.
     func friendbotRequest(for address: String) -> URLRequest? {
         guard let friendbot = endpoints.friendbot, var url = URLComponents(url: friendbot, resolvingAgainstBaseURL: false) else { return nil }
@@ -61,6 +60,7 @@ struct ChimpNetworkConfig: Equatable, Sendable {
         return url.url.map { URLRequest(url: $0, timeoutInterval: 15) }
     }
 
+    /// La source d'une simulation en lecture seule (un compte à séquence 0, jamais envoyé).
     func readAccount() throws -> Account {
         try Account(accountId: legacyDeployer, sequenceNumber: 0)
     }

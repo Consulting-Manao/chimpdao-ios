@@ -21,10 +21,6 @@ struct CardDiagnostics: Equatable {
     /// Adresse que le Main account de cette carte aura (déployeur = payeur de frais, sel = sha256(clé)).
     let predictedAccount: String
     let accountDeployed: Bool
-    /// Frais simulés du déploiement (stroops), si le compte n'est pas encore déployé et que la simulation a réussi.
-    let deploymentFee: UInt32?
-    /// Texte de l'erreur de simulation du déploiement, le cas échéant (le diagnostic continue quand même).
-    let deploymentError: String?
     let pocketBalances: [AssetBalance]
 }
 
@@ -41,8 +37,6 @@ struct ChainCardDiagnostics: CardDiagnosing {
         // passkey qui naît avec elle : rien à prédire ni à simuler à partir de la carte seule.
         let predicted = try ChimpAccountClient.predictedAddress(deployer: config.legacyDeployer, publicKey: card.publicKey, network: client.network)
         let deployed = try await client.isDeployed(predicted)
-        let fee: UInt32? = nil
-        let deploymentError: String? = nil
 
         var balances: [CardDiagnostics.AssetBalance] = []
         if let pocket = state.pocket {
@@ -61,7 +55,7 @@ struct ChainCardDiagnostics: CardDiagnosing {
 
         return CardDiagnostics(
             resolution: resolution, state: state, predictedAccount: predicted, accountDeployed: deployed,
-            deploymentFee: fee, deploymentError: deploymentError, pocketBalances: balances
+            pocketBalances: balances
         )
     }
 }
@@ -80,8 +74,6 @@ struct MockCardDiagnostics: CardDiagnosing {
                 deployer: ChimpNetworkConfig.testnet.legacyDeployer, publicKey: card.publicKey, network: .testnet
             ),
             accountDeployed: false,
-            deploymentFee: 1_234_567,
-            deploymentError: nil,
             pocketBalances: [.init(code: "XLM", amount: 0), .init(code: "USDC", amount: 0)]
         )
     }

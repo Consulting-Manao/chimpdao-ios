@@ -11,7 +11,10 @@ struct CreateAccountConfirmView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ChimpHeader(title: "Create your account?", onBack: model.isBusy ? nil : onBack)
+            ChimpHeader(title: "Create your account?", onBack: model.isBusy && !model.isWaitingForFees ? nil : {
+                model.feeWait?.cancel()
+                onBack()
+            })
             ScrollView {
                 VStack(alignment: .leading, spacing: ChimpSpacing.l) {
                     Text(headline)

@@ -795,9 +795,7 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
         guard let link, let linkSignature else { throw AddCardError.newCardSignatureExpired }
         if link.needsRefresh(currentLedger: try await service.latestLedger()) { throw AddCardError.newCardSignatureExpired }
         // `Manual` d'abord : un échec arrête avant le lien, jamais une carte liée qui suivrait la flotte sans l'avoir choisi.
-        if let policy {
-            try await service.submitPolicy(policy.declared, pocket: addable.pocket, account: account, curve: newCard.curve, signed: policy.signature)
-        }
+        try await service.submitPolicy(policy, pocket: addable.pocket, account: account, curve: newCard.curve)
         _ = try await service.submitLink(link, pocket: addable.pocket, account: account, curve: newCard.curve, signed: linkSignature)
     }
 

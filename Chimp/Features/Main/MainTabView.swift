@@ -33,6 +33,8 @@ struct MainTabView: View {
     /// ne pourrait pas être payée sans lui).
     @State private var isShowingFeeSetup = false
     @State private var feeSetupAnnouncedFor: String?
+    /// « Set up » en cours : un second appui ouvrirait une seconde feuille de passkey, qu'iOS refuse.
+    @State private var isSettingUpFees = false
     /// Les dessins imprimés des cartes du compte (NFT), lus avec les soldes. Tenu par `RootView`.
     private let cardArt: CardArtStore
     /// Écrans poussés dans l'onglet Grow.
@@ -507,7 +509,8 @@ struct MainTabView: View {
             addingItsPasskey = listed?.contains { $0.publicKey == note.publicKey } == false
         }
         guard let fee = FeeAccounts.live(config).known(for: main), !addingItsPasskey else {
-            feeAccount = .notSetUp(problem: nil)
+            // Un rafraîchissement garde le problème montré (et son « Make a passkey on this iPhone »).
+            if case .notSetUp = feeAccount {} else { feeAccount = .notSetUp(problem: nil) }
             if feeSetupAnnouncedFor != main, selection == .wallet, walletPath.isEmpty, !isShowingUpdateNotice {
                 feeSetupAnnouncedFor = main
                 isShowingFeeSetup = true
@@ -525,7 +528,9 @@ struct MainTabView: View {
     /// Le bouton « Set up » : la passkey du Main déverrouille son compte de frais. Un Main sans passkey (ou dont aucune
     /// ne rend de PRF) ajoute la sienne, qui le déverrouille et paie son propre ajout.
     private func setUpFeeAccount() async {
-        guard let main = session.wallet.account?.address else { return }
+        guard let main = session.wallet.account?.address, !isSettingUpFees else { return }
+        isSettingUpFees = true
+        defer { isSettingUpFees = false }
         // La passkey qui déverrouille ce compte de frais attend encore d'être sur le Main : finir son ajout.
         if let note = session.passkeyToAdd, note.account == main, note.paysFees == true {
             walletPath.append(.passkey(.add))
@@ -538,6 +543,8 @@ struct MainTabView: View {
             }
             _ = try await FeeAccounts.live(config).payer(for: main)
         } catch FeeAccountError.noPRF {
+            // Cette passkey ne déverrouille rien : l'ajout en fait une neuve plutôt que de la redemander.
+            FeeAccounts.unlockFailed.insert(main)
             walletPath.append(.passkey(.add))
             return
         } catch let error as PasskeyError where error.fault == .cancelled {

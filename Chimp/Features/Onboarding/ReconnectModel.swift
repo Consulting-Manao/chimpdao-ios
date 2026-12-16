@@ -85,13 +85,18 @@ final class ReconnectModel {
     /// de l'ouvrir (revue de sécurité S-2 : on peut ajouter une carte à son compte sans qu'elle le demande). `nil` tant
     /// que ce n'est pas lu, ou pour un compte déjà connu.
     private(set) var otherSigners: (cards: Int, passkeys: Int)?
+    /// La liste n'a pas pu être lue : on le dit plutôt que de se taire.
+    private(set) var otherSignersUnread = false
 
     func loadOtherSigners() async {
         guard session.wallet.knownAccount(account) == nil else { return }
         let config = session.config
         let accounts = ChimpAccountClient(client: SorobanClient(config: config), config: config)
         guard let cards = try? await accounts.cards(account: account, source: config.readAccount()),
-              let passkeys = try? await accounts.passkeys(account: account, source: config.readAccount()) else { return }
+              let passkeys = try? await accounts.passkeys(account: account, source: config.readAccount()) else {
+            otherSignersUnread = true
+            return
+        }
         otherSigners = (cards.count - 1, passkeys.count)
     }
 

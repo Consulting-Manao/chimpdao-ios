@@ -58,7 +58,7 @@ struct ChainPasskeyChangeService: PasskeyChangeService {
 
     func unfundedFeeAccount(of account: String) async throws -> String? {
         guard let fee = FeeAccounts.live(config).known(for: account) else { return nil }
-        return try await SorobanClient(config: config).feeAccountState(fee.address) == nil ? fee.address : nil
+        return try await SorobanClient(config: config).feeAccountState(fee.address)?.isReady == true ? nil : fee.address
     }
 
     func waitForFunds(_ address: String) async throws { try await SorobanClient(config: config).waitForFunds(address) }
@@ -322,8 +322,9 @@ final class PasskeyChangeModel {
     func waitForFunding() async {
         guard let address = fundingAddress else { return }
         do { try await service.waitForFunds(address) } catch { return }
+        // Hors de la tâche de la vue : vider `fundingAddress` change son identifiant, et SwiftUI l'annulerait en plein envoi.
         fundingAddress = nil
-        await start()
+        await Task { await start() }.value
     }
 
     func pinEntered(_ value: String) {

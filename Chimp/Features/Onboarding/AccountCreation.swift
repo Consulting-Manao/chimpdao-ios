@@ -28,11 +28,15 @@ enum AccountCreationError: Error, Equatable, LocalizedError {
     case signatureExpired
     /// Tout a été envoyé, mais la relecture ne montre pas encore le résultat attendu.
     case notConfirmedOnChain(String)
+    /// L'adresse prévue porte déjà un compte qui ne liste pas cette carte (une naissance par passkey a pris ce sel) :
+    /// rien n'est lié. Ce compte s'ouvre avec sa passkey, et la carte s'y ajoute depuis Cards.
+    case addressTaken(String)
 
     var errorDescription: String? {
         switch self {
         case .signatureExpired: "The card's signature for the link has expired. A new tap is needed."
         case .notConfirmedOnChain(let detail): "Sent, but not visible on Stellar yet: \(detail)"
+        case .addressTaken: "An account made with your passkey already uses this address. Sign in with that passkey, then add this card from Cards."
         }
     }
 }
@@ -48,8 +52,8 @@ protocol AccountCreationChain {
     func latestLedger() async throws -> UInt32
     /// Envoie `set_owner` (ordre 1, `recovery_id` par simulation) ; renvoie le hash.
     func linkCard(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws -> String
-    /// Après `set_owner` : signe la politique `Manual` (`signed`, 3e signature du tap) et la fait suivre au code.
-    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws
+    /// Avant `set_owner` : signe la politique `Manual` (`signed`, 3e signature du tap) et la fait suivre au code.
+    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest?) async throws
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool
 }
 
@@ -89,6 +93,9 @@ struct AccountCreator {
         var deploymentHash: String?
         if !isDeployed {
             deploymentHash = try await chain.deployAccount(plan)
+        } else if !isLinked, try await !chain.hasCard(account: plan.account, publicKey: plan.card.publicKey) {
+            // Notre déploiement liste toujours la carte : un compte déjà là qui ne la liste pas n'est pas le nôtre.
+            throw AccountCreationError.addressTaken(plan.account)
         }
 
         progress(.linkingCard)
@@ -100,7 +107,7 @@ struct AccountCreator {
             }
             // `Manual` d'abord : un échec arrête avant le lien, jamais une carte liée qui suivrait la flotte sans l'avoir
             // choisi (CLIENT-INTEGRATION §6.9, comme `provision:card` du terminal).
-            if plan.policy != nil { try await chain.setManualPolicy(plan, signed: signatures[2]) }
+            try await chain.setManualPolicy(plan, signed: plan.policy.map { _ in signatures[2] })
             linkHash = try await chain.linkCard(plan, signed: signatures[1])
         }
 
@@ -169,10 +176,9 @@ struct ChainAccountCreation: AccountCreationChain {
         )
     }
 
-    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws {
-        guard let policy = plan.policy else { return }
+    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest?) async throws {
         try await CardMembershipClient(client: client, config: config).submitPolicy(
-            policy, pocket: plan.pocket, curve: plan.card.curve, signed: signed, feeSigner: try Self.fees(plan).fee
+            plan.policy.flatMap { declared in signed.map { (declared, $0) } }, pocket: plan.pocket, curve: plan.card.curve, feeSigner: try Self.fees(plan).fee
         )
     }
 
@@ -246,10 +252,11 @@ final class MockAccountCreationChain: AccountCreationChain, @unchecked Sendable 
         return String(repeating: "b", count: 64)
     }
 
-    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws {
+    func setManualPolicy(_ plan: AccountSetupPlan, signed: ChipSignedDigest?) async throws {
         try await Task.sleep(for: delay)
     }
 
-    func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool { linkedAccount == account }
+    /// Comme sur la chaîne : le déploiement d'une naissance par carte liste déjà la carte.
+    func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool { deployed }
 }
 #endif
