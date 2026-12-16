@@ -83,7 +83,7 @@ struct PasskeyChangeFlowView: View {
                     // s'ouvre d'elle-même à leur arrivée.
                     if let address = model.fundingAddress {
                         FeeAccountFundingView(address: address)
-                        Text("Your passkey is saved. Once the XLM arrive, Main approves it.")
+                        Text("Then Main approves your new passkey.")
                             .chimpFont(.caption)
                             .foregroundStyle(.chimpTextSecondary)
                             .multilineTextAlignment(.center)
@@ -110,9 +110,7 @@ struct PasskeyChangeFlowView: View {
                     if let balance = model.feeAtRisk {
                         VStack(alignment: .leading, spacing: ChimpSpacing.sm) {
                             ChimpNoticeBanner(
-                                text: model.canMoveFee
-                                    ? "This passkey unlocks your fee account, which holds \(FeeAccount.xlm(balance)) XLM. Once it's gone, only this iPhone can use that account: a reinstall or another phone would ask for \(FeeAccount.activationXLM) XLM again. Move it to another passkey first."
-                                    : "This passkey unlocks your fee account, which holds \(FeeAccount.xlm(balance)) XLM. Once it's gone, only this iPhone can use that account: a reinstall or another phone would ask for \(FeeAccount.activationXLM) XLM again.",
+                                text: "This passkey unlocks your fee account (\(FeeAccount.xlm(balance)) XLM). Once it's gone, only this iPhone can use it.",
                                 marker: .error
                             )
                             if model.canMoveFee {

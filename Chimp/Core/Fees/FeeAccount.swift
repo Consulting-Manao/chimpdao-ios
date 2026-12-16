@@ -252,18 +252,6 @@ struct FeeAccounts {
         return (try derive(prf: assertion.prfOutput), assertion)
     }
 
-    /// « Another of my passkeys already pays my fees » : le compte de frais de ce téléphone est vide, celui d'une autre
-    /// passkey du Main paie peut-être déjà ailleurs (un second téléphone). S'il existe, c'est lui qui paie désormais
-    /// ici ; `false` : il n'existe pas non plus, rien ne change.
-    @MainActor
-    func useAnotherPasskey(for main: String) async throws -> Bool {
-        let mine = FeeKeyStore.credential(for: main)
-        let (fee, assertion) = try await unlock(main) { $0.credentialID != mine }
-        guard try await SorobanClient(config: config).feeAccountState(fee.address) != nil else { return false }
-        _ = try remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: main)
-        return true
-    }
-
     /// Dérive, garde et rend le compte de frais d'une sortie PRF.
     func remember(prf: Data?, credential: Data, for main: String) throws -> FeeAccount {
         guard let prf else { throw FeeAccountError.noPRF }

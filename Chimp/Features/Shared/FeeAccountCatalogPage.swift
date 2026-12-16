@@ -67,7 +67,7 @@ private enum FeeAccountDemo: String, CaseIterable, Identifiable {
             .background(Color(.chimpBackground))
         case .walletBanner:
             ScrollView {
-                FeeAccountBanner(status: .unfunded(Self.address), onSetUp: {}, onNewPasskey: {}, onRefill: { _ in }, onOtherPasskey: {})
+                FeeAccountBanner(status: .unfunded(Self.address), onSetUp: {}, onRefill: { _ in })
                     .padding(.horizontal, ChimpSpacing.screenMargin)
                     .padding(.top, ChimpSpacing.xl)
             }
@@ -84,10 +84,7 @@ private enum FeeAccountDemo: String, CaseIterable, Identifiable {
     }
 
     private func settings(_ status: FeeAccountStatus) -> some View {
-        FeeAccountSettingsView(
-            main: "", config: .testnet, status: status, isBusy: false,
-            onSetUp: {}, onAnotherDevice: {}, onNewPasskey: {}, onRefill: { _ in }, onBack: {}
-        )
+        FeeAccountSettingsView(status: status, isBusy: false, onSetUp: {}, onNewPasskey: {}, onRefill: { _ in }, onBack: {})
     }
 }
 #endif

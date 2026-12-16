@@ -50,17 +50,6 @@ struct PasskeyMainSigningStory {
         #expect(authenticator.signedWith.last == first)
         let second = try #require(afterAdd.first { $0 != first })
 
-        // Un second téléphone, connecté par la seconde passkey : son compte de frais à elle est vide. « Another of my
-        // passkeys already pays my fees » reprend celui, financé, de la première ; l'inverse ne change rien.
-        #expect(try await !fees.useAnotherPasskey(for: born.account), "the second passkey's fee account doesn't exist")
-        #expect(fees.known(for: born.account)?.address == fee.address)
-        FeeKeyStore.eraseAll()
-        let secondUnlock = try await fees.unlock(born.account) { $0.publicKey == second }.assertion
-        _ = try fees.remember(prf: secondUnlock.prfOutput, credential: secondUnlock.credentialID, for: born.account)
-        #expect(fees.known(for: born.account)?.address != fee.address)
-        #expect(try await fees.useAnotherPasskey(for: born.account))
-        #expect(fees.known(for: born.account)?.address == fee.address)
-
         authenticator.answerWith = second
         let remove = change(.remove(publicKey: first))
         // La passkey retirée est celle dont vient le compte de frais : le retrait le dit, et le passe d'abord à la
