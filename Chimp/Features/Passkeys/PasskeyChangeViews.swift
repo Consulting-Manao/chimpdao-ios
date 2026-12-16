@@ -25,6 +25,7 @@ struct PasskeyChangeFlowView: View {
         .background(Color(.chimpBackground))
         .blocksSwipeBack(model.blocksLeaving || model.screen != .review)
         .task(id: model.fundingAddress) { await model.waitForFunding() }
+        .task { await model.checkFeeAtRisk() }
         .chimpSheet(
             isPresented: Binding(
                 get: { model.isShowingPINSheet || model.isShowingTapSheet || model.isChoosingApprover },
@@ -97,6 +98,23 @@ struct PasskeyChangeFlowView: View {
                     if let address = model.fundingAddress {
                         FeeAccountFundingView(address: address)
                             .padding(.top, ChimpSpacing.l)
+                    }
+                    if let balance = model.feeAtRisk {
+                        VStack(alignment: .leading, spacing: ChimpSpacing.sm) {
+                            ChimpNoticeBanner(
+                                text: model.canMoveFee
+                                    ? "This passkey unlocks your fee account, which holds \(FeeAccount.xlm(balance)) XLM. Once it's gone, only this iPhone can use that account: a reinstall or another phone would ask for \(FeeAccount.activationXLM) XLM again. Move it to another passkey first."
+                                    : "This passkey unlocks your fee account, which holds \(FeeAccount.xlm(balance)) XLM. Once it's gone, only this iPhone can use that account: a reinstall or another phone would ask for \(FeeAccount.activationXLM) XLM again.",
+                                marker: .error
+                            )
+                            if model.canMoveFee {
+                                ChimpButton("Move it to another passkey", kind: .secondary, isLoading: model.isBusy) {
+                                    Task { await model.moveFeeAccount() }
+                                }
+                                .disabled(model.isBusy)
+                            }
+                        }
+                        .padding(.top, ChimpSpacing.l)
                     }
                     if let problem = model.problem, !model.isShowingTapSheet {
                         VStack(alignment: .leading, spacing: ChimpSpacing.xs) {

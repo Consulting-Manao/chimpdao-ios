@@ -96,6 +96,8 @@ struct FeeAccount: Sendable {
     static let lowSpendable: Int64 = 15_000_000
     /// Le solde disponible à partir duquel un compte de frais tout neuf est utilisé : une naissance en coûte ~0,3.
     static let readySpendable: Int64 = 10_000_000
+    /// L'enchère par opération d'une transaction classique (pas de Soroban) : 0,001 XLM, cent fois le minimum.
+    static let classicOperationFee: UInt32 = 10_000
     static let baseReserve: Int64 = 5_000_000
 
     static func xlm(_ stroops: Int64) -> String { "\(Decimal(stroops) / 10_000_000)" }
@@ -149,10 +151,13 @@ enum FeeKeyStore {
         return query
     }
 
-    static func save(seed: Data, for main: String) throws {
+    /// `credential` : la passkey dont la graine vient. Retirer cette passkey du Main, c'est perdre ce compte de frais
+    /// partout ailleurs que sur ce téléphone ; le retrait le dit (`PasskeyChangeModel.feeAtRisk`).
+    static func save(seed: Data, credential: Data, for main: String) throws {
         SecItemDelete(query(main) as CFDictionary)
         var attributes = query(main)
         attributes[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        attributes[kSecAttrGeneric] = credential
         attributes[kSecValueData] = seed
         let status = SecItemAdd(attributes as CFDictionary, nil)
         guard status == errSecSuccess else { throw StellarError.invalidResponse("keychain error \(status)") }
@@ -167,6 +172,20 @@ enum FeeKeyStore {
             return nil
         }
         return data
+    }
+
+    /// La passkey dont vient la graine de `main`. `nil` pour une graine gardée avant qu'on la note.
+    static func credential(for main: String) -> Data? {
+        var query = query(main)
+        query[kSecReturnAttributes] = true
+        query[kSecMatchLimit] = kSecMatchLimitOne
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
+        return (result as? [String: Any])?[kSecAttrGeneric as String] as? Data
+    }
+
+    static func forget(_ main: String) {
+        SecItemDelete(query(main) as CFDictionary)
     }
 
     /// Effacer le téléphone efface aussi les clés de frais : la passkey les redonne.
@@ -204,15 +223,21 @@ struct FeeAccounts {
         let assertion = try await authenticator.assertion(
             challenge: PasskeyAccountBirth.randomSalt(), allowedCredentialIDs: passkeys.map(\.credentialID), prf: FeeKey.prfInput
         )
-        return try remember(prf: assertion.prfOutput, for: main)
+        return try remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: main)
     }
 
     /// Dérive, garde et rend le compte de frais d'une sortie PRF.
-    func remember(prf: Data?, for main: String) throws -> FeeAccount {
+    func remember(prf: Data?, credential: Data, for main: String) throws -> FeeAccount {
         guard let prf else { throw FeeAccountError.noPRF }
         let seed = FeeKey.seed(prf: prf)
-        try FeeKeyStore.save(seed: seed, for: main)
+        try FeeKeyStore.save(seed: seed, credential: credential, for: main)
         return FeeAccount(keyPair: try FeeKey.keyPair(seed: seed), network: config.network)
+    }
+
+    /// Le compte de frais d'une sortie PRF, sans le garder.
+    func derive(prf: Data?) throws -> FeeAccount {
+        guard let prf else { throw FeeAccountError.noPRF }
+        return FeeAccount(keyPair: try FeeKey.keyPair(seed: FeeKey.seed(prf: prf)), network: config.network)
     }
 
     static func live(_ config: ChimpNetworkConfig) -> FeeAccounts {
@@ -258,6 +283,24 @@ extension SorobanClient {
         guard let state = try await feeAccountState(fee.address),
               let amount = state.sweep(latestLedger: Int(try await latestLedger())) else { return nil }
         return try await moveToMain(fee, units: amount, main: main)
+    }
+
+    /// Tout ce que tient le compte de frais part vers `destination` (un compte G), et le compte de frais disparaît : la
+    /// réserve aussi, rien ne reste en route. Une destination qui n'existe pas encore est ouverte au passage. Sert à
+    /// rendre les XLM d'une création jamais finie, et à passer le compte de frais à une autre passkey avant qu'on
+    /// retire la sienne. `memo` : celui qu'une plateforme d'échange demande.
+    func mergeFeeAccount(_ fee: FeeAccount, into destination: String, memo: String? = nil) async throws -> String {
+        guard destination != fee.address else { throw StellarError.invalidResponse("the destination is the fee account itself") }
+        var operations: [stellarsdk.Operation] = []
+        if try await feeAccountState(destination) == nil {
+            operations.append(try CreateAccountOperation(sourceAccountId: nil, destinationAccountId: destination, startBalance: 1))
+        }
+        operations.append(try AccountMergeOperation(destinationAccountId: destination, sourceAccountId: nil))
+        let transaction = try Transaction(
+            sourceAccount: try await source(paidBy: fee), operations: operations,
+            memo: memo.map { Memo.text($0) } ?? Memo.none, maxOperationFee: FeeAccount.classicOperationFee
+        )
+        return try await submitAndWait(try fee.sign(transaction, network: network))
     }
 
     /// `transfer` d'XLM du compte de frais vers le Main, par le SAC natif : le compte de frais est la source, donc son

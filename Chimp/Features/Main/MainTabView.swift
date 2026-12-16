@@ -35,6 +35,9 @@ struct MainTabView: View {
     @State private var feeSetupAnnouncedFor: String?
     /// « Set up » en cours : un second appui ouvrirait une seconde feuille de passkey, qu'iOS refuse.
     @State private var isSettingUpFees = false
+    /// Le compte de frais de ce téléphone est vide, et le Main a d'autres passkeys que celle dont il vient.
+    @State private var feeHasOtherPasskeys = false
+    @State private var otherFeePasskeyNote: String?
     /// Les dessins imprimés des cartes du compte (NFT), lus avec les soldes. Tenu par `RootView`.
     private let cardArt: CardArtStore
     /// Écrans poussés dans l'onglet Grow.
@@ -153,7 +156,9 @@ struct MainTabView: View {
                         walletPath.append(.prefilledSend(SendPrefill(
                             address: state.address, asset: xlm, amount: Decimal(state.refill) / 10_000_000, origin: .feeRefill
                         )))
-                    }
+                    },
+                    onOtherFeePasskey: feeHasOtherPasskeys ? { Task { await useAnotherFeePasskey() } } : nil,
+                    otherFeePasskeyNote: otherFeePasskeyNote
                 )
                     .toolbar(.hidden, for: .navigationBar)
                     .withTabBar($selection)
@@ -522,6 +527,41 @@ struct MainTabView: View {
             feeAccount = try await client.feeAccountState(fee.address).map(FeeAccountStatus.funded) ?? .unfunded(fee.address)
         } catch {
             // Lecture ratée (réseau) : l'état affiché reste.
+        }
+        if case .unfunded = feeAccount {
+            let mine = FeeKeyStore.credential(for: main)
+            let listed = (try? await ChimpAccountClient(client: client, config: config).listedPasskeys(account: main)) ?? []
+            feeHasOtherPasskeys = listed.contains { $0.credentialID != mine }
+        } else {
+            feeHasOtherPasskeys = false
+        }
+    }
+
+    /// « Another of my passkeys already pays my fees » : une autre passkey du Main déverrouille son compte de frais ; s'il
+    /// existe sur la chaîne, c'est lui qui paie désormais sur ce téléphone. Sinon rien ne change, et on le dit.
+    private func useAnotherFeePasskey() async {
+        guard let main = session.wallet.account?.address else { return }
+        let client = SorobanClient(config: config)
+        let fees = FeeAccounts.live(config)
+        otherFeePasskeyNote = nil
+        do {
+            let mine = FeeKeyStore.credential(for: main)
+            let others = try await ChimpAccountClient(client: client, config: config).listedPasskeys(account: main)
+                .map(\.credentialID).filter { $0 != mine }
+            let assertion = try await fees.authenticator.assertion(
+                challenge: PasskeyAccountBirth.randomSalt(), allowedCredentialIDs: others, prf: FeeKey.prfInput
+            )
+            let fee = try fees.derive(prf: assertion.prfOutput)
+            guard try await client.feeAccountState(fee.address) != nil else {
+                otherFeePasskeyNote = String(localized: "That passkey's fee account is empty too. Send \(FeeAccount.activationXLM) XLM to the address above.")
+                return
+            }
+            _ = try fees.remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: main)
+            await checkFeeAccount()
+        } catch let error as PasskeyError where error.fault == .cancelled {
+            return
+        } catch {
+            otherFeePasskeyNote = error.localizedDescription
         }
     }
 

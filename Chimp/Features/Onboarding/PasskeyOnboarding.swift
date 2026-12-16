@@ -1,4 +1,5 @@
 import Observation
+import stellarsdk
 import SwiftUI
 
 /// Créer un compte, ou le rouvrir, **sans carte** : le parcours derrière « I don't have a card yet ».
@@ -32,6 +33,14 @@ final class PasskeyOnboardingModel: FirstNameEditing {
     private(set) var step: PasskeyBirthStep?
     /// Le compte de frais à financer, pendant l'attente de ses XLM.
     private(set) var fundingAddress: String?
+    /// Une création jamais finie, sans sa note (réinstallation, téléphone effacé), dont le compte de frais a reçu des
+    /// XLM : le compte ne peut plus naître, on rend les XLM. `account` est l'adresse prévue, sous laquelle la graine est
+    /// gardée.
+    private(set) var stranded: (account: String, feeAccount: String)?
+    var recoveryDestination = ""
+    var recoveryMemo = ""
+    /// L'adresse où les XLM sont partis, pour le dire.
+    private(set) var recoveredTo: String?
 
     private let session: AppSession
     private let authenticator: any PasskeyAuthenticator
@@ -60,6 +69,20 @@ final class PasskeyOnboardingModel: FirstNameEditing {
     /// Crée la passkey puis le compte, et ouvre ce compte sur le téléphone. Reprenable : si une
     /// création a été interrompue, elle repart de sa note au lieu d'en commencer une seconde (§5.8).
     func create() async {
+        creation?.cancel()
+        let task = Task { await runCreation() }
+        creation = task
+        await task.value
+    }
+
+    /// « Not now » pendant l'attente des XLM : rien n'est encore envoyé.
+    func stopCreating() {
+        creation?.cancel()
+    }
+
+    private var creation: Task<Void, Never>?
+
+    private func runCreation() async {
         phase = .working
         step = nil
         fundingAddress = nil
@@ -70,6 +93,9 @@ final class PasskeyOnboardingModel: FirstNameEditing {
             let born = try await birth.run()
             try session.signIn(account: born.account, passkeys: [born.signer], firstName: trimmedFirstName)
             phase = .done(account: born.account)
+        } catch where Task.isCancelled {
+            // « Back » pendant l'attente des XLM : la note garde la passkey et son sel, « Create » reprend là.
+            phase = .idle
         } catch {
             phase = .failed(Self.wording(error))
         }
@@ -98,9 +124,47 @@ final class PasskeyOnboardingModel: FirstNameEditing {
             }
             try session.signIn(account: result.account, passkeys: result.passkeys)
             phase = .done(account: result.account)
+        } catch PasskeySignInError.unfinished(let account, let feeAccount) where session.passkeyBirthNote?.account != account {
+            stranded = (account, feeAccount)
+            phase = .idle
+        } catch PasskeySignInError.unfinished {
+            // La note est là : la création se reprend, rien n'est perdu.
+            phase = .failed(String(localized: "This passkey's account isn't finished yet. Tap Create an account with Face ID to finish it."))
         } catch {
             phase = .failed(Self.signInWording(error))
         }
+    }
+
+    /// Tout le compte de frais d'une création jamais finie part vers une adresse de la personne (une plateforme
+    /// d'échange, un autre portefeuille), avec le mémo qu'elle demande. Le compte de frais disparaît, sa graine aussi.
+    func recover() async {
+        guard let stranded, let fee = FeeAccounts(config: session.config, authenticator: authenticator).known(for: stranded.account) else { return }
+        let destination = recoveryDestination.trimmingCharacters(in: .whitespacesAndNewlines)
+        let memo = recoveryMemo.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (try? KeyPair(accountId: destination)) != nil, destination != fee.address else {
+            phase = .failed(String(localized: "That isn't a Stellar address. It starts with G and has 56 characters."))
+            return
+        }
+        guard memo.utf8.count <= 28 else {
+            phase = .failed(String(localized: "A memo holds at most 28 characters."))
+            return
+        }
+        phase = .working
+        do {
+            _ = try await SorobanClient(config: session.config).mergeFeeAccount(fee, into: destination, memo: memo.isEmpty ? nil : memo)
+            FeeKeyStore.forget(stranded.account)
+            self.stranded = nil
+            recoveredTo = destination
+            phase = .idle
+        } catch {
+            phase = .failed(Self.wording(error))
+        }
+    }
+
+    /// Le panneau des XLM à rendre fermé : la graine reste, une nouvelle connexion le rouvre.
+    func dismissRecovery() {
+        stranded = nil
+        recoveredTo = nil
     }
 
     func dismissFailure() {
@@ -181,6 +245,11 @@ struct PasskeyStartView: View {
                     if let failure = model.failure {
                         ChimpFieldMessage(text: untranslated(failure), kind: .error)
                     }
+                    if model.stranded != nil {
+                        StrandedFeeAccountView(model: model)
+                    } else if let address = model.recoveredTo {
+                        ChimpFieldMessage(text: "Your XLM were sent to \(DrawerDetailView.shortAddress(address)).", kind: .success)
+                    }
 
                     Image(.chimpyStand)
                         .resizable()
@@ -224,6 +293,37 @@ struct PasskeyStartView: View {
                 Text(title).chimpFont(.rowTitle).foregroundStyle(.chimpTextPrimary)
                 Text(detail).chimpFont(.bodyM).foregroundStyle(.chimpTextSecondary)
             }
+        }
+    }
+}
+
+/// Une création jamais finie dont le compte de frais tient des XLM : où les renvoyer. Un compte G de la personne, et
+/// le mémo qu'une plateforme d'échange demande ; tout part, le compte de frais compris.
+struct StrandedFeeAccountView: View {
+    @Bindable var model: PasskeyOnboardingModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: ChimpSpacing.m) {
+            Text("Get your XLM back")
+                .chimpFont(.sheetTitle)
+                .foregroundStyle(.chimpTextPrimary)
+                .accessibilityAddTraits(.isHeader)
+            Text("This passkey started an account that was never finished, and this iPhone no longer has what's needed to finish it. Its fee account still holds the XLM you sent. Send them to one of your Stellar wallets.")
+                .chimpFont(.bodyM)
+                .foregroundStyle(.chimpTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ChimpInputField {
+                TextField("Stellar address (G…)", text: $model.recoveryDestination)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .chimpFont(.address)
+            }
+            ChimpInputField {
+                TextField("Memo, if the exchange asks for one", text: $model.recoveryMemo)
+                    .autocorrectionDisabled()
+            }
+            ChimpButton("Send all my XLM there", isLoading: model.isWorking) { Task { await model.recover() } }
+                .disabled(model.isWorking || model.recoveryDestination.isEmpty)
         }
     }
 }
@@ -283,9 +383,17 @@ struct PasskeyCreatingView: View {
         model.failure == nil ? "Keep the app open" : "Nothing is lost"
     }
 
+    /// Seule attente que l'on peut quitter : rien n'est encore envoyé, et revenir reprend la même passkey.
+    private var isWaitingForXLM: Bool { model.failure == nil && model.step == .funding }
+
     @ViewBuilder
     private var actions: some View {
-        if model.failure != nil {
+        if isWaitingForXLM {
+            ChimpButton("Not now", kind: .secondary) {
+                model.stopCreating()
+                onStartOver()
+            }
+        } else if model.failure != nil {
             VStack(spacing: ChimpSpacing.xs) {
                 ChimpButton("Try again") { Task { await model.create() } }
                 ChimpButton("Start over", kind: .link, action: onStartOver)

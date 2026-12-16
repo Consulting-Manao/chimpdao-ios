@@ -11,9 +11,7 @@ protocol AddCardService {
     func account(ofMember card: ChipKeyInfo, hint: String?) async throws -> String?
     /// Entrée `set_owner` à faire signer par la nouvelle carte.
     func declareLink(pocket: String, account: String) async throws -> DeclaredAuthorization
-    /// Entrée `set_upgrade_policy(Manual)` à faire signer au même tap, `nil` si la Pocket n'est pas `Managed`.
     func latestLedger() async throws -> UInt32
-    /// Envoie `set_upgrade_policy(Manual)` puis son apply, avant `set_owner`.
     /// Envoie `set_owner` ; renvoie le hash.
     func submitLink(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve, signed: ChipSignedDigest) async throws -> String
     func pocketOwner(_ pocket: String) async throws -> String

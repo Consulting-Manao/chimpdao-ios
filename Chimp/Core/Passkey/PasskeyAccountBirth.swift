@@ -139,7 +139,7 @@ struct PasskeyAccountBirth {
         let seed = FeeKey.seed(prf: prf)
         let keyPair = try FeeKey.keyPair(seed: seed)
         let account = try accounts.predictedAddress(salt: salt, deployer: keyPair.accountId)
-        try FeeKeyStore.save(seed: seed, for: account)
+        try FeeKeyStore.save(seed: seed, credential: registration.credentialID, for: account)
         let note = PasskeyBirthNote(
             salt: salt, account: account, credentialID: registration.credentialID,
             publicKey: registration.publicKey, feePayer: keyPair.accountId
@@ -154,7 +154,7 @@ struct PasskeyAccountBirth {
     private func resume(_ note: PasskeyBirthNote) async throws -> FeeAccount {
         let fees = FeeAccounts(config: config, authenticator: authenticator)
         var fee = fees.known(for: note.account)
-        if fee == nil { fee = try fees.remember(prf: try await prfOutput(credentialID: note.credentialID), for: note.account) }
+        if fee == nil { fee = try fees.remember(prf: try await prfOutput(credentialID: note.credentialID), credential: note.credentialID, for: note.account) }
         guard let fee else { throw FeeAccountError.noPRF }
         try Self.checkResumable(note, feePayer: fee.address, predicted: try accounts.predictedAddress(salt: note.salt, deployer: fee.address))
         return fee

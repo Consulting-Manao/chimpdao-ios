@@ -20,6 +20,12 @@ struct FeeAccountFundingView: View {
                 .chimpFont(.bodyL)
                 .foregroundStyle(.chimpTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+            // Revue E : l'argent déjà dans ChimpDAO ne peut pas l'ouvrir (un envoi depuis le Main paie lui-même des
+            // frais, et un transfert vers un compte qui n'existe pas encore ne le crée pas).
+            Text("Send them from an exchange or another Stellar wallet: XLM already in your ChimpDAO account can't open it, because moving them needs this account first.")
+                .chimpFont(.bodyM)
+                .foregroundStyle(.chimpTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
             Text(verbatim: address)
                 .chimpFont(.address)
                 .foregroundStyle(.chimpTextPrimary)
@@ -94,6 +100,10 @@ struct FeeAccountBanner: View {
     /// Après un échec : une passkey neuve sur cet iPhone, quand celles du Main n'y sont pas.
     let onNewPasskey: () -> Void
     let onRefill: (FeeAccountState) -> Void
+    /// Un compte de frais vide alors que le Main a d'autres passkeys : l'une d'elles paie peut-être déjà ailleurs (un
+    /// second téléphone, une autre passkey choisie à la connexion).
+    var onOtherPasskey: (() -> Void)?
+    var otherPasskeyNote: String?
 
     var body: some View {
         switch status {
@@ -114,7 +124,15 @@ struct FeeAccountBanner: View {
                 ChimpButton(problem == nil ? "Set up" : "Try my passkey again", kind: problem == nil ? .secondary : .link) { onSetUp() }
             }
         case .unfunded(let address):
-            FeeAccountFundingView(address: address, isWaiting: false)
+            VStack(alignment: .leading, spacing: ChimpSpacing.sm) {
+                FeeAccountFundingView(address: address, isWaiting: false)
+                if let onOtherPasskey {
+                    ChimpButton("Another of my passkeys already pays my fees", kind: .link) { onOtherPasskey() }
+                }
+                if let otherPasskeyNote {
+                    ChimpFieldMessage(text: "\(otherPasskeyNote)", kind: .info)
+                }
+            }
         case .funded(let state) where state.isLow:
             VStack(alignment: .leading, spacing: ChimpSpacing.sm) {
                 ChimpNoticeBanner(

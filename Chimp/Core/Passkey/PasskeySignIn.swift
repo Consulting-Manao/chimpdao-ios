@@ -20,6 +20,10 @@ enum PasskeySignInError: Error, Equatable, LocalizedError {
     /// Le compte existe mais ne liste pas cette passkey. Seule raison légitime : une création
     /// interrompue, qu'il faut finir depuis sa note (§5.9, point 4).
     case notOnThatAccount(account: String)
+    /// La création de ce compte n'a jamais fini (le téléphone a perdu sa note), et le compte de frais de la passkey
+    /// a reçu des XLM. Le compte ne peut plus naître d'ici (une assertion ne rend pas la clé publique de la passkey) :
+    /// on rend ses XLM (`SorobanClient.mergeFeeAccount`). Sa graine est gardée sous `account`.
+    case unfinished(account: String, feeAccount: String)
 
     var errorDescription: String? {
         switch self {
@@ -29,6 +33,8 @@ enum PasskeySignInError: Error, Equatable, LocalizedError {
             "This passkey does not name a ChimpDAO account."
         case .notOnThatAccount(let account):
             "That passkey is not on this account (\(account))."
+        case .unfinished:
+            "This passkey started an account that was never finished. Its fee account still holds your XLM: send them back to one of your wallets."
         }
     }
 }
@@ -64,13 +70,23 @@ struct PasskeySignIn {
         // 2 et 3. La poignée, puis le compte qu'elle nomme.
         let account = try Self.account(ofUserHandle: assertion.userHandle, feeAccount: fee?.accountId, network: client.network)
 
+        let fees = FeeAccounts(config: config, authenticator: authenticator)
+        if try await !client.isDeployed(account) {
+            if let fee, try await client.feeAccountState(fee.accountId) != nil {
+                _ = try fees.remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: account)
+                throw PasskeySignInError.unfinished(account: account, feeAccount: fee.accountId)
+            }
+            throw PasskeySignInError.notOnThatAccount(account: account)
+        }
+
         // 4. La chaîne tranche.
         let listed = try await accounts.passkeys(account: account, source: try config.readAccount())
         guard let signer = listed.first(where: { $0.credentialID == assertion.credentialID }) else {
             throw PasskeySignInError.notOnThatAccount(account: account)
         }
-        if let prf = assertion.prfOutput {
-            _ = try FeeAccounts(config: config, authenticator: authenticator).remember(prf: prf, for: account)
+        // Un compte de frais déjà connu ici reste celui qui paie : celui d'une autre passkey serait vide.
+        if let prf = assertion.prfOutput, fees.known(for: account) == nil {
+            _ = try fees.remember(prf: prf, credential: assertion.credentialID, for: account)
         }
         return PasskeySignInResult(account: account, signer: signer, passkeys: listed)
     }

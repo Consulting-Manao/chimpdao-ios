@@ -26,6 +26,8 @@ struct WalletView: View {
     var onSetUpFees: () -> Void = {}
     var onNewFeePasskey: () -> Void = {}
     var onRefillFees: (FeeAccountState) -> Void = { _ in }
+    var onOtherFeePasskey: (() -> Void)?
+    var otherFeePasskeyNote: String?
 
     /// J2, J3 : seulement quand le Wallet lui-même est à l'écran, jamais par-dessus un autre écran.
     @State private var isVisible = false
@@ -110,7 +112,10 @@ struct WalletView: View {
                     .padding(.bottom, ChimpSpacing.l)
             }
             if let feeAccount {
-                FeeAccountBanner(status: feeAccount, onSetUp: onSetUpFees, onNewPasskey: onNewFeePasskey, onRefill: onRefillFees)
+                FeeAccountBanner(
+                    status: feeAccount, onSetUp: onSetUpFees, onNewPasskey: onNewFeePasskey, onRefill: onRefillFees,
+                    onOtherPasskey: onOtherFeePasskey, otherPasskeyNote: otherFeePasskeyNote
+                )
                     .unredacted()
                     .padding(.bottom, ChimpSpacing.l)
             }

@@ -27,6 +27,28 @@ struct AddAccountFlow: View {
                     .toolbar(.hidden, for: .navigationBar)
             }
         }
+        // Une passkey d'une création jamais finie : ses XLM se rendent ici aussi.
+        .sheet(isPresented: Binding(
+            get: { model.passkey?.stranded != nil || model.passkey?.recoveredTo != nil },
+            set: { if !$0 { model.passkey?.dismissRecovery() } }
+        )) {
+            if let passkey = model.passkey {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: ChimpSpacing.l) {
+                        if let address = passkey.recoveredTo {
+                            ChimpFieldMessage(text: "Your XLM were sent to \(DrawerDetailView.shortAddress(address)).", kind: .success)
+                        } else {
+                            StrandedFeeAccountView(model: passkey)
+                        }
+                        if let failure = passkey.failure {
+                            ChimpFieldMessage(text: untranslated(failure), kind: .error)
+                        }
+                    }
+                    .padding(ChimpSpacing.xxl)
+                }
+                .presentationDetents([.large])
+            }
+        }
         .task { model.openReading() }
         // La flotte dit si ce réseau a des comptes à passkey ; sans ça, le lien reste caché.
         .task { await model.refreshPasskeyAvailability() }

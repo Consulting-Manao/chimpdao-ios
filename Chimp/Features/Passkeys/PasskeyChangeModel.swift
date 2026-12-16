@@ -152,6 +152,12 @@ final class PasskeyChangeModel {
     /// Le compte de frais attend ses XLM : rien n'est signé avant (une approbation expirerait pendant l'attente). La
     /// vue attend (`waitForFunding`) tant qu'elle est ouverte ; en revenant, `start` reprend la même passkey.
     private(set) var fundingAddress: String?
+    /// Retirer la passkey dont vient le compte de frais de ce téléphone : son solde (stroops). Sans elle, aucun autre
+    /// téléphone ni une réinstallation ne retrouverait ce compte ; seul celui-ci le garde. `nil` : rien à craindre, ou
+    /// une graine gardée avant qu'on note sa passkey.
+    private(set) var feeAtRisk: Int64?
+    /// Une autre passkey du Main peut le reprendre (`moveFeeAccount`).
+    private(set) var canMoveFee = false
 
     private let session: AppSession
     private let signer: ChipSigner
@@ -175,6 +181,49 @@ final class PasskeyChangeModel {
     var usesPIN: Bool {
         let cards = session.wallet.account?.cards ?? []
         return cards.isEmpty || cards.contains { $0.chip != ChipKind.duox.rawValue }
+    }
+
+    // MARK: Le compte de frais de la passkey retirée
+
+    func checkFeeAtRisk() async {
+        guard case .remove(let key) = mode, let fee = FeeAccounts(config: session.config, authenticator: authenticator).known(for: account),
+              let credential = FeeKeyStore.credential(for: account), let listed = try? await service.passkeys(of: account),
+              listed.first(where: { $0.publicKey == key })?.credentialID == credential,
+              let state = try? await SorobanClient(config: session.config).feeAccountState(fee.address) else {
+            feeAtRisk = nil
+            return
+        }
+        feeAtRisk = state.balance
+        canMoveFee = listed.contains { $0.publicKey != key }
+    }
+
+    /// « Move it to another passkey » : une autre passkey du Main déverrouille son propre compte de frais, et tout
+    /// l'ancien y part (`mergeFeeAccount`) ; c'est lui qui paie ensuite, ce retrait compris. La nouvelle graine n'est
+    /// gardée qu'une fois l'ancien compte vidé : un échec laisse tout comme avant.
+    func moveFeeAccount() async {
+        guard case .remove(let key) = mode, !isBusy else { return }
+        isBusy = true
+        problem = nil
+        defer { isBusy = false }
+        let fees = FeeAccounts(config: session.config, authenticator: authenticator)
+        do {
+            guard let old = fees.known(for: account) else { return }
+            let others = try await service.passkeys(of: account).filter { $0.publicKey != key }.map(\.credentialID)
+            guard !others.isEmpty else { return }
+            let assertion = try await authenticator.assertion(
+                challenge: PasskeyAccountBirth.randomSalt(), allowedCredentialIDs: others, prf: FeeKey.prfInput
+            )
+            let new = try fees.derive(prf: assertion.prfOutput)
+            _ = try await SorobanClient(config: session.config).mergeFeeAccount(old, into: new.address)
+            _ = try fees.remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: account)
+            feeAtRisk = nil
+        } catch FeeAccountError.noPRF {
+            problem = .passkey(FeeAccountError.noPRF.localizedDescription)
+        } catch let error as PasskeyError {
+            problem = error.fault == .cancelled ? nil : .passkey(Self.message(for: error))
+        } catch {
+            problem = .network(details: OnboardingModel.details(error))
+        }
     }
 
     // MARK: Revue
@@ -313,7 +362,7 @@ final class PasskeyChangeModel {
                 challenge: PasskeyAccountBirth.randomSalt(), allowedCredentialIDs: [note.credentialID], prf: FeeKey.prfInput
             ).prfOutput
         }
-        _ = try fees.remember(prf: prf, for: account)
+        _ = try fees.remember(prf: prf, credential: note.credentialID, for: account)
         note.paysFees = true
         try session.savePasskeyToAdd(note)
     }
