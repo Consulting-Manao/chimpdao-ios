@@ -30,7 +30,7 @@ struct PaymentClient {
 
         var errorDescription: String? {
             switch self {
-            case .destinationNotOpen: "That address isn't open on Stellar yet. Send it at least 1 XLM first."
+            case .destinationNotOpen: "That address isn't open on Stellar yet, and a send from your account can't open it. Its owner opens it from another wallet first."
             case .noTrustline(let code): "That wallet can't receive \(code) yet: it has no \(code) trustline."
             case .insufficientBalance(let held): "Insufficient balance (\(held) units held)."
             case .balanceUnknown: "The balance couldn't be read, so nothing was signed."

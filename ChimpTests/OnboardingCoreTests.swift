@@ -383,14 +383,6 @@ struct OnboardingCoreTests {
         #expect(RPCGate.retryDelay(retryAfter: "soon") == .seconds(5))
     }
 
-    @Test("Empreinte trop petite (« exceeds amount specified ») : reconnue pour la seule nouvelle tentative")
-    func staleFootprint() {
-        #expect(StellarError.submitFailed("operation byte-write resources exceeds amount specified").isStaleFootprint)
-        #expect(!StellarError.transactionFailed(hash: "h", detail: "operation byte-write resources exceeds amount specified").isStaleFootprint, "incluse : la séquence est consommée")
-        #expect(!StellarError.transactionFailed(hash: "h", detail: "Error(Contract, #201)").isStaleFootprint)
-        #expect(!StellarError.notConfirmed(hash: "h").isStaleFootprint)
-    }
-
     // MARK: Aides
 
     private func setOwnerEntry(nonce: Int64) throws -> SorobanAuthorizationEntryXDR {

@@ -45,17 +45,12 @@ extension ChipSigning {
     /// c'est le chemin que les paiements indiquent quand ils la refusent (`pinNotSet`).
     /// Renvoie le nouveau PUK. Si la réponse à CHANGE PIN se perd : `ChangePINOutcomeUnknown`.
     static func changePIN(_ transport: some APDUTransport, expectedKey: ChipPublicKey, currentPIN: String, newPIN: String) async throws -> Data {
-        let apdu = try Infineon2Go.changePINAPDU(current: currentPIN, new: newPIN)
         let card = try await ChipDetector.readKey(transport)
         guard card.publicKey == expectedKey else { throw ChipError.wrongCard }
         guard card.kind == .infineon2Go else { throw ChipError.pinUnsupported }
-        guard card.pinActive else {
-            do {
-                return try await Infineon2Go.setPIN(transport, pin: newPIN)
-            } catch {
-                throw ChangePINOutcomeUnknown(underlying: error as? ChipError ?? .transport(error.localizedDescription))
-            }
-        }
+        let apdu = card.pinActive
+            ? try Infineon2Go.changePINAPDU(current: currentPIN, new: newPIN)
+            : try Infineon2Go.setPINAPDU(pin: newPIN)
         _ = try Infineon2Go.parseSelect(try await transport.send(Infineon2Go.selectAPDU))
         let response: APDUResponse
         do {
@@ -65,6 +60,6 @@ extension ChipSigning {
         } catch {
             throw ChangePINOutcomeUnknown(underlying: .transport(error.localizedDescription))
         }
-        return try Infineon2Go.parseChangePIN(response)
+        return card.pinActive ? try Infineon2Go.parseChangePIN(response) : try Infineon2Go.parseSetPIN(response)
     }
 }

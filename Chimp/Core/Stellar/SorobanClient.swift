@@ -23,14 +23,6 @@ enum StellarError: Error, Equatable {
     /// Aucun `recovery_id` n'est accepté : le contrat refuse la signature de la carte.
     case signatureRejected(String)
 
-    /// `isStaleFootprint` du terminal : l'écriture réelle a dépassé l'empreinte déclarée (un ledger s'est fermé entre
-    /// la simulation et l'envoi). Une nouvelle simulation suffit, mais seulement si l'envoi a été refusé : une
-    /// transaction incluse puis échouée a consommé sa séquence, la rejouer finirait en `tx_bad_seq` et cacherait l'erreur.
-    var isStaleFootprint: Bool {
-        guard case .submitFailed(let detail) = self else { return false }
-        return detail.contains("exceeds amount specified")
-    }
-
     /// `isContractTrap` du terminal (`lib/errors.ts`) : le contrat a refusé, par opposition à une panne réseau.
     var isContractTrap: Bool {
         guard case .simulationFailed(let message) = self else { return false }
@@ -261,20 +253,15 @@ struct SorobanClient {
         transaction.setFee(fee: UInt32(total))
     }
 
-    /// `refitAndSubmit` : `refit`, enveloppe signée par le compte de frais, envoi et attente. Une seule nouvelle tentative
-    /// si l'empreinte déclarée est devenue trop petite entre la simulation et l'envoi (« exceeds amount specified »).
-    /// Renvoie le hash de la transaction.
+    /// `refitAndSubmit` : `refit`, enveloppe signée par le compte de frais, envoi et attente. Renvoie le hash.
+    ///
+    /// Pas de nouvelle tentative quand l'empreinte écrite dépasse celle déclarée (« exceeds amount specified ») : c'est
+    /// à l'application que l'hôte le constate, la transaction est incluse et sa séquence consommée. La rejouer finirait en
+    /// `tx_bad_seq`, et la reconstruire changerait le hash que « Check again » suit. L'erreur remonte avec son hash, et
+    /// une nouvelle préparation reprend la bonne taille.
     func refitAndSubmit(_ transaction: Transaction, feeSigner: FeeAccount, onSent: (() -> Void)? = nil) async throws -> String {
-        var attempt = 0
-        while true {
-            try await refit(transaction)
-            do {
-                let signed = try feeSigner.sign(transaction, network: network)
-                return try await submitAndWait(signed, onSent: onSent)
-            } catch let error as StellarError where attempt == 0 && error.isStaleFootprint {
-                attempt += 1
-            }
-        }
+        try await refit(transaction)
+        return try await submitAndWait(try feeSigner.sign(transaction, network: network), onSent: onSent)
     }
 
     /// Pour les transactions sans signature de puce (déploiement d'un compte) : `prepareTransaction` puis envoi
