@@ -222,12 +222,13 @@ extension SorobanClient {
     }
 
     /// Attend que le compte de frais existe. Sur testnet, friendbot l'ouvre (demandé une fois, sans retenir l'attente) ;
-    /// sur mainnet, la personne y envoie des XLM. Annuler la tâche arrête l'attente.
+    /// sur mainnet, la personne y envoie des XLM, souvent l'app quittée : une lecture ratée compte pour « pas encore ».
+    /// Seule l'annulation de la tâche arrête l'attente.
     func waitForFunds(_ address: String, every poll: Duration = .seconds(5)) async throws {
         if let request = config.friendbotRequest(for: address) {
             Task.detached { _ = try? await URLSession.shared.data(for: request) }
         }
-        repeat { try await Task.sleep(for: poll) } while try await feeAccountState(address) == nil
+        repeat { try await Task.sleep(for: poll) } while (try? await feeAccountState(address)) == nil
     }
 
     /// La source d'une transaction payée par `fee` : un compte qui n'existe pas est un compte à financer, pas une panne.

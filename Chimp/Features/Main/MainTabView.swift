@@ -485,8 +485,9 @@ struct MainTabView: View {
         let client = SorobanClient(config: config)
         // La passkey qui le déverrouille, notée mais pas encore sur le Main : une réinstallation perdrait ce compte.
         var addingItsPasskey = false
-        if session.passkeyToAdd?.account == main {
-            addingItsPasskey = (try? await ChimpAccountClient(client: client, config: config).listedPasskeys(account: main))?.isEmpty == true
+        if let note = session.passkeyToAdd, note.account == main, note.paysFees == true {
+            let listed = try? await ChimpAccountClient(client: client, config: config).listedPasskeys(account: main)
+            addingItsPasskey = listed?.contains { $0.publicKey == note.publicKey } == false
         }
         guard let fee = FeeAccounts.live(config).known(for: main), !addingItsPasskey else {
             feeAccount = .notSetUp(problem: nil)

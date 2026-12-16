@@ -111,7 +111,7 @@ struct PasskeyMainSigningStory {
         }
     }
 
-    @Test("Main d'avant les comptes de frais : ajouter une passkey attend ses XLM avant toute signature, puis elle paie ; sa passkey d'origine déverrouille le sien ailleurs")
+    @Test("Main d'avant les comptes de frais : sa passkey déverrouille son compte de frais, l'ajout d'une passkey attend ses XLM avant toute approbation, puis il paie, et le même compte sur un autre téléphone")
     func mainFromBeforeFeeAccountsSetsUpItsFeeAccount() async throws {
         let config = ChimpNetworkConfig.testnet
         let client = SorobanClient(config: config)
@@ -131,7 +131,8 @@ struct PasskeyMainSigningStory {
         let fees = FeeAccounts(config: config, authenticator: authenticator)
         #expect(fees.known(for: main) == nil)
 
-        // La passkey ajoutée déverrouille un compte de frais vide : l'écran le montre, et rien n'est signé ni envoyé.
+        // Ajouter une passkey : la passkey d'origine, présente ici, déverrouille d'abord le compte de frais. Il est vide :
+        // l'écran le montre, et rien n'est approuvé ni envoyé.
         let service = ChainPasskeyChangeService(config: config)
         let add = PasskeyChangeModel(
             mode: .add, account: main, session: session, signer: MockChipSigner(), authenticator: authenticator, service: service
@@ -140,24 +141,21 @@ struct PasskeyMainSigningStory {
         let fee = try #require(fees.known(for: main))
         #expect(add.fundingAddress == fee.address)
         #expect(add.screen == .review && add.problem == nil)
-        #expect(authenticator.signedWith.isEmpty)
+        #expect(authenticator.signedWith == [original.publicKey], "only the unlock")
         #expect(try await service.passkeys(of: main).map(\.publicKey) == [original.publicKey])
 
-        // Les XLM arrivent (friendbot) : l'ajout reprend, approuvé par la passkey d'origine, payé par le nouveau compte.
+        // Les XLM arrivent (friendbot) : l'ajout reprend, approuvé par la passkey d'origine, payé par le compte de frais.
         await add.waitForFunding()
         #expect(add.screen == .done, "\(add.phase)")
         #expect(add.fundingAddress == nil)
         #expect(try await service.passkeys(of: main).count == 2)
         #expect(authenticator.signedWith.last == original.publicKey)
 
-        // Un autre téléphone, où seule la passkey d'origine est là : « Set up » la fait déverrouiller son propre compte
-        // de frais, qui attend ses XLM puis paie.
+        // Un autre téléphone où la passkey d'origine est synchronisée : « Set up » y retrouve le même compte, déjà financé.
         FeeKeyStore.eraseAll()
         authenticator.answerWith = original.publicKey
         let other = try await fees.payer(for: main)
-        #expect(other.address != fee.address)
-        #expect(try await client.feeAccountState(other.address) == nil)
-        try await client.waitForFunds(other.address, every: .seconds(1))
+        #expect(other.address == fee.address)
         let payments = PaymentClient(client: client, config: config)
         let xlm = try #require(try SACClient.stellarAssets(config: config).first { $0.code == "XLM" }?.contract)
         let payment = try await payments.prepare(from: .account(main), token: xlm, destination: config.legacyDeployer, units: 0)
