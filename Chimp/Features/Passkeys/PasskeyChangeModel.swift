@@ -21,6 +21,9 @@ protocol PasskeyChangeService {
     func prepare(account: String, change: CardMembershipClient.PasskeyChange) async throws -> CardMembershipClient.PreparedPasskeyChange
     func needsRefresh(_ prepared: CardMembershipClient.PreparedPasskeyChange) async throws -> Bool
     func submit(_ prepared: CardMembershipClient.PreparedPasskeyChange, signed: Approval) async throws -> String
+    /// Le compte de frais que ce téléphone connaît pour `account`, s'il n'a pas encore reçu d'XLM.
+    func unfundedFeeAccount(of account: String) async throws -> String?
+    func waitForFunds(_ address: String) async throws
 }
 
 struct ChainPasskeyChangeService: PasskeyChangeService {
@@ -47,6 +50,13 @@ struct ChainPasskeyChangeService: PasskeyChangeService {
     func submit(_ prepared: CardMembershipClient.PreparedPasskeyChange, signed: Approval) async throws -> String {
         try await membership.submitPasskeyChange(prepared, signed: signed, feeSigner: try await payer(prepared.account))
     }
+
+    func unfundedFeeAccount(of account: String) async throws -> String? {
+        guard let fee = FeeAccounts.live(config).known(for: account) else { return nil }
+        return try await SorobanClient(config: config).feeAccountState(fee.address) == nil ? fee.address : nil
+    }
+
+    func waitForFunds(_ address: String) async throws { try await SorobanClient(config: config).waitForFunds(address) }
 }
 
 /// Ajouter une passkey au Main, ou en retirer une (CLIENT-INTEGRATION §5.10, terminal `startAddPasskey` /
@@ -123,6 +133,9 @@ final class PasskeyChangeModel {
     private(set) var isGettingReady = false
     private(set) var scanAttempts = 0
     private(set) var problem: Problem?
+    /// Le compte de frais attend ses XLM : rien n'est signé avant (une approbation expirerait pendant l'attente). La
+    /// vue attend (`waitForFunding`) tant qu'elle est ouverte ; en revenant, `start` reprend la même passkey.
+    private(set) var fundingAddress: String?
 
     private let session: AppSession
     private let signer: ChipSigner
@@ -175,6 +188,8 @@ final class PasskeyChangeModel {
             case .add: .add(try await passkeyToAdd())
             case .remove(let key): .remove(publicKey: key)
             }
+            fundingAddress = try await service.unfundedFeeAccount(of: account)
+            if fundingAddress != nil { return nil }
         } catch let error as PasskeyError {
             problem = error.fault == .cancelled ? nil : .passkey(Self.message(for: error))
             return nil
@@ -237,7 +252,7 @@ final class PasskeyChangeModel {
         let listed = try await service.passkeys(of: account)
         if let note = session.passkeyToAdd, note.account == account {
             if !listed.contains(where: { $0.publicKey == note.publicKey }) {
-                if listed.isEmpty { try await feeAccount(of: note.credentialID, prf: nil) }
+                try await feeAccount(of: note.credentialID, prf: nil)
                 return note.signer
             }
             try session.savePasskeyToAdd(nil)
@@ -251,13 +266,13 @@ final class PasskeyChangeModel {
         }
         let note = PasskeyToAdd(account: account, credentialID: registration.credentialID, publicKey: registration.publicKey)
         try session.savePasskeyToAdd(note)
-        if listed.isEmpty { try await feeAccount(of: registration.credentialID, prf: registration.prfOutput) }
+        try await feeAccount(of: registration.credentialID, prf: registration.prfOutput)
         return note.signer
     }
 
-    /// Un compte qui n'avait que des cartes gagne ici son compte de frais : celui de sa première passkey, qui paiera
-    /// l'ajout. Notée avant : une reprise redemande la sortie PRF à la même passkey, jamais à une seconde. Un compte qui
-    /// a déjà des passkeys garde le compte de frais de l'une d'elles (`FeeAccounts.payer`).
+    /// Un Main sans compte de frais sur ce téléphone (rien que des cartes, ou des passkeys d'ailleurs ou sans PRF) le
+    /// gagne ici : celui de la passkey ajoutée, qui paiera l'ajout. Notée avant : une reprise redemande la sortie PRF à la
+    /// même passkey, jamais à une seconde. Un compte de frais déjà connu reste celui qui paie.
     private func feeAccount(of credentialID: Data, prf: Data?) async throws {
         let fees = FeeAccounts(config: session.config, authenticator: authenticator)
         guard fees.known(for: account) == nil else { return }
@@ -268,6 +283,14 @@ final class PasskeyChangeModel {
             ).prfOutput
         }
         _ = try fees.remember(prf: prf, for: account)
+    }
+
+    /// Attend les XLM du compte de frais, puis reprend l'ajout. Annulée quand la vue se ferme.
+    func waitForFunding() async {
+        guard let address = fundingAddress else { return }
+        do { try await service.waitForFunds(address) } catch { return }
+        fundingAddress = nil
+        await start()
     }
 
     func pinEntered(_ value: String) {
@@ -476,6 +499,10 @@ final class MockPasskeyChangeService: PasskeyChangeService, @unchecked Sendable 
     }
 
     func needsRefresh(_ prepared: CardMembershipClient.PreparedPasskeyChange) async throws -> Bool { false }
+
+    func unfundedFeeAccount(of account: String) async throws -> String? { nil }
+
+    func waitForFunds(_ address: String) async throws {}
 
     func submit(_ prepared: CardMembershipClient.PreparedPasskeyChange, signed: Approval) async throws -> String {
         try await Task.sleep(for: .milliseconds(600))

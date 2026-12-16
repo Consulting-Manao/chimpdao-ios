@@ -24,6 +24,7 @@ struct PasskeyChangeFlowView: View {
         }
         .background(Color(.chimpBackground))
         .blocksSwipeBack(model.blocksLeaving || model.screen != .review)
+        .task(id: model.fundingAddress) { await model.waitForFunding() }
         .chimpSheet(
             isPresented: Binding(
                 get: { model.isShowingPINSheet || model.isShowingTapSheet || model.isChoosingApprover },
@@ -93,6 +94,10 @@ struct PasskeyChangeFlowView: View {
                             Text("Main's other cards and passkeys work as before"),
                         ])
                         .padding(.top, ChimpSpacing.sm)
+                    if let address = model.fundingAddress {
+                        FeeAccountFundingView(address: address)
+                            .padding(.top, ChimpSpacing.l)
+                    }
                     if let problem = model.problem, !model.isShowingTapSheet {
                         VStack(alignment: .leading, spacing: ChimpSpacing.xs) {
                             ChimpySays(text: Self.message(for: problem), pose: .head)
@@ -105,10 +110,12 @@ struct PasskeyChangeFlowView: View {
                 .padding(.top, ChimpSpacing.xl)
             }
             .scrollBounceBehavior(.basedOnSize)
-            ChimpButton(isAdding ? "Add a passkey" : "Remove it", isLoading: model.isBusy) { Task { await model.start() } }
-                .padding(.horizontal, ChimpSpacing.xxl)
-                .padding(.top, ChimpSpacing.ml)
-                .padding(.bottom, ChimpSpacing.l)
+            if model.fundingAddress == nil {
+                ChimpButton(isAdding ? "Add a passkey" : "Remove it", isLoading: model.isBusy) { Task { await model.start() } }
+                    .padding(.horizontal, ChimpSpacing.xxl)
+                    .padding(.top, ChimpSpacing.ml)
+                    .padding(.bottom, ChimpSpacing.l)
+            }
         }
     }
 

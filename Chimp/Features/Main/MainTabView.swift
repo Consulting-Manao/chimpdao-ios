@@ -76,6 +76,11 @@ struct MainTabView: View {
             // J2 : à l'ouverture de l'app (lancement ou retour), sur le Wallet seul, sans opération en attente.
             .task { checkNightOwl() }
             .task(id: session.wallet.account?.address) { await checkFeeAccount() }
+            .task(id: feeAccount) {
+                guard case .unfunded(let address) = feeAccount else { return }
+                try? await SorobanClient(config: config).waitForFunds(address)
+                if !Task.isCancelled { await checkFeeAccount() }
+            }
             .onChange(of: scenePhase) { _, phase in if phase == .active { checkNightOwl() } }
             // Mises à jour des contrats : relues dès que le Wallet connaît (ou change) les wallets des cartes, annoncées une
             // fois par version de ChimpDAO.
@@ -123,6 +128,7 @@ struct MainTabView: View {
                     onAddCard: { walletPath.append(.addCard) }, onOpenDrawer: { walletPath.append(.drawer($0)) },
                     onAddMoney: config.features.addMoney && config.integrations?.nearIntents != nil ? { walletPath.append(.addMoney) } : nil,
                     feeAccount: feeAccount,
+                    onSetUpFees: { Task { await setUpFeeAccount() } },
                     onRefillFees: { state in
                         let xlm = SendAsset(code: "XLM")
                         walletPath.append(.prefilledSend(SendPrefill(
@@ -472,17 +478,48 @@ struct MainTabView: View {
     /// Le compte de frais connu de ce téléphone (aucune passkey demandée) : l'excédent part au Main s'il y en a, puis son
     /// état pour le bandeau. Un renvoi raté sera retenté au prochain rafraîchissement ; une lecture ratée garde l'état.
     private func checkFeeAccount() async {
-        guard let main = session.wallet.account?.address, let fee = FeeAccounts.live(config).known(for: main) else {
+        guard let main = session.wallet.account?.address else {
             feeAccount = nil
             return
         }
         let client = SorobanClient(config: config)
+        // La passkey qui le déverrouille, notée mais pas encore sur le Main : une réinstallation perdrait ce compte.
+        var addingItsPasskey = false
+        if session.passkeyToAdd?.account == main {
+            addingItsPasskey = (try? await ChimpAccountClient(client: client, config: config).listedPasskeys(account: main))?.isEmpty == true
+        }
+        guard let fee = FeeAccounts.live(config).known(for: main), !addingItsPasskey else {
+            feeAccount = .notSetUp(problem: nil)
+            return
+        }
         if (try? await client.sweep(fee, to: main)) != nil { await walletModel.refresh() }
         do {
             feeAccount = try await client.feeAccountState(fee.address).map(FeeAccountStatus.funded) ?? .unfunded(fee.address)
         } catch {
             // Lecture ratée (réseau) : l'état affiché reste.
         }
+    }
+
+    /// Le bouton « Set up » : la passkey du Main déverrouille son compte de frais. Un Main sans passkey (ou dont aucune
+    /// ne rend de PRF) ajoute la sienne, qui le déverrouille et paie son propre ajout.
+    private func setUpFeeAccount() async {
+        guard let main = session.wallet.account?.address else { return }
+        do {
+            if try await ChimpAccountClient(client: SorobanClient(config: config), config: config).listedPasskeys(account: main).isEmpty {
+                walletPath.append(.passkey(.add))
+                return
+            }
+            _ = try await FeeAccounts.live(config).payer(for: main)
+        } catch FeeAccountError.noPRF {
+            walletPath.append(.passkey(.add))
+            return
+        } catch let error as PasskeyError where error.fault == .cancelled {
+            return
+        } catch {
+            feeAccount = .notSetUp(problem: error.localizedDescription)
+            return
+        }
+        await checkFeeAccount()
     }
 
     /// Une opération signée attend son issue : son propre parcours d'abord (une seule à la fois, et chaque parcours

@@ -43,6 +43,9 @@ struct FeeAccountFundingView: View {
 
 /// Le compte de frais du Main ouvert, tel que ce téléphone le connaît (sans rien demander à la passkey).
 enum FeeAccountStatus: Equatable {
+    /// Ce téléphone n'en connaît pas (un Main d'avant les comptes de frais, ou ouvert ici sans sa passkey), ou la passkey
+    /// qui le déverrouille n'est pas encore sur le Main. `problem` : pourquoi la dernière mise en place a échoué.
+    case notSetUp(problem: String?)
     case unfunded(String)
     case funded(FeeAccountState)
 }
@@ -50,10 +53,24 @@ enum FeeAccountStatus: Equatable {
 /// Le bandeau du Wallet : le compte de frais à activer, ou qui baisse. Sa recharge part du Main, une Send ordinaire.
 struct FeeAccountBanner: View {
     let status: FeeAccountStatus
+    let onSetUp: () -> Void
     let onRefill: (FeeAccountState) -> Void
 
     var body: some View {
         switch status {
+        case .notSetUp(let problem):
+            VStack(alignment: .leading, spacing: ChimpSpacing.sm) {
+                Text("Set up your fee account")
+                    .chimpFont(.sheetTitle)
+                    .foregroundStyle(.chimpTextPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text("You pay the network fees of what you do, about 0.01 XLM each, from a fee account that your passkey unlocks. Set it up, then send it \(FeeAccount.activationXLM) XLM.")
+                    .chimpFont(.bodyM)
+                    .foregroundStyle(.chimpTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let problem { ChimpNoticeBanner(text: "\(problem)", marker: .error) }
+                ChimpButton("Set up", kind: .secondary) { onSetUp() }
+            }
         case .unfunded(let address):
             FeeAccountFundingView(address: address, isWaiting: false)
         case .funded(let state) where state.isLow:

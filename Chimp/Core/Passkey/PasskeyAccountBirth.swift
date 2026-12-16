@@ -177,16 +177,12 @@ struct PasskeyAccountBirth {
         }
     }
 
-    /// Attend que le compte de frais existe. Sur testnet, friendbot l'ouvre (demandé à part, sans retenir l'attente) ;
-    /// sur mainnet, la personne y envoie des XLM.
+    /// Attend que le compte de frais existe, l'étape `funding` montrée.
     func waitForFunds(_ fee: FeeAccount) async throws {
         guard try await client.feeAccountState(fee.address) == nil else { return }
         onStep(.funding)
         onFunding(fee.address)
-        if let request = config.friendbotRequest(for: fee.address) {
-            Task.detached { _ = try? await URLSession.shared.data(for: request) }
-        }
-        repeat { try await Task.sleep(for: fundingPoll) } while try await client.feeAccountState(fee.address) == nil
+        try await client.waitForFunds(fee.address, every: fundingPoll)
     }
 
     // MARK: Déployer et confirmer
