@@ -318,4 +318,46 @@ struct PasskeyMainSigningStory {
         let approval = try await send.approveWithPasskey(digest: payment.digest, approvers: payment.approvers)
         #expect(try await payments.submit(payment, signed: approval, feeSigner: other).count == 64)
     }
+
+    @Test("Main dont aucune passkey n'est sur cet iPhone : déverrouiller son compte de frais ne montre aucune feuille sans issue, et « Set up » mène droit à la création d'une passkey ici, avec son propre compte de frais à financer")
+    func noPasskeyHereLeadsToCreatingOne() async throws {
+        let config = ChimpNetworkConfig.testnet
+        let client = SorobanClient(config: config)
+        let accounts = ChimpAccountClient(client: client, config: config)
+        let session = AppSession(store: InMemoryLocalWalletStore(), config: config)
+        // La passkey du Main est sur un autre appareil ; cet iPhone n'en a aucune.
+        let elsewhere = SoftwarePasskeys()
+        let original = elsewhere.signer()
+        let fleet = try await FleetClient.readFleet(ChainFleetReader(client))
+        let (main, _) = try await accounts.ensureAccount(
+            passkeys: [original], salt: PasskeyAccountBirth.randomSalt(),
+            wasmHash: try PasskeyAccountBirth.birthWasmHash(fleet: fleet), fee: try await TestnetFees.account()
+        )
+        FeeKeyStore.eraseAll()
+        let here = SoftwarePasskeys()
+        let fees = FeeAccounts(config: config, authenticator: here)
+
+        // Le premier déverrouillage (celui d'un envoi, ou de « Set up ») échoue tout de suite en `.notHere` : c'est ce qui
+        // mène à la création, au lieu de la feuille « un appareil proche ».
+        do {
+            _ = try await fees.payer(for: main)
+            Issue.record("unlocked with no passkey of the Main on this iPhone")
+        } catch let error as PasskeyError {
+            #expect(error.fault == .notHere, "\(error)")
+        }
+        #expect(fees.known(for: main) == nil && here.signedWith.isEmpty)
+
+        // L'ajout : une seule passkey créée ici, dont vient le compte de frais qu'on montre à financer ; rien n'est approuvé.
+        let add = PasskeyChangeModel(
+            mode: .add, account: main, session: session, signer: MockChipSigner(), authenticator: here,
+            service: ChainPasskeyChangeService(config: config)
+        )
+        await add.start()
+        let fee = try #require(fees.known(for: main))
+        #expect(add.problem == nil)
+        #expect(add.fundingAddress == fee.address)
+        #expect(session.passkeyToAdd?.paysFees == true)
+        #expect(FeeKeyStore.credential(for: main) == session.passkeyToAdd?.credentialID)
+        #expect(here.signedWith.isEmpty, "nothing approved before the XLM arrive")
+    }
 }

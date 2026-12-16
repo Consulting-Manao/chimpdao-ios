@@ -31,12 +31,13 @@ final class SoftwarePasskeys: PasskeyAuthenticator {
         )
     }
 
-    func assertion(challenge: Data, allowedCredentialIDs: [Data], prf: Data?) async throws(PasskeyError) -> PasskeyAssertion {
+    func assertion(challenge: Data, allowedCredentialIDs: [Data], prf: Data?, onlyHere: Bool) async throws(PasskeyError) -> PasskeyAssertion {
         // Liste vide : la connexion découvrable, où toutes les passkeys de l'authentificateur sont proposées.
         let ids = allowedCredentialIDs.isEmpty ? Array(keys.keys) : allowedCredentialIDs
         let allowed = ids.compactMap { id in keys[id].map { (id, $0) } }
         guard let (credentialID, key) = allowed.first(where: { $0.1.publicKey.x963Representation == answerWith }) ?? allowed.first else {
-            throw .invalid("no allowed passkey on this authenticator")
+            // Comme iOS avec `preferImmediatelyAvailableCredentials` : un refus tout de suite, sans feuille.
+            throw onlyHere ? PasskeyError(fault: .notHere, reason: "no allowed passkey here") : .invalid("no allowed passkey on this authenticator")
         }
         let authenticatorData = PasskeyWebAuthn.relyingPartyIDHash()
             + Data([PasskeyWebAuthn.flagUserPresent | PasskeyWebAuthn.flagUserVerified]) + Data(count: 4)

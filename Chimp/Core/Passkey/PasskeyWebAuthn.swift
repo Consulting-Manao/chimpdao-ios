@@ -10,6 +10,9 @@ enum PasskeyFault: Equatable, Sendable {
     case unsupported
     /// La personne a fermé la feuille du système.
     case cancelled
+    /// Demandée pour ce téléphone seul (`onlyHere`), aucune passkey permise n'y est. iOS rend la même erreur quand la
+    /// personne ferme la feuille : dans les deux cas, la suite est d'en créer une ici.
+    case notHere
     /// La feuille est restée ouverte trop longtemps (§11 : 60 s).
     case timeout
     /// La réponse de l'authentificateur est inutilisable : c'est ici que tombent les refus

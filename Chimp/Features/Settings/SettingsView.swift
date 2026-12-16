@@ -11,6 +11,9 @@ struct SettingsView: View {
     @Bindable var model: SettingsModel
     let onBack: () -> Void
     var onDeveloper: (() -> Void)?
+    /// Settings › Fee account, avec l'état que le Wallet en connaît.
+    var feeAccount: FeeAccountStatus?
+    var onFeeAccount: (() -> Void)?
     @State private var isShowingLicenses = false
     /// J1 : les derniers taps sur la banane du pied de page.
     @State private var bananaTaps: [Date] = []
@@ -35,6 +38,15 @@ struct SettingsView: View {
                         }
                     }
                     .padding(.top, ChimpSpacing.s)
+
+                    if let onFeeAccount {
+                        sectionLabel("Network fees")
+                            .padding(.top, ChimpSpacing.sectionGap)
+                        ChimpGroupedBox {
+                            ChimpSettingsRow(title: "Fee account", value: feeAccountValue, action: onFeeAccount)
+                        }
+                        .padding(.top, ChimpSpacing.s)
+                    }
 
                     // Maquette : « SAFETY » (paranoid mode masqué, session dédiée).
                     sectionLabel("Safety")
@@ -169,6 +181,15 @@ struct SettingsView: View {
     }
 
     // MARK: Sections
+
+    private var feeAccountValue: String? {
+        switch feeAccount {
+        case nil: nil
+        case .notSetUp: String(localized: "Not set up")
+        case .unfunded: String(localized: "Needs \(FeeAccount.activationXLM) XLM")
+        case .funded(let state): state.canPay ? (state.isLow ? String(localized: "Low") : String(localized: "Ready")) : String(localized: "Needs XLM")
+        }
+    }
 
     /// « Look » : la maquette montre Yellow banana et Jungle night ; « Auto » (comme l'iPhone, par défaut) est ajouté en
     /// premier (décision de Barth du 2026-09-30).

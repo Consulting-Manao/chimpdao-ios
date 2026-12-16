@@ -79,25 +79,33 @@ struct PasskeyChangeFlowView: View {
             )
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("What happens")
-                        .chimpFont(.displayS)
-                        .foregroundStyle(.chimpTextPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                    ChimpReviewSteps(steps: isAdding
-                        ? [
-                            Text("Your iPhone makes a passkey for Main"),
-                            Text("A card or a passkey of Main approves it"),
-                            Text("You can then open Main on another phone with it"),
-                        ]
-                        : [
-                            Text("A card or a passkey of Main approves it"),
-                            Text("This passkey can no longer open Main"),
-                            Text("Main's other cards and passkeys work as before"),
-                        ])
-                        .padding(.top, ChimpSpacing.sm)
+                    // La passkey est faite : il ne reste que les XLM de son compte de frais, puis l'approbation, qui
+                    // s'ouvre d'elle-même à leur arrivée.
                     if let address = model.fundingAddress {
                         FeeAccountFundingView(address: address)
-                            .padding(.top, ChimpSpacing.l)
+                        Text("Your passkey is saved. Once the XLM arrive, Main approves it.")
+                            .chimpFont(.caption)
+                            .foregroundStyle(.chimpTextSecondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, ChimpSpacing.m)
+                    } else {
+                        Text("What happens")
+                            .chimpFont(.displayS)
+                            .foregroundStyle(.chimpTextPrimary)
+                            .accessibilityAddTraits(.isHeader)
+                        ChimpReviewSteps(steps: isAdding
+                            ? [
+                                Text("Your iPhone makes a passkey for Main"),
+                                Text("A card or a passkey of Main approves it"),
+                                Text("You can then open Main on another phone with it"),
+                            ]
+                            : [
+                                Text("A card or a passkey of Main approves it"),
+                                Text("This passkey can no longer open Main"),
+                                Text("Main's other cards and passkeys work as before"),
+                            ])
+                            .padding(.top, ChimpSpacing.sm)
                     }
                     if let balance = model.feeAtRisk {
                         VStack(alignment: .leading, spacing: ChimpSpacing.sm) {

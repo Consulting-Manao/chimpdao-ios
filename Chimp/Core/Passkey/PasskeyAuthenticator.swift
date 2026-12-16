@@ -38,13 +38,14 @@ protocol PasskeyAuthenticator: Sendable {
     func createPasskey(userHandle: Data, displayName: String) async throws(PasskeyError) -> PasskeyAttestation.Registration
 
     /// Fait signer `challenge` (le paiement de 32 octets de §4) par une des passkeys autorisées, et rend la sortie PRF
-    /// de `prf` si on la demande.
-    func assertion(challenge: Data, allowedCredentialIDs: [Data], prf: Data?) async throws(PasskeyError) -> PasskeyAssertion
+    /// de `prf` si on la demande. `onlyHere` : seulement si l'une d'elles est sur ce téléphone, sinon `.notHere` tout de
+    /// suite, sans feuille ; une feuille d'assertion ne propose jamais d'en créer une, seulement « un appareil proche ».
+    func assertion(challenge: Data, allowedCredentialIDs: [Data], prf: Data?, onlyHere: Bool) async throws(PasskeyError) -> PasskeyAssertion
 }
 
 extension PasskeyAuthenticator {
-    func assertion(challenge: Data, allowedCredentialIDs: [Data]) async throws(PasskeyError) -> PasskeyAssertion {
-        try await assertion(challenge: challenge, allowedCredentialIDs: allowedCredentialIDs, prf: nil)
+    func assertion(challenge: Data, allowedCredentialIDs: [Data], prf: Data? = nil) async throws(PasskeyError) -> PasskeyAssertion {
+        try await assertion(challenge: challenge, allowedCredentialIDs: allowedCredentialIDs, prf: prf, onlyHere: false)
     }
 }
 
@@ -83,7 +84,7 @@ final class MockPasskeyAuthenticator: PasskeyAuthenticator {
         }
     }
 
-    func assertion(challenge: Data, allowedCredentialIDs: [Data], prf: Data?) async throws(PasskeyError) -> PasskeyAssertion {
+    func assertion(challenge: Data, allowedCredentialIDs: [Data], prf: Data?, onlyHere: Bool) async throws(PasskeyError) -> PasskeyAssertion {
         assertedCount += 1
         lastChallenge = challenge
         lastAllowedCredentialIDs = allowedCredentialIDs

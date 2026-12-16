@@ -226,24 +226,28 @@ struct FeeAccounts {
     }
 
     /// Le compte de frais de `main`, déverrouillé. La première fois sur ce téléphone, la personne présente une des
-    /// passkeys que la **chaîne** liste pour ce Main.
+    /// passkeys que la **chaîne** liste pour ce Main, si l'une d'elles est **sur ce téléphone** : sinon `.notHere` aussitôt,
+    /// sans la feuille « un appareil proche », où rien ne propose d'en créer une. La suite est alors d'en créer une ici.
     @MainActor
     func payer(for main: String) async throws -> FeeAccount {
         if let known = known(for: main) { return known }
-        let assertion = try await unlock(main).assertion
+        let assertion = try await unlock(main, onlyHere: true).assertion
         return try remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: main)
     }
 
     /// Une passkey que la chaîne liste pour `main`, parmi celles que `allowed` retient, déverrouille son compte de
-    /// frais, sans qu'on le garde.
+    /// frais, sans qu'on le garde. `onlyHere` : voir `PasskeyAuthenticator.assertion`.
     @MainActor
-    func unlock(_ main: String, where allowed: (PasskeySigner) -> Bool = { _ in true }) async throws -> (fee: FeeAccount, assertion: PasskeyAssertion) {
+    func unlock(
+        _ main: String, onlyHere: Bool = false, where allowed: (PasskeySigner) -> Bool = { _ in true }
+    ) async throws -> (fee: FeeAccount, assertion: PasskeyAssertion) {
         let client = SorobanClient(config: config)
         let passkeys = try await ChimpAccountClient(client: client, config: config).passkeys(account: main, source: try config.readAccount())
             .filter(allowed)
         guard !passkeys.isEmpty else { throw FeeAccountError.needsPasskey }
         let assertion = try await authenticator.assertion(
-            challenge: PasskeyAccountBirth.randomSalt(), allowedCredentialIDs: passkeys.map(\.credentialID), prf: FeeKey.prfInput
+            challenge: PasskeyAccountBirth.randomSalt(), allowedCredentialIDs: passkeys.map(\.credentialID), prf: FeeKey.prfInput,
+            onlyHere: onlyHere
         )
         return (try derive(prf: assertion.prfOutput), assertion)
     }

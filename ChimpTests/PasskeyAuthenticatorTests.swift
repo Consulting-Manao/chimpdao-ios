@@ -60,6 +60,14 @@ struct PasskeyAuthenticatorTests {
         #expect(SystemPasskeyAuthenticator.fault(for: ASAuthorizationError(.notInteractive)).fault == .unsupported)
     }
 
+    /// Demandée pour ce téléphone seul, « aucune passkey ici » revient en `.canceled` ou en `.notInteractive` selon la
+    /// version d'iOS : les deux mènent à la création d'une passkey ici, jamais à « this iPhone can't use a passkey ».
+    @Test func nothingOnThisPhoneIsNamedNotHere() {
+        #expect(SystemPasskeyAuthenticator.fault(for: ASAuthorizationError(.canceled), onlyHere: true).fault == .notHere)
+        #expect(SystemPasskeyAuthenticator.fault(for: ASAuthorizationError(.notInteractive), onlyHere: true).fault == .notHere)
+        #expect(SystemPasskeyAuthenticator.fault(for: ASAuthorizationError(.notHandled), onlyHere: true).fault == .unsupported)
+    }
+
     @Test func anyOtherFailureIsNamedInvalid() {
         #expect(SystemPasskeyAuthenticator.fault(for: ASAuthorizationError(.failed)).fault == .invalid)
         #expect(SystemPasskeyAuthenticator.fault(for: ASAuthorizationError(.invalidResponse)).fault == .invalid)

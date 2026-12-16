@@ -35,7 +35,8 @@ final class SystemPasskeyAuthenticator: NSObject, PasskeyAuthenticator {
         case assertion(
             CheckedContinuation<Result<PasskeyAssertion, PasskeyError>, Never>,
             challenge: Data,
-            allowed: [Data]
+            allowed: [Data],
+            onlyHere: Bool
         )
     }
 
@@ -62,7 +63,7 @@ final class SystemPasskeyAuthenticator: NSObject, PasskeyAuthenticator {
 
         let result = await withCheckedContinuation { (continuation: CheckedContinuation<Result<PasskeyAttestation.Registration, PasskeyError>, Never>) in
             pending = .registration(continuation)
-            perform(request)
+            perform(request, onlyHere: false)
         }
         switch result {
         case .success(let value): return value
@@ -72,7 +73,7 @@ final class SystemPasskeyAuthenticator: NSObject, PasskeyAuthenticator {
 
     // MARK: Signature
 
-    func assertion(challenge: Data, allowedCredentialIDs: [Data], prf: Data?) async throws(PasskeyError) -> PasskeyAssertion {
+    func assertion(challenge: Data, allowedCredentialIDs: [Data], prf: Data?, onlyHere: Bool) async throws(PasskeyError) -> PasskeyAssertion {
         guard challenge.count == 32 else {
             throw .invalid("the payload to sign must be 32 bytes, got \(challenge.count)")
         }
@@ -89,8 +90,8 @@ final class SystemPasskeyAuthenticator: NSObject, PasskeyAuthenticator {
         if let prf { request.prf = .inputValues(.saltInput1(prf)) }
 
         let result = await withCheckedContinuation { (continuation: CheckedContinuation<Result<PasskeyAssertion, PasskeyError>, Never>) in
-            pending = .assertion(continuation, challenge: challenge, allowed: allowedCredentialIDs)
-            perform(request)
+            pending = .assertion(continuation, challenge: challenge, allowed: allowedCredentialIDs, onlyHere: onlyHere)
+            perform(request, onlyHere: onlyHere)
         }
         switch result {
         case .success(let value): return value
@@ -100,7 +101,7 @@ final class SystemPasskeyAuthenticator: NSObject, PasskeyAuthenticator {
 
     // MARK: Conduite de la feuille
 
-    private func perform(_ request: ASAuthorizationRequest) {
+    private func perform(_ request: ASAuthorizationRequest, onlyHere: Bool) {
         let controller = ASAuthorizationController(authorizationRequests: [request])
         controller.delegate = self
         controller.presentationContextProvider = self
@@ -110,7 +111,8 @@ final class SystemPasskeyAuthenticator: NSObject, PasskeyAuthenticator {
             guard !Task.isCancelled else { return }
             self?.timedOut()
         }
-        controller.performRequests()
+        // Sans passkey permise sur ce téléphone, iOS échoue alors aussitôt, sans rien montrer (`fault(for:onlyHere:)`).
+        if onlyHere { controller.performRequests(options: .preferImmediatelyAvailableCredentials) } else { controller.performRequests() }
     }
 
     private func timedOut() {
@@ -126,7 +128,7 @@ final class SystemPasskeyAuthenticator: NSObject, PasskeyAuthenticator {
     }
 
     private func finish(assertion result: Result<PasskeyAssertion, PasskeyError>) {
-        guard case .assertion(let continuation, _, _)? = pending else { return }
+        guard case .assertion(let continuation, _, _, _)? = pending else { return }
         cleanUp()
         continuation.resume(returning: result)
     }
@@ -161,7 +163,7 @@ extension SystemPasskeyAuthenticator: ASAuthorizationControllerDelegate {
         switch pending {
         case .registration:
             finish(registration: registration(from: authorization.credential))
-        case .assertion(_, let challenge, let allowed):
+        case .assertion(_, let challenge, let allowed, _):
             finish(assertion: assertion(from: authorization.credential, challenge: challenge, allowed: allowed))
         case nil:
             break
@@ -169,7 +171,8 @@ extension SystemPasskeyAuthenticator: ASAuthorizationControllerDelegate {
     }
 
     func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: any Error) {
-        fail(Self.fault(for: error))
+        let onlyHere = if case .assertion(_, _, _, true)? = pending { true } else { false }
+        fail(Self.fault(for: error, onlyHere: onlyHere))
     }
 
     /// Une création : la clé est dans l'objet d'attestation, iOS ne l'expose pas autrement.
@@ -230,12 +233,16 @@ extension SystemPasskeyAuthenticator: ASAuthorizationControllerDelegate {
         key.withUnsafeBytes { Data($0) }
     }
 
-    /// Les erreurs d'`AuthenticationServices`, nommées (§10 « Client-side faults »).
-    static func fault(for error: any Error) -> PasskeyError {
+    /// Les erreurs d'`AuthenticationServices`, nommées (§10 « Client-side faults »). Avec `onlyHere`
+    /// (`preferImmediatelyAvailableCredentials`), « rien sur ce téléphone » revient en `.canceled` (l'exemple passkey
+    /// d'Apple le traite ainsi) ou en `.notInteractive`, et une feuille fermée aussi en `.canceled` : les deux sont `.notHere`.
+    static func fault(for error: any Error, onlyHere: Bool = false) -> PasskeyError {
         guard let error = error as? ASAuthorizationError else {
             return .invalid("the passkey prompt failed: \(error.localizedDescription)")
         }
         switch error.code {
+        case .canceled where onlyHere, .notInteractive where onlyHere:
+            return PasskeyError(fault: .notHere, reason: "no passkey of this account answered on this iPhone")
         case .canceled:
             return PasskeyError(fault: .cancelled, reason: "the passkey prompt was cancelled")
         case .notHandled, .notInteractive:

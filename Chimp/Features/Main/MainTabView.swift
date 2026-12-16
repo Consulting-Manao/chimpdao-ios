@@ -85,6 +85,9 @@ struct MainTabView: View {
             // J2 : à l'ouverture de l'app (lancement ou retour), sur le Wallet seul, sans opération en attente.
             .task { checkNightOwl() }
             .task(id: session.wallet.account?.address) { await checkFeeAccount() }
+            // Au retour d'un écran (un ajout de passkey, un envoi, Settings › Fee account) : le compte de frais a pu naître,
+            // changer de passkey ou recevoir ses XLM, et le Wallet ne doit pas garder l'état d'avant.
+            .onChange(of: walletPath.count) { old, new in if new < old { Task { await checkFeeAccount() } } }
             .task(id: feeAccount) {
                 guard case .unfunded(let address) = feeAccount else { return }
                 try? await SorobanClient(config: config).waitForFunds(address)
@@ -100,6 +103,9 @@ struct MainTabView: View {
                 FeeSetupSheet {
                     isShowingFeeSetup = false
                     Task { await setUpFeeAccount() }
+                } onCreate: {
+                    isShowingFeeSetup = false
+                    addFeePasskey()
                 } onLater: {
                     isShowingFeeSetup = false
                 }
@@ -147,16 +153,8 @@ struct MainTabView: View {
                     onAddMoney: config.features.addMoney && config.integrations?.nearIntents != nil ? { walletPath.append(.addMoney) } : nil,
                     feeAccount: feeAccount,
                     onSetUpFees: { Task { await setUpFeeAccount() } },
-                    onNewFeePasskey: {
-                        if let main = session.wallet.account?.address { FeeAccounts.unlockFailed.insert(main) }
-                        walletPath.append(.passkey(.add))
-                    },
-                    onRefillFees: { state in
-                        let xlm = SendAsset(code: "XLM")
-                        walletPath.append(.prefilledSend(SendPrefill(
-                            address: state.address, asset: xlm, amount: Decimal(state.refill) / 10_000_000, origin: .feeRefill
-                        )))
-                    },
+                    onNewFeePasskey: addFeePasskey,
+                    onRefillFees: refillFees,
                     onOtherFeePasskey: feeHasOtherPasskeys ? { Task { await useAnotherFeePasskey() } } : nil,
                     otherFeePasskeyNote: otherFeePasskeyNote
                 )
@@ -278,10 +276,24 @@ struct MainTabView: View {
                             // I2 : au retour, le Wallet relit les noms et couleurs des cartes.
                             SettingsDestination(
                                 session: session, walletCards: walletModel.cards, walletTotal: walletModel.content?.total,
-                                config: config, onDeveloper: developerAction
+                                config: config, onDeveloper: developerAction, feeAccount: feeAccount,
+                                onFeeAccount: { walletPath.append(.feeAccount) }
                             ) {
                                 walletPath.removeAll()
                                 Task { await walletModel.refresh() }
+                            }
+                        case .feeAccount:
+                            if let main = session.wallet.account?.address {
+                                FeeAccountSettingsView(
+                                    main: main, config: config, status: feeAccount, isBusy: isSettingUpFees,
+                                    onSetUp: { Task { await setUpFeeAccount() } },
+                                    onAnotherDevice: { Task { await setUpFeeAccount(anyDevice: true) } },
+                                    onNewPasskey: addFeePasskey, onRefill: refillFees,
+                                    onOtherPasskey: feeHasOtherPasskeys ? { Task { await useAnotherFeePasskey() } } : nil,
+                                    otherPasskeyNote: otherFeePasskeyNote,
+                                    onBack: { if !walletPath.isEmpty { walletPath.removeLast() } }
+                                )
+                                .toolbar(.hidden, for: .navigationBar)
                             }
                         }
                     }
@@ -554,9 +566,23 @@ struct MainTabView: View {
         }
     }
 
-    /// Le bouton « Set up » : la passkey du Main déverrouille son compte de frais. Un Main sans passkey (ou dont aucune
-    /// ne rend de PRF) ajoute la sienne, qui le déverrouille et paie son propre ajout.
-    private func setUpFeeAccount() async {
+    /// Une passkey neuve sur cet iPhone, qui vient avec son propre compte de frais : l'ajout ne redemande pas celles du Main.
+    private func addFeePasskey() {
+        if let main = session.wallet.account?.address { FeeAccounts.unlockFailed.insert(main) }
+        walletPath.append(.passkey(.add))
+    }
+
+    private func refillFees(_ state: FeeAccountState) {
+        walletPath.append(.prefilledSend(SendPrefill(
+            address: state.address, asset: SendAsset(code: "XLM"), amount: Decimal(state.refill) / 10_000_000, origin: .feeRefill
+        )))
+    }
+
+    /// « Set up » : une passkey du Main déjà sur cet iPhone (Face ID) déverrouille son compte de frais. Sinon (aucune ici,
+    /// aucune listée, ou aucune qui rende de PRF), l'ajout d'une passkey ici, qui le déverrouille et paie son propre
+    /// ajout, sans passer par la feuille « un appareil proche ». `anyDevice` (Settings › Fee account) : la feuille complète, pour une passkey
+    /// du Main qui n'est que sur un autre appareil.
+    private func setUpFeeAccount(anyDevice: Bool = false) async {
         guard let main = session.wallet.account?.address, !isSettingUpFees else { return }
         isSettingUpFees = true
         defer { isSettingUpFees = false }
@@ -570,15 +596,23 @@ struct MainTabView: View {
                 walletPath.append(.passkey(.add))
                 return
             }
-            _ = try await FeeAccounts.live(config).payer(for: main)
+            let fees = FeeAccounts.live(config)
+            if anyDevice {
+                let assertion = try await fees.unlock(main).assertion
+                _ = try fees.remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: main)
+            } else {
+                _ = try await fees.payer(for: main)
+            }
         } catch FeeAccountError.noPRF {
             // Cette passkey ne déverrouille rien : l'ajout en fait une neuve plutôt que de la redemander.
-            FeeAccounts.unlockFailed.insert(main)
+            addFeePasskey()
+            return
+        } catch let error as PasskeyError where error.fault == .notHere {
+            // Aucune passkey du Main sur cet iPhone, ou la feuille fermée (iOS rend la même erreur) : l'ajout redemande
+            // d'abord une passkey d'ici, puis en crée une. Sans `unlockFailed`, une feuille fermée par erreur se rattrape.
             walletPath.append(.passkey(.add))
             return
         } catch let error as PasskeyError where error.fault == .cancelled {
-            // Fermée, ou iOS n'avait aucune passkey du Main à proposer (il ne montre alors que « un appareil proche »).
-            feeAccount = .notSetUp(problem: String(localized: "None of this account's passkeys answered. If they aren't on this iPhone, make a new one here."))
             return
         } catch {
             feeAccount = .notSetUp(problem: error.localizedDescription)
@@ -691,6 +725,8 @@ enum WalletRoute: Hashable {
     /// Un envoi pré-rempli : la recharge du compte de frais.
     case prefilledSend(SendPrefill)
     case settings
+    /// Settings › Fee account.
+    case feeAccount
     /// La mise à jour du contrat de cette adresse (Main ou le wallet d'une carte), depuis la page de son tiroir.
     case update(String)
     /// La page « Code » du contrat de cette adresse.
@@ -932,9 +968,12 @@ private struct SettingsDestination: View {
     let onDeveloper: (() -> Void)?
     let onExit: () -> Void
 
+    let feeAccount: FeeAccountStatus?
+    let onFeeAccount: () -> Void
+
     init(
         session: AppSession, walletCards: [CardBalance], walletTotal: String?, config: ChimpNetworkConfig,
-        onDeveloper: (() -> Void)?, onExit: @escaping () -> Void
+        onDeveloper: (() -> Void)?, feeAccount: FeeAccountStatus?, onFeeAccount: @escaping () -> Void, onExit: @escaping () -> Void
     ) {
         let summaries = ChainAccountSummaryReader(wallet: ChainWalletDataSource(
             session: session, chain: ChainWalletReader(config: config), oracle: ReflectorPriceOracle.shared,
@@ -944,11 +983,13 @@ private struct SettingsDestination: View {
             session: session, walletCards: walletCards, walletTotal: walletTotal, summaries: summaries
         ))
         self.onDeveloper = onDeveloper
+        self.feeAccount = feeAccount
+        self.onFeeAccount = onFeeAccount
         self.onExit = onExit
     }
 
     var body: some View {
-        SettingsView(model: model, onBack: onExit, onDeveloper: onDeveloper)
+        SettingsView(model: model, onBack: onExit, onDeveloper: onDeveloper, feeAccount: feeAccount, onFeeAccount: onFeeAccount)
             .toolbar(.hidden, for: .navigationBar)
     }
 }

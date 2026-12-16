@@ -187,7 +187,7 @@ final class PasskeyOnboardingModel: FirstNameEditing {
     static func wording(_ error: any Error) -> String {
         if let error = error as? PasskeyError {
             switch error.fault {
-            case .cancelled: return String(localized: "Nothing was created. You can try again whenever you like.")
+            case .cancelled, .notHere: return String(localized: "Nothing was created. You can try again whenever you like.")
             case .timeout: return String(localized: "The Face ID prompt timed out. Try again.")
             case .unsupported: return String(localized: "This iPhone cannot create a passkey. Check that it has a passcode.")
             case .invalid: return error.reason
@@ -201,7 +201,7 @@ final class PasskeyOnboardingModel: FirstNameEditing {
     static func signInWording(_ error: any Error) -> String {
         guard let error = error as? PasskeyError else { return wording(error) }
         switch error.fault {
-        case .cancelled: return String(localized: "No passkey was chosen. You can try again whenever you like.")
+        case .cancelled, .notHere: return String(localized: "No passkey was chosen. You can try again whenever you like.")
         case .unsupported: return String(localized: "This iPhone cannot use passkeys. Check that it has a passcode.")
         case .timeout, .invalid: return wording(error)
         }
