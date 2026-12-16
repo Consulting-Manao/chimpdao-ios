@@ -23,7 +23,7 @@ struct FeeAccountCatalogPage: View {
 }
 
 private enum FeeAccountDemo: String, CaseIterable, Identifiable {
-    case setUpSheet, addPasskeyFunding, settingsNotSetUp, settingsUnfunded, settingsFunded, settingsCannotPay
+    case setUpSheet, addPasskeyFunding, walletBanner, settingsNotSetUp, settingsUnfunded, settingsFunded, settingsCannotPay
 
     var id: String { rawValue }
 
@@ -33,6 +33,7 @@ private enum FeeAccountDemo: String, CaseIterable, Identifiable {
         switch self {
         case .setUpSheet: "Set up sheet (Wallet, at launch)"
         case .addPasskeyFunding: "Add a passkey · waiting for XLM"
+        case .walletBanner: "Wallet banner · waiting for XLM"
         case .settingsNotSetUp: "Settings · not set up"
         case .settingsUnfunded: "Settings · waiting for XLM"
         case .settingsFunded: "Settings · ready"
@@ -62,6 +63,13 @@ private enum FeeAccountDemo: String, CaseIterable, Identifiable {
                     .padding(.horizontal, ChimpSpacing.xxl)
                     .padding(.top, ChimpSpacing.xl)
                 }
+            }
+            .background(Color(.chimpBackground))
+        case .walletBanner:
+            ScrollView {
+                FeeAccountBanner(status: .unfunded(Self.address), onSetUp: {}, onNewPasskey: {}, onRefill: { _ in }, onOtherPasskey: {})
+                    .padding(.horizontal, ChimpSpacing.screenMargin)
+                    .padding(.top, ChimpSpacing.xl)
             }
             .background(Color(.chimpBackground))
         case .settingsNotSetUp: settings(.notSetUp(problem: nil))
