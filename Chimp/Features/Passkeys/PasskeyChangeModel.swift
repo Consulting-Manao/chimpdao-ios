@@ -57,8 +57,8 @@ struct ChainPasskeyChangeService: PasskeyChangeService {
     }
 
     func unfundedFeeAccount(of account: String) async throws -> String? {
-        guard let fee = FeeAccounts.live(config).known(for: account) else { return nil }
-        return try await SorobanClient(config: config).feeAccountState(fee.address)?.isReady == true ? nil : fee.address
+        guard let address = FeeAccounts.live(config).knownAddress(for: account) else { return nil }
+        return try await SorobanClient(config: config).feeAccountState(address)?.isReady == true ? nil : address
     }
 
     func waitForFunds(_ address: String) async throws { try await SorobanClient(config: config).waitForFunds(address) }
@@ -185,14 +185,15 @@ final class PasskeyChangeModel {
     // MARK: Le compte de frais de la passkey retirée
 
     func checkFeeAtRisk() async {
-        guard case .remove(let key) = mode, let fee = FeeAccounts(config: session.config, authenticator: authenticator).known(for: account),
+        guard case .remove(let key) = mode, let address = FeeAccounts(config: session.config, authenticator: authenticator).knownAddress(for: account),
               let listed = try? await service.passkeys(of: account),
-              let state = try? await SorobanClient(config: session.config).feeAccountState(fee.address) else {
+              let state = try? await SorobanClient(config: session.config).feeAccountState(address) else {
             feeAtRisk = nil
             return
         }
-        // Une graine gardée par une version d'avant ne dit pas de quelle passkey elle vient : tenue pour à risque.
-        let source = FeeKeyStore.credential(for: account)
+        // La passkey dont vient la graine : la retirer, c'est perdre ce compte de frais partout ailleurs qu'ici. Une graine
+        // gardée par une version d'avant ne le dit pas : tenue pour à risque.
+        let source = FeeKeyStore.item(account)?.credential
         let fromRemoved = listed.first { $0.publicKey == key }?.credentialID == source || !listed.contains { $0.credentialID == source }
         feeAtRisk = fromRemoved ? state.balance : nil
         canMoveFee = listed.contains { $0.publicKey != key }
@@ -209,7 +210,7 @@ final class PasskeyChangeModel {
         defer { isBusy = false }
         let fees = FeeAccounts(config: session.config, authenticator: authenticator)
         do {
-            guard let old = fees.known(for: account) else { return }
+            guard let old = try await fees.known(for: account) else { return }
             let (new, assertion) = try await fees.unlock(account) { $0.publicKey != key }
             if new.address != old.address {
                 _ = try await SorobanClient(config: session.config).mergeFeeAccount(old, into: new.address)
@@ -335,7 +336,7 @@ final class PasskeyChangeModel {
         // Une passkey listée, présente ici, déverrouille peut-être un compte de frais déjà financé : elle d'abord. Sans
         // elle (ailleurs, sans PRF, ou refusée), la passkey ajoutée en déverrouille un.
         let fees = FeeAccounts(config: session.config, authenticator: authenticator)
-        if !listed.isEmpty, fees.known(for: account) == nil, !FeeAccounts.unlockFailed.contains(account) {
+        if !listed.isEmpty, fees.knownAddress(for: account) == nil, !FeeAccounts.unlockFailed.contains(account) {
             _ = try? await fees.payer(for: account)
         }
         // Un sel neuf par passkey : le même identifiant remplacerait la passkey précédente sur cet authentificateur.
@@ -355,7 +356,7 @@ final class PasskeyChangeModel {
     /// même passkey, jamais à une seconde. Un compte de frais déjà connu reste celui qui paie.
     private func feeAccount(of note: inout PasskeyToAdd, prf: Data?) async throws {
         let fees = FeeAccounts(config: session.config, authenticator: authenticator)
-        guard fees.known(for: account) == nil else { return }
+        guard fees.knownAddress(for: account) == nil else { return }
         var prf = prf
         if prf == nil {
             prf = try await authenticator.assertion(

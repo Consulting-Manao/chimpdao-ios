@@ -129,10 +129,6 @@ struct SavedAccount: Codable, Equatable {
     /// Prénom de ce compte, gardé ici quand ce n'est pas le compte affiché (autre compte ouvert, ou compte fermé par
     /// « Disconnect this phone »).
     var firstName: String? = nil
-    /// « Face ID to open the app » (I2) : réglage **de ce compte**, pas du téléphone. Il le suit partout (autre compte
-    /// ouvert, compte fermé par « Disconnect », reconnexion). `nil` : désactivé (par défaut). Optionnel : un fichier écrit
-    /// avant ce champ reste lisible.
-    var opensWithFaceID: Bool? = nil
     /// Les passkeys du compte, **en indice seulement** : elles évitent une lecture de la chaîne pour
     /// afficher la liste des moyens de connexion, mais la chaîne est relue avant toute écriture
     /// (§12, « No local storage as a source of truth »). Un compte sans carte n'a que ça.

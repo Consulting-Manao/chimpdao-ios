@@ -57,14 +57,13 @@ struct PasskeyOnboardingTests {
         var wallet = LocalWallet()
         wallet.disconnectedAccounts = [
             SavedAccount(
-                address: account, cards: [], opensWithFaceID: true,
+                address: account, cards: [],
                 passkeys: [SavedPasskey(signer, name: "iPhone de Léo")]
             )
         ]
         let (session, _) = session(wallet)
 
         try session.signIn(account: account, passkeys: [signer])
-        #expect(session.wallet.account?.opensWithFaceID == true)
         #expect(session.wallet.account?.passkeys?.first?.name == "iPhone de Léo")
         // Il n'est plus dans les comptes fermés.
         #expect(session.wallet.disconnectedAccounts == nil)

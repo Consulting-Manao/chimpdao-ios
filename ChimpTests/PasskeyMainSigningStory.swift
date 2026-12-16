@@ -23,16 +23,16 @@ struct PasskeyMainSigningStory {
         let first = born.signer.publicKey
         // Le compte de frais vient de la passkey et a déployé le Main : l'adresse en dépend.
         let fees = FeeAccounts(config: config, authenticator: authenticator)
-        var fee = try #require(fees.known(for: born.account))
+        var fee = try #require(try await fees.known(for: born.account))
 
         // Une connexion découvrable sur un autre téléphone (trousseau vide) retrouve le compte par la sortie PRF.
-        FeeKeyStore.eraseAll()
+        FeeKeyVault.shared.eraseAll()
         let outcome = try await PasskeySignIn(
             accounts: ChimpAccountClient(client: client, config: config), client: client, config: config, authenticator: authenticator
         ).run()
         guard case .signedIn(let signedIn) = outcome else { Issue.record("not signed in: \(outcome)"); return }
         #expect(signedIn.account == born.account)
-        #expect(fees.known(for: born.account)?.address == fee.address)
+        #expect(try await fees.known(for: born.account)?.address == fee.address)
         let service = ChainPasskeyChangeService(config: config)
         let change = { (mode: PasskeyChangeModel.Mode) in
             PasskeyChangeModel(
@@ -55,17 +55,17 @@ struct PasskeyMainSigningStory {
         // La passkey retirée est celle dont vient le compte de frais : le retrait le dit, et le passe d'abord à la
         // seconde, qui déverrouille le sien ; tout l'ancien y part, et c'est lui qui paie le retrait. La graine est
         // réécrite comme l'a gardée une version d'avant, sans dire de quelle passkey elle vient : à risque aussi.
-        try FeeKeyStore.save(seed: try #require(FeeKeyStore.seed(for: born.account)), credential: Data(), for: born.account)
+        try FeeKeyVault.shared.save(seed: try #require(try await FeeKeyVault.shared.seed(for: born.account)), credential: Data(), for: born.account)
         await remove.checkFeeAtRisk()
         #expect(remove.feeAtRisk != nil && remove.canMoveFee)
         await remove.moveFeeAccount()
         #expect(remove.problem == nil && remove.feeAtRisk == nil)
-        let moved = try #require(fees.known(for: born.account))
+        let moved = try #require(try await fees.known(for: born.account))
         #expect(moved.address != fee.address)
         #expect(try await client.feeAccountState(fee.address) == nil, "l'ancien compte de frais est fondu dans le nouveau")
         #expect(try #require(try await client.feeAccountState(moved.address)).balance > FeeAccount.keep)
         let secondCredential = try await service.passkeys(of: born.account).first { $0.publicKey == second }?.credentialID
-        #expect(FeeKeyStore.credential(for: born.account) == secondCredential)
+        #expect(FeeKeyStore.item(born.account)?.credential == secondCredential)
         await remove.checkFeeAtRisk()
         #expect(remove.feeAtRisk == nil, "the fee account now comes from the passkey that stays")
         let removedFee = fee
@@ -146,7 +146,7 @@ struct PasskeyMainSigningStory {
         try await TestnetFees.friendbot(removedFee.address)
         await rescue.signIn()
         #expect(rescue.stranded?.fee.address == removedFee.address)
-        #expect(fees.known(for: born.account)?.address == fee.address, "the phone's own fee key is untouched")
+        #expect(try await fees.known(for: born.account)?.address == fee.address, "the phone's own fee key is untouched")
         let wallet = try KeyPair.generateRandomKeyPair().accountId
         rescue.isOwnWallet = true
         rescue.recoveryDestination = wallet
@@ -181,7 +181,7 @@ struct PasskeyMainSigningStory {
         #expect(addingHere.stranded == nil && addingHere.failure != nil)
 
         // Réinstallée, l'app a perdu sa note ; la graine, elle, est restée au trousseau.
-        #expect(FeeAccounts(config: config, authenticator: authenticator).known(for: note.account)?.address == fee.address)
+        #expect(try await FeeAccounts(config: config, authenticator: authenticator).known(for: note.account)?.address == fee.address)
         let model = PasskeyOnboardingModel(session: AppSession(store: InMemoryLocalWalletStore(), config: config), authenticator: authenticator)
         await model.signIn()
         #expect(model.stranded?.account == note.account)
@@ -199,7 +199,7 @@ struct PasskeyMainSigningStory {
         #expect(model.recoveredTo == destination)
         #expect(try await client.feeAccountState(fee.address) == nil)
         #expect(try #require(try await client.feeAccountState(destination)).balance > FeeAccount.keep)
-        #expect(FeeKeyStore.seed(for: note.account) == nil, "the seed of a merged fee account is forgotten")
+        #expect(FeeKeyStore.item(note.account) == nil, "the seed of a merged fee account is forgotten")
     }
 
     @Test("Création par passkey : « Not now » arrête l'attente des XLM, et la reprise finit le même compte avec la même passkey")
@@ -298,9 +298,9 @@ struct PasskeyMainSigningStory {
             passkeys: [original], salt: PasskeyAccountBirth.randomSalt(),
             wasmHash: try PasskeyAccountBirth.birthWasmHash(fleet: fleet), fee: try await TestnetFees.account()
         )
-        FeeKeyStore.eraseAll()
+        FeeKeyVault.shared.eraseAll()
         let fees = FeeAccounts(config: config, authenticator: authenticator)
-        #expect(fees.known(for: main) == nil)
+        #expect(try await fees.known(for: main) == nil)
 
         // Ajouter une passkey : la passkey d'origine, présente ici, déverrouille d'abord le compte de frais. Il est vide :
         // l'écran le montre, et rien n'est approuvé ni envoyé.
@@ -309,7 +309,7 @@ struct PasskeyMainSigningStory {
             mode: .add, account: main, session: session, signer: MockChipSigner(), authenticator: authenticator, service: service
         )
         await add.start()
-        let fee = try #require(fees.known(for: main))
+        let fee = try #require(try await fees.known(for: main))
         #expect(add.fundingAddress == fee.address)
         #expect(add.screen == .review && add.problem == nil)
         #expect(authenticator.signedWith == [original.publicKey], "only the unlock")
@@ -323,7 +323,7 @@ struct PasskeyMainSigningStory {
         #expect(authenticator.signedWith.last == original.publicKey)
 
         // Un autre téléphone où la passkey d'origine est synchronisée : « Set up » y retrouve le même compte, déjà financé.
-        FeeKeyStore.eraseAll()
+        FeeKeyVault.shared.eraseAll()
         authenticator.answerWith = original.publicKey
         let other = try await fees.payer(for: main)
         #expect(other.address == fee.address)
@@ -342,7 +342,7 @@ struct PasskeyMainSigningStory {
         try await fees.close(other, of: main, into: " \(wallet)\n")
         #expect(try await client.feeAccountState(other.address) == nil)
         #expect(try #require(try await client.feeAccountState(wallet)).balance > FeeAccount.keep)
-        #expect(fees.known(for: main) == nil)
+        #expect(try await fees.known(for: main) == nil)
     }
 
     @Test("Main dont aucune passkey n'est sur cet iPhone : déverrouiller son compte de frais ne montre aucune feuille sans issue, et « Set up » mène droit à la création d'une passkey ici, avec son propre compte de frais à financer")
@@ -359,7 +359,7 @@ struct PasskeyMainSigningStory {
             passkeys: [original], salt: PasskeyAccountBirth.randomSalt(),
             wasmHash: try PasskeyAccountBirth.birthWasmHash(fleet: fleet), fee: try await TestnetFees.account()
         )
-        FeeKeyStore.eraseAll()
+        FeeKeyVault.shared.eraseAll()
         let here = SoftwarePasskeys()
         let fees = FeeAccounts(config: config, authenticator: here)
 
@@ -371,7 +371,7 @@ struct PasskeyMainSigningStory {
         } catch let error as PasskeyError {
             #expect(error.fault == .notHere, "\(error)")
         }
-        #expect(fees.known(for: main) == nil && here.signedWith.isEmpty)
+        #expect(try await fees.known(for: main) == nil && here.signedWith.isEmpty)
         // Un ajout de carte, avant le tap : l'écran dit de mettre en place le compte de frais, pas « réseau ».
         do {
             _ = try await ChainAddCardService(config: config, payer: fees.payer).declareLink(pocket: main, account: main)
@@ -386,11 +386,11 @@ struct PasskeyMainSigningStory {
             service: ChainPasskeyChangeService(config: config)
         )
         await add.start()
-        let fee = try #require(fees.known(for: main))
+        let fee = try #require(try await fees.known(for: main))
         #expect(add.problem == nil)
         #expect(add.fundingAddress == fee.address)
         #expect(session.passkeyToAdd?.paysFees == true)
-        #expect(FeeKeyStore.credential(for: main) == session.passkeyToAdd?.credentialID)
+        #expect(FeeKeyStore.item(main)?.credential == session.passkeyToAdd?.credentialID)
         #expect(here.signedWith.isEmpty, "nothing approved before the XLM arrive")
     }
 
@@ -408,6 +408,6 @@ struct PasskeyMainSigningStory {
                 accounts: ChimpAccountClient(client: client, config: config), client: client, config: config, authenticator: planted
             ).run()
         }
-        #expect(FeeKeyStore.seed(for: foreign) == nil)
+        #expect(FeeKeyStore.item(foreign) == nil)
     }
 }

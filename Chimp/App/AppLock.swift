@@ -23,13 +23,14 @@ enum DeviceAuthenticationResult: Equatable, Sendable {
     case failed(String)
 }
 
-/// Face ID, Touch ID ou code de l'iPhone. `LocalDeviceAuthenticator` dans l'app, un faux dans les tests.
+/// Face ID, Touch ID ou code de l'iPhone. `LocalDeviceAuthenticator` dans l'app, un faux dans les tests. `context` : celui
+/// qui, une fois évalué, ouvre aussi les graines des comptes de frais (`FeeKeyVault`) sans seconde fenêtre.
 protocol DeviceAuthenticator: Sendable {
     func kind() -> DeviceLockKind
     /// Face ID (ou Touch ID), avec repli sur le code de l'iPhone.
-    func authenticate(reason: String) async -> DeviceAuthenticationResult
+    func authenticate(reason: String, context: LAContext) async -> DeviceAuthenticationResult
     /// **Directement** le code de l'iPhone, sans Face ID (« Use iPhone passcode »).
-    func authenticateWithPasscode(reason: String) async -> DeviceAuthenticationResult
+    func authenticateWithPasscode(reason: String, context: LAContext) async -> DeviceAuthenticationResult
 }
 
 /// `LocalAuthentication`. Rien n'est gardé : ni secret, ni résultat. Face ID exige `NSFaceIDUsageDescription`.
@@ -51,8 +52,7 @@ struct LocalDeviceAuthenticator: DeviceAuthenticator {
     }
 
     /// Règle `.deviceOwnerAuthentication` : Face ID (ou Touch ID), puis le code de l'iPhone si Face ID échoue.
-    func authenticate(reason: String) async -> DeviceAuthenticationResult {
-        let context = LAContext()
+    func authenticate(reason: String, context: LAContext) async -> DeviceAuthenticationResult {
         do {
             return try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) ? .success : .cancelled
         } catch {
@@ -63,14 +63,13 @@ struct LocalDeviceAuthenticator: DeviceAuthenticator {
     /// iOS n'a pas de règle « code seul » : `.deviceOwnerAuthentication` essaie toujours Face ID d'abord. Une simple
     /// évaluation d'un contrôle d'accès limité au code de l'iPhone (`.devicePasscode`) ouvre directement la saisie du code.
     /// Rien n'est écrit dans le trousseau : aucun élément n'est créé ni lu, seule la vérification a lieu.
-    func authenticateWithPasscode(reason: String) async -> DeviceAuthenticationResult {
+    func authenticateWithPasscode(reason: String, context: LAContext) async -> DeviceAuthenticationResult {
         var error: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(
             nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, .devicePasscode, &error
         ) else {
             return .failed(error.map { "\($0.takeRetainedValue())" } ?? "SecAccessControlCreateWithFlags")
         }
-        let context = LAContext()
         do {
             return try await context.evaluateAccessControl(access, operation: .useItem, localizedReason: reason) ? .success : .cancelled
         } catch {
@@ -88,20 +87,23 @@ struct LocalDeviceAuthenticator: DeviceAuthenticator {
     }
 }
 
-/// Verrou « Face ID to open the app » (I2) : il protège **un compte**, pas le téléphone. Le réglage est enregistré avec le
-/// compte (`SavedAccount.opensWithFaceID`, désactivé par défaut) et part avec lui à la déconnexion.
+/// Le verrou de l'app : **obligatoire** dès qu'un compte est ouvert (décision du 2026-12-16), parce qu'il ouvre aussi la
+/// graine du compte de frais, scellée par la Secure Enclave (`FeeKeyStore`). Un seul Face ID à l'ouverture, puis aucune
+/// demande pour une signature du compte de frais pendant la session.
 /// - Aucun verrou sans compte ouvert (A1, onboarding, après la déconnexion du dernier compte).
-/// - Compte affiché avec le réglage : verrouillé au lancement et à chaque **retour d'arrière-plan** ; en arrivant sur ce
-///   compte (Switch account, reconnexion, déconnexion d'un autre compte), Face ID est demandé tout de suite.
-/// - Jamais sur un simple passage « inactif » : la feuille NFC d'iOS, la fenêtre Face ID elle-même et le centre de
-///   contrôle rendent l'app inactive sans la quitter ; une signature en cours n'est jamais recouverte.
+/// - Verrouillé au lancement et à chaque **retour d'arrière-plan** ; les graines ouvertes sont alors oubliées.
+/// - Changer de compte, app ouverte, ne reverrouille pas : la personne vient de prouver qu'elle est là.
+/// - Jamais sur un simple passage « inactif » : la feuille NFC d'iOS, la fenêtre Face ID elle-même, la feuille passkey et
+///   le centre de contrôle rendent l'app inactive sans la quitter ; une signature en cours n'est jamais recouverte.
 /// - Toujours deux moyens d'ouvrir : Face ID (avec repli sur le code) et « Use iPhone passcode » (le code, directement).
 ///   Pas de code propre à l'app.
+/// - Sans code sur l'iPhone, rien ne peut le protéger : l'app s'ouvre, et les graines restent en clair (`FeeKeyStore`).
 /// Le verrou recouvre l'écran ; il n'interrompt rien de ce qui tourne dessous.
 @Observable
 final class AppLock {
     private let session: AppSession
     private let authenticator: DeviceAuthenticator
+    private let vault: FeeKeyVault
 
     /// L'écran de verrouillage recouvre l'app.
     private(set) var isLocked: Bool
@@ -115,28 +117,30 @@ final class AppLock {
     private(set) var lastFailure: String?
 
     /// Chimp Admin (`CHIMP_ADMIN_APP`, décision de Barth du 2026-10-20) : verrouillée à **chaque ouverture**, avec ou
-    /// sans compte, quel que soit le réglage (la clé admin testnet est dans le trousseau de ce téléphone). Sans code sur
-    /// l'iPhone, elle reste verrouillée.
+    /// sans compte (la clé admin testnet est dans le trousseau de ce téléphone). Sans code sur l'iPhone, elle reste
+    /// verrouillée.
     let alwaysLocked: Bool
 
-    init(session: AppSession, authenticator: DeviceAuthenticator = LocalDeviceAuthenticator(), alwaysLocked: Bool = false) {
+    /// `unlocked` : un nouveau verrou pour une session déjà ouverte (changement de réseau), sans redemander Face ID.
+    init(
+        session: AppSession, authenticator: DeviceAuthenticator = LocalDeviceAuthenticator(), alwaysLocked: Bool = false,
+        vault: FeeKeyVault = .shared, unlocked: Bool = false
+    ) {
         self.session = session
         self.authenticator = authenticator
         self.alwaysLocked = alwaysLocked
-        let enabled = alwaysLocked || Self.isEnabled(in: session)
-        isLocked = enabled
-        promptsWhenActive = enabled
+        self.vault = vault
+        let locked = !unlocked && (alwaysLocked || session.wallet.account != nil)
+        isLocked = locked
+        promptsWhenActive = locked
         lockedAccount = session.wallet.account?.address
+        vault.setLocked(locked)
     }
 
-    /// Le compte affiché a activé Face ID (faux sans compte ouvert), ou Chimp Admin.
-    var isEnabled: Bool { alwaysLocked || Self.isEnabled(in: session) }
+    /// Un compte est ouvert, ou Chimp Admin.
+    var isEnabled: Bool { alwaysLocked || session.wallet.account != nil }
 
-    private static func isEnabled(in session: AppSession) -> Bool {
-        session.wallet.account?.opensWithFaceID == true
-    }
-
-    /// Ce que l'iPhone permet (libellé de la ligne des réglages, texte des boutons).
+    /// Ce que l'iPhone permet (texte des boutons).
     var kind: DeviceLockKind { authenticator.kind() }
 
     /// Raison affichée par iOS pour Touch ID et le code (Face ID affiche `NSFaceIDUsageDescription`).
@@ -144,8 +148,10 @@ final class AppLock {
 
     // MARK: Cycle de vie
 
-    /// L'app passe en arrière-plan : le compte se verrouille (l'aperçu du sélecteur d'apps ne montre plus les soldes).
+    /// L'app passe en arrière-plan : les graines ouvertes sont oubliées, et l'app se verrouille (l'aperçu du sélecteur
+    /// d'apps ne montre plus les soldes).
     func didEnterBackground() {
+        vault.close(locked: isEnabled)
         guard isEnabled else { return }
         isLocked = true
         promptsWhenActive = true
@@ -159,38 +165,33 @@ final class AppLock {
     }
 
     /// Le compte affiché a changé (Switch account, « + Add an account », déconnexion, onboarding, « Erase everything ») :
-    /// verrouillé, et Face ID demandé tout de suite, si le compte d'arrivée l'a activé ; sinon ouvert.
+    /// l'app ouverte le reste ; plus de compte, plus de verrou.
     func accountDidChange() async {
         let account = session.wallet.account?.address
         guard account != lockedAccount else { return }
         lockedAccount = account
-        // Chimp Admin : déjà ouverte par Face ID pour cette ouverture de l'app, quel que soit le compte.
-        if alwaysLocked { return }
+        guard !alwaysLocked, !isEnabled else { return }
         lastFailure = nil
-        guard isEnabled else {
-            isLocked = false
-            promptsWhenActive = false
-            return
-        }
-        isLocked = true
+        isLocked = false
         promptsWhenActive = false
-        await unlock()
+        vault.setLocked(false)
     }
 
     /// « Unlock with Face ID » : Face ID, avec repli sur le code de l'iPhone.
     func unlock() async {
-        await open { await self.authenticator.authenticate(reason: Self.reason) }
+        await open { await self.authenticator.authenticate(reason: Self.reason, context: $0) }
     }
 
     /// « Use iPhone passcode » : le code de l'iPhone, sans passer par Face ID.
     func unlockWithPasscode() async {
-        await open { await self.authenticator.authenticateWithPasscode(reason: Self.reason) }
+        await open { await self.authenticator.authenticateWithPasscode(reason: Self.reason, context: $0) }
     }
 
-    private func open(_ authenticate: () async -> DeviceAuthenticationResult) async {
+    private func open(_ authenticate: (LAContext) async -> DeviceAuthenticationResult) async {
         guard isLocked, !isAuthenticating else { return }
         guard isEnabled else {
             isLocked = false
+            vault.setLocked(false)
             return
         }
         if authenticator.kind() == .unavailable, alwaysLocked {
@@ -199,71 +200,30 @@ final class AppLock {
         }
         if authenticator.kind() == .unavailable {
             // Plus de code sur l'iPhone : impossible de vérifier qui ouvre l'app. Celui qui l'a retiré avait l'iPhone
-            // déverrouillé ; le compte s'ouvre et son réglage se coupe.
-            try? session.setOpensWithFaceID(false)
+            // déverrouillé ; l'app s'ouvre, les graines gardées en clair aussi.
             isLocked = false
+            await vault.open(context: nil)
             return
         }
         isAuthenticating = true
-        let result = await authenticate()
+        let context = LAContext()
+        let result = await authenticate(context)
         isAuthenticating = false
         switch result {
         case .success:
             lastFailure = nil
             isLocked = false
+            await vault.open(context: context)
+            context.invalidate()
         case .unavailable where alwaysLocked:
             lastFailure = "This iPhone has no passcode, so Chimp Admin stays locked. Set a passcode in Settings."
         case .unavailable:
-            try? session.setOpensWithFaceID(false)
             isLocked = false
+            await vault.open(context: nil)
         case .cancelled:
             lastFailure = nil
         case .failed(let detail):
             lastFailure = detail
-        }
-    }
-
-    // MARK: Réglage
-
-    enum EnableOutcome: Equatable {
-        case enabled
-        /// L'iPhone n'a pas de code : « Set a passcode on your iPhone first. »
-        case needsPasscode
-        case cancelled
-        case failed(String)
-    }
-
-    /// Interrupteur mis sur « oui » pour le compte affiché : Face ID (ou le code) doit réussir une fois.
-    func enable() async -> EnableOutcome {
-        guard session.wallet.account != nil else { return .failed("No account is open on this phone.") }
-        guard !isEnabled else { return .enabled }
-        guard authenticator.kind() != .unavailable else { return .needsPasscode }
-        isAuthenticating = true
-        let result = await authenticator.authenticate(reason: Self.reason)
-        isAuthenticating = false
-        switch result {
-        case .success:
-            do {
-                try session.setOpensWithFaceID(true)
-                return .enabled
-            } catch {
-                return .failed(OnboardingModel.details(error))
-            }
-        case .cancelled: return .cancelled
-        case .unavailable: return .needsPasscode
-        case .failed(let detail): return .failed(detail)
-        }
-    }
-
-    /// Interrupteur mis sur « non » : l'app est déjà ouverte, pas besoin de Face ID. Renvoie le détail technique si le
-    /// téléphone n'a pas pu l'écrire.
-    @discardableResult
-    func disable() -> String? {
-        do {
-            try session.setOpensWithFaceID(false)
-            return nil
-        } catch {
-            return OnboardingModel.details(error)
         }
     }
 }

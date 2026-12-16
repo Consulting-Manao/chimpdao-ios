@@ -61,8 +61,8 @@ struct LocalReceiveDataSource: ReceiveDataSource {
             cards.append(ReceiveDrawer(id: key.hex, kind: .card(name: saved?.name ?? String(localized: "Card"), color: color), address: pocket,
                                        design: saved?.usesDesign != false ? key.hex : nil))
         }
-        let fees = FeeAccounts.live(config).known(for: account.address).map {
-            ReceiveDrawer(id: ReceiveDrawer.feesID, kind: .feeAccount, address: $0.address)
+        let fees = FeeAccounts.live(config).knownAddress(for: account.address).map {
+            ReceiveDrawer(id: ReceiveDrawer.feesID, kind: .feeAccount, address: $0)
         }
         return ReceiveOptions(network: session.network, drawers: [main] + cards + (fees.map { [$0] } ?? []))
     }

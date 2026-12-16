@@ -101,7 +101,7 @@ struct PasskeySignIn {
             throw PasskeySignInError.notOnThatAccount(account: account)
         }
         // Un compte de frais déjà connu ici reste celui qui paie : celui d'une autre passkey serait vide.
-        if let prf = assertion.prfOutput, fees.known(for: account) == nil {
+        if let prf = assertion.prfOutput, fees.knownAddress(for: account) == nil {
             _ = try fees.remember(prf: prf, credential: assertion.credentialID, for: account)
         }
         return .signedIn(PasskeySignInResult(account: account, signer: signer, passkeys: listed))

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// I2 · Settings (maquette) : prénom, changement de compte (I6), Face ID pour ouvrir l'app, devise (I3), apparence, sons,
+/// I2 · Settings (maquette) : prénom, changement de compte (I6), le verrou de l'app (obligatoire, rien à régler), devise (I3), apparence, sons,
 /// réseau et compte de frais, visite, « Sign a transaction » (`RawSigningScreen`), « Disconnect », « Erase everything on this phone », liens
 /// (licences, aide), version. Ce qui touche une carte ou Main (nom et couleur, PIN, mise à jour du code) est sur la page de
 /// la carte ou de Main, pas ici (demande du 2026-12-14 : la section « Your cards » doublait ces pages). Les lignes
@@ -22,8 +22,6 @@ struct SettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppLock.self) private var lock
     @Environment(\.chimpSwitchNetwork) private var chimpSwitchNetwork
-    /// L'activation de Face ID n'a pas abouti (pas de code sur l'iPhone, échec technique). Rien pour une annulation.
-    @State private var lockProblem: (message: LocalizedStringKey, details: String?)?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -43,16 +41,9 @@ struct SettingsView: View {
                     ChimpSectionLabel("Safety")
                         .padding(.top, ChimpSpacing.sectionGap)
                     ChimpGroupedBox {
-                        faceIDRow
+                        lockRow
                     }
                     .padding(.top, ChimpSpacing.s)
-                    if let problem = lockProblem {
-                        VStack(alignment: .leading, spacing: ChimpSpacing.xxs) {
-                            ChimpFieldMessage(text: problem.message, kind: .error)
-                            if let details = problem.details { ChimpTechnicalDetails(details: details) }
-                        }
-                        .padding(.top, ChimpSpacing.s)
-                    }
 
                     ChimpSectionLabel("Display")
                         .padding(.top, ChimpSpacing.sectionGap)
@@ -243,36 +234,26 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: Face ID
+    // MARK: Verrou
 
-    /// « Face ID to open the app » (I2) : activer demande un Face ID réussi ; désactiver est immédiat (l'app est ouverte).
-    private var faceIDRow: some View {
-        Toggle(isOn: Binding(
-            get: { lock.isEnabled },
-            set: { isOn in
-                lockProblem = nil
-                if isOn {
-                    Task {
-                        switch await lock.enable() {
-                        case .enabled, .cancelled: break
-                        case .needsPasscode: lockProblem = ("Set a passcode on your iPhone first.", nil)
-                        case .failed(let details): lockProblem = ("Face ID didn't work. Try again.", details)
-                        }
-                    }
-                } else if let details = lock.disable() {
-                    lockProblem = ("This phone couldn't save it. Try again.", details)
-                }
-            }
-        )) {
+    /// Le verrou n'est plus un réglage (2026-12-16) : il ouvre aussi la clé du compte de frais. La ligne dit ce qu'il fait.
+    private var lockRow: some View {
+        VStack(alignment: .leading, spacing: 1) {
             Text(verbatim: Self.lockTitle(lock.kind))
                 .chimpFont(.rowTitle)
                 .foregroundStyle(.chimpTextPrimary)
+            Text(lock.kind == .unavailable
+                 ? "Set a passcode on your iPhone: without one, nothing locks ChimpDAO or your fee account's key."
+                 : "Always on. It also unlocks your fee account's key, kept in this iPhone's Secure Enclave.")
+                .chimpFont(.captionS)
+                .foregroundStyle(.chimpTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .toggleStyle(ChimpToggleStyle())
-        .disabled(lock.isAuthenticating)
-        .padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, ChimpSpacing.s)
         .padding(.horizontal, 15)
         .frame(minHeight: ChimpSize.minimumTouchTarget)
+        .accessibilityElement(children: .combine)
     }
 
     /// « Sounds » : la tête de Chimpy, à gauche, fait office d'interrupteur (singe joyeux : activés ; singe « chut » : coupés). Toute
@@ -309,13 +290,13 @@ struct SettingsView: View {
         .accessibilityAddTraits(.isToggle)
     }
 
-    /// Libellé selon l'iPhone (maquette : « Face ID to open the app »).
+    /// Libellé selon l'iPhone.
     static func lockTitle(_ kind: DeviceLockKind) -> String {
         switch kind {
-        case .faceID, .unavailable: String(localized: "Face ID to open the app")
-        case .touchID: String(localized: "Touch ID to open the app")
-        case .opticID: String(localized: "Optic ID to open the app")
-        case .passcode: String(localized: "Passcode to open the app")
+        case .faceID, .unavailable: String(localized: "Face ID opens the app")
+        case .touchID: String(localized: "Touch ID opens the app")
+        case .opticID: String(localized: "Optic ID opens the app")
+        case .passcode: String(localized: "Your passcode opens the app")
         }
     }
 

@@ -2,7 +2,7 @@ import SwiftUI
 
 @main
 struct ChimpApp: App {
-    /// La session et le verrou Face ID (I2).
+    /// La session et le verrou de l'app (obligatoire dès qu'un compte est ouvert).
     @State private var session: AppSession
     @State private var lock: AppLock
 
@@ -15,6 +15,9 @@ struct ChimpApp: App {
         #endif
     }
 
+    /// L'app hôte des tests : ni sons, ni verrou sur les graines que les tests gardent et relisent.
+    static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+
     init() {
         ChimpFonts.register()
         let session = AppSession.live(config: ChimpNetworkConfig.forThisBuild())
@@ -23,10 +26,10 @@ struct ChimpApp: App {
     }
 
     /// Réglage « Sounds » (I2), lu à chaque son, et le verrou de cette session.
-    private static func lock(for session: AppSession) -> AppLock {
+    private static func lock(for session: AppSession, unlocked: Bool = false) -> AppLock {
         let preferences = session.preferences
         ChimpSoundPlayer.shared.isEnabled = { preferences.soundsEnabled }
-        return AppLock(session: session, alwaysLocked: isAdminApp)
+        return AppLock(session: session, alwaysLocked: isAdminApp, vault: isRunningTests ? FeeKeyVault() : .shared, unlocked: unlocked)
     }
 
     /// Reconstruit la session sur un autre réseau (Réglages › Network). Chaque réseau a ses
@@ -35,7 +38,8 @@ struct ChimpApp: App {
         guard ChimpNetworkChoice.current != network else { return }
         ChimpNetworkChoice.current = network
         session = AppSession.live(config: ChimpNetworkConfig.forThisBuild())
-        lock = Self.lock(for: session)
+        // L'app ouverte le reste : la personne vient de choisir le réseau dans Settings.
+        lock = Self.lock(for: session, unlocked: !lock.isLocked)
     }
 
     var body: some Scene {

@@ -110,14 +110,13 @@ final class AppSession {
         } else {
             cards.append(card)
         }
-        // Le réglage Face ID d'un compte déjà connu de ce téléphone revient avec lui.
-        next.account = SavedAccount(address: account, cards: cards, opensWithFaceID: wallet.knownAccount(account)?.opensWithFaceID)
+        next.account = SavedAccount(address: account, cards: cards)
         next.cardHints = CardHint.adding(CardHint(key: card.publicKey, account: account, at: date), to: next.cardHints)
         try persist(next)
     }
 
     /// Ouvrir un compte **sans carte**, par sa passkey (§5.9). Même logique que ``signIn(account:card:firstName:at:)``
-    /// — compte précédent rangé dans les autres comptes, prénom et réglage Face ID retrouvés — mais la
+    /// — compte précédent rangé dans les autres comptes, prénom retrouvé — mais la
     /// liste des cartes est celle que ce téléphone connaît déjà, souvent vide. Les passkeys passées
     /// viennent de la **chaîne** ; elles ne sont gardées que comme indice d'affichage.
     func signIn(account: String, passkeys: [PasskeySigner], firstName: String? = nil) throws {
@@ -140,19 +139,8 @@ final class AppSession {
         next.account = SavedAccount(
             address: account,
             cards: Self.knownCards(of: account, in: wallet),
-            opensWithFaceID: known?.opensWithFaceID,
             passkeys: saved.isEmpty ? nil : saved
         )
-        try persist(next)
-    }
-
-    /// « Face ID to open the app » (I2) pour le compte affiché. Lève une erreur si aucun compte n'est ouvert ou si le
-    /// téléphone n'a pas pu l'écrire.
-    func setOpensWithFaceID(_ isOn: Bool) throws {
-        guard var account = wallet.account else { throw SettingsError.noAccount }
-        account.opensWithFaceID = isOn ? true : nil
-        var next = wallet
-        next.account = account
         try persist(next)
     }
 
@@ -203,9 +191,7 @@ final class AppSession {
         var next = wallet
         next.firstName = firstName
         // Un compte déjà ouvert puis fermé sur ce téléphone (rejoindre) garde les noms de ses autres cartes.
-        let known = SavedAccount(
-            address: account, cards: Self.knownCards(of: account, in: next), opensWithFaceID: next.knownAccount(account)?.opensWithFaceID
-        )
+        let known = SavedAccount(address: account, cards: Self.knownCards(of: account, in: next))
         next.account = Self.upserting(card, into: known)
         next.disconnectedAccounts = Self.removing(account, from: next.disconnectedAccounts)
         next.otherAccounts = Self.removing(account, from: next.otherAccounts)

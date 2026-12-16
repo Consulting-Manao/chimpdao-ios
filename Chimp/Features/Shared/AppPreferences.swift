@@ -24,7 +24,7 @@ enum ChimpLook: String, CaseIterable, Identifiable, Sendable {
 }
 
 /// Réglages de l'app sur ce téléphone (I2). **Aucun secret** et rien de lié à un compte : ils valent pour tous les comptes
-/// du téléphone (Face ID, lui, est un réglage **du compte** : `SavedAccount.opensWithFaceID`). Gardés à part du `LocalWallet` (qui ne contient que les comptes, les cartes et le prénom, décision du
+/// du téléphone. Gardés à part du `LocalWallet` (qui ne contient que les comptes, les cartes et le prénom, décision du
 /// 2026-09-29) ; « Erase everything on this phone » les efface aussi.
 @Observable
 final class AppPreferences {

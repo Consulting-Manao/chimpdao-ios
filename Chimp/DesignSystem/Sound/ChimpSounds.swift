@@ -59,9 +59,8 @@ final class ChimpSoundPlayer {
     private var lastUsefulSound = Date.distantPast
     private var lastRustle = Date.distantPast
     private var isSessionReady = false
-    let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
-    var canPlay: Bool { isEnabled() && !isRunningTests }
+    var canPlay: Bool { isEnabled() && !ChimpApp.isRunningTests }
 
     func play(_ sound: ChimpSound) {
         guard canPlay else { return }

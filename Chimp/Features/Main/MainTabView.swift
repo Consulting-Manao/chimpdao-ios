@@ -85,6 +85,8 @@ struct MainTabView: View {
             // Au retour d'un écran (un ajout de passkey, un envoi, Settings › Fee account) : le compte de frais a pu naître,
             // changer de passkey ou recevoir ses XLM, et le Wallet ne doit pas garder l'état d'avant.
             .onChange(of: walletPath.count) { old, new in if new < old { Task { await checkFeeAccount() } } }
+            // Déverrouillé : la graine est ouverte, le renvoi au Main peut se faire.
+            .onChange(of: FeeKeyVault.shared.isOpen) { _, open in if open { Task { await checkFeeAccount() } } }
             .task(id: feeAccount) {
                 guard case .unfunded(let address) = feeAccount else { return }
                 try? await SorobanClient(config: config).waitForFunds(address)
@@ -524,7 +526,8 @@ struct MainTabView: View {
             let listed = try? await ChimpAccountClient(client: client, config: config).listedPasskeys(account: main)
             addingItsPasskey = listed?.contains { $0.publicKey == note.publicKey } == false
         }
-        guard let fee = FeeAccounts.live(config).known(for: main), !addingItsPasskey else {
+        let fees = FeeAccounts.live(config)
+        guard let address = fees.knownAddress(for: main), !addingItsPasskey else {
             // Un rafraîchissement garde le problème montré.
             if case .notSetUp = feeAccount {} else { feeAccount = .notSetUp(problem: nil) }
             if feeSetupAnnouncedFor != main, selection == .wallet, walletPath.isEmpty, !isShowingUpdateNotice {
@@ -533,9 +536,10 @@ struct MainTabView: View {
             }
             return
         }
-        if (try? await client.sweep(fee, to: main)) != nil { await walletModel.refresh() }
+        // Le renvoi au Main signe avec la graine : seulement si elle est déjà ouverte, sans rien demander ni attendre.
+        if let fee = fees.opened(for: main), (try? await client.sweep(fee, to: main)) != nil { await walletModel.refresh() }
         do {
-            feeAccount = try await client.feeAccountState(fee.address).map(FeeAccountStatus.funded) ?? .unfunded(fee.address)
+            feeAccount = try await client.feeAccountState(address).map(FeeAccountStatus.funded) ?? .unfunded(address)
         } catch {
             // Lecture ratée (réseau) : l'état affiché reste.
         }
@@ -550,7 +554,7 @@ struct MainTabView: View {
     /// Tout part vers le portefeuille donné, puis retour à la page, qui propose « Set up ».
     private func closeFeeAccount(into destination: String) async throws {
         guard let main = session.wallet.account?.address else { throw FeeAccountError.noAccount }
-        guard let fee = FeeAccounts.live(config).known(for: main) else { throw FeeAccountError.notSetUp }
+        guard let fee = try await FeeAccounts.live(config).known(for: main) else { throw FeeAccountError.notSetUp }
         try await FeeAccounts.live(config).close(fee, of: main, into: destination)
         walletPath.removeLast()
         await checkFeeAccount()

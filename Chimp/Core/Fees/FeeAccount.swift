@@ -21,7 +21,7 @@ import stellarsdk
 ///
 /// Ce qui est exposé : toute page de `chimpdao.xyz` à qui la personne présente sa passkey peut demander la même sortie
 /// PRF. Le solde reste donc petit par construction (`keep`), et rien d'autre que des frais n'en dépend.
-enum FeeKey {
+nonisolated enum FeeKey {
     /// L'entrée PRF. La changer changerait tous les comptes de frais : elle est figée.
     static let prfInput = Data("chimpdao:fee:v1".utf8)
     /// SEP-5 : `m/44'/148'/0'`, chaque indice durci.
@@ -65,6 +65,8 @@ enum FeeAccountError: Error, Equatable, LocalizedError {
     case contractAddress
     /// Ce téléphone ne le connaît pas, et aucune passkey du Main n'y est (ou Face ID fermé) : « Set up » le règle.
     case notSetUp
+    /// Sa graine est scellée sur ce téléphone, et Face ID (ou le code) n'a pas permis de l'ouvrir.
+    case locked
 
     /// Ce qu'un écran dit d'un échec avant le tap quand il tient au compte de frais : le sien, ou le premier
     /// déverrouillage sur un iPhone sans passkey du Main (`.notHere`). `nil` : autre chose (le réseau).
@@ -90,6 +92,8 @@ enum FeeAccountError: Error, Equatable, LocalizedError {
             "Your fee account has almost nothing left for fees. Send XLM to \(address) from an exchange or another Stellar wallet."
         case .tooLittleToOpen:
             "That address isn't open on Stellar yet, and opening it takes 1 XLM more than this fee account can spare. Use a wallet that already holds XLM."
+        case .locked:
+            "Unlock ChimpDAO with Face ID or your iPhone passcode to use your fee account."
         case .notSetUp:
             "Set up your fee account first, from the Wallet."
         case .notAnAddress:
@@ -114,6 +118,10 @@ struct FeeAccount: Sendable {
     init(keyPair: KeyPair, network: StellarNetwork) {
         self.keyPair = keyPair
         cap = network == .mainnet ? 30_000_000 : 100_000_000
+    }
+
+    init(seed: Data, network: StellarNetwork) throws {
+        self.init(keyPair: try FeeKey.keyPair(seed: seed), network: network)
     }
 
     var address: String { keyPair.accountId }
@@ -185,63 +193,6 @@ struct FeeAccountState: Equatable, Sendable {
     }
 }
 
-/// La graine de chaque compte de frais, gardée dans le trousseau de **ce** téléphone (jamais synchronisée), sous
-/// l'adresse du Main qu'elle sert. Elle évite de redemander la passkey à chaque paiement fait avec une carte. Un autre
-/// téléphone la redérive de la passkey, une fois.
-enum FeeKeyStore {
-    static let service = "com.consulting-manao.chimp.fee"
-
-    private static func query(_ main: String?) -> [CFString: Any] {
-        var query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrSynchronizable: kCFBooleanFalse as Any]
-        if let main { query[kSecAttrAccount] = main }
-        return query
-    }
-
-    /// `credential` : la passkey dont la graine vient. Retirer cette passkey du Main, c'est perdre ce compte de frais
-    /// partout ailleurs que sur ce téléphone ; le retrait le dit (`PasskeyChangeModel.feeAtRisk`).
-    /// Remplace en place : un ajout raté après un effacement laisserait le téléphone sans graine.
-    static func save(seed: Data, credential: Data, for main: String) throws {
-        let values: [CFString: Any] = [
-            kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly, kSecAttrGeneric: credential, kSecValueData: seed,
-        ]
-        var status = SecItemUpdate(query(main) as CFDictionary, values as CFDictionary)
-        if status == errSecItemNotFound {
-            status = SecItemAdd(query(main).merging(values) { $1 } as CFDictionary, nil)
-        }
-        guard status == errSecSuccess else { throw StellarError.invalidResponse("keychain error \(status)") }
-    }
-
-    static func seed(for main: String) -> Data? {
-        var query = query(main)
-        query[kSecReturnData] = true
-        query[kSecMatchLimit] = kSecMatchLimitOne
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data, data.count == 32 else {
-            return nil
-        }
-        return data
-    }
-
-    /// La passkey dont vient la graine de `main`. `nil` pour une graine gardée avant qu'on la note.
-    static func credential(for main: String) -> Data? {
-        var query = query(main)
-        query[kSecReturnAttributes] = true
-        query[kSecMatchLimit] = kSecMatchLimitOne
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
-        return (result as? [String: Any])?[kSecAttrGeneric as String] as? Data
-    }
-
-    static func forget(_ main: String) {
-        SecItemDelete(query(main) as CFDictionary)
-    }
-
-    /// Effacer le téléphone efface aussi les clés de frais : la passkey les redonne.
-    static func eraseAll() {
-        SecItemDelete(query(nil) as CFDictionary)
-    }
-}
-
 /// Qui paie pour un Main : `FeeAccounts.payer(for:)` dans l'app, un compte de frais déjà financé dans les tests.
 typealias FeePayer = @MainActor (String) async throws -> FeeAccount
 
@@ -259,13 +210,21 @@ struct FeeAccounts {
     /// en refait un, à financer.
     func close(_ fee: FeeAccount, of main: String, into destination: String) async throws {
         _ = try await SorobanClient(config: config).mergeFeeAccount(fee, into: destination.trimmingCharacters(in: .whitespacesAndNewlines))
-        if known(for: main)?.address == fee.address { FeeKeyStore.forget(main) }
+        if knownAddress(for: main) == fee.address { FeeKeyVault.shared.forget(main) }
     }
 
-    /// Le compte de frais déjà connu de ce téléphone, sans rien demander.
-    func known(for main: String) -> FeeAccount? {
-        guard let seed = FeeKeyStore.seed(for: main), let keyPair = try? FeeKey.keyPair(seed: seed) else { return nil }
-        return FeeAccount(keyPair: keyPair, network: config.network)
+    /// L'adresse du compte de frais que ce téléphone garde pour `main`, sans rien ouvrir ni demander.
+    func knownAddress(for main: String) -> String? { FeeKeyStore.address(for: main) }
+
+    /// Le compte de frais que ce téléphone garde pour `main`, ouvert (`FeeKeyVault`) : attend le déverrouillage de l'app
+    /// si elle est verrouillée ; `nil` s'il n'y en a pas ici.
+    func known(for main: String) async throws -> FeeAccount? {
+        try await FeeKeyVault.shared.seed(for: main).map { try FeeAccount(seed: $0, network: config.network) }
+    }
+
+    /// Déjà ouvert dans cette session, sans rien attendre ni demander.
+    func opened(for main: String) -> FeeAccount? {
+        FeeKeyVault.shared.seeds[main].flatMap { try? FeeAccount(seed: $0, network: config.network) }
     }
 
     /// Le compte de frais de `main`, déverrouillé. La première fois sur ce téléphone, la personne présente une des
@@ -273,7 +232,7 @@ struct FeeAccounts {
     /// sans la feuille « un appareil proche », où rien ne propose d'en créer une. La suite est alors d'en créer une ici.
     @MainActor
     func payer(for main: String) async throws -> FeeAccount {
-        if let known = known(for: main) { return known }
+        if let known = try await known(for: main) { return known }
         let assertion = try await unlock(main, onlyHere: true).assertion
         return try remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: main)
     }
@@ -299,14 +258,14 @@ struct FeeAccounts {
     func remember(prf: Data?, credential: Data, for main: String) throws -> FeeAccount {
         guard let prf else { throw FeeAccountError.noPRF }
         let seed = FeeKey.seed(prf: prf)
-        try FeeKeyStore.save(seed: seed, credential: credential, for: main)
-        return FeeAccount(keyPair: try FeeKey.keyPair(seed: seed), network: config.network)
+        try FeeKeyVault.shared.save(seed: seed, credential: credential, for: main)
+        return try FeeAccount(seed: seed, network: config.network)
     }
 
     /// Le compte de frais d'une sortie PRF, sans le garder.
     func derive(prf: Data?) throws -> FeeAccount {
         guard let prf else { throw FeeAccountError.noPRF }
-        return FeeAccount(keyPair: try FeeKey.keyPair(seed: FeeKey.seed(prf: prf)), network: config.network)
+        return try FeeAccount(seed: FeeKey.seed(prf: prf), network: config.network)
     }
 
     static func live(_ config: ChimpNetworkConfig) -> FeeAccounts {

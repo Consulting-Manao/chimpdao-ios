@@ -139,7 +139,7 @@ struct PasskeyAccountBirth {
         let seed = FeeKey.seed(prf: prf)
         let keyPair = try FeeKey.keyPair(seed: seed)
         let account = try accounts.predictedAddress(salt: salt, deployer: keyPair.accountId)
-        try FeeKeyStore.save(seed: seed, credential: registration.credentialID, for: account)
+        try FeeKeyVault.shared.save(seed: seed, credential: registration.credentialID, for: account)
         let note = PasskeyBirthNote(
             salt: salt, account: account, credentialID: registration.credentialID,
             publicKey: registration.publicKey, feePayer: keyPair.accountId
@@ -149,11 +149,12 @@ struct PasskeyAccountBirth {
         return (note, FeeAccount(keyPair: keyPair, network: config.network), false)
     }
 
-    /// Reprise : pas de nouvelle passkey. Le compte de frais vient du trousseau, ou de la passkey de la note (un autre
-    /// téléphone, une réinstallation), et doit redonner l'adresse de la note.
+    /// Reprise : pas de nouvelle passkey. Le compte de frais vient de ce téléphone (Face ID s'il est scellé et pas encore
+    /// ouvert : un refus ne mène jamais à la passkey), ou de la passkey de la note (un autre téléphone, une
+    /// réinstallation), et doit redonner l'adresse de la note.
     private func resume(_ note: PasskeyBirthNote) async throws -> FeeAccount {
         let fees = FeeAccounts(config: config, authenticator: authenticator)
-        var fee = fees.known(for: note.account)
+        var fee = try await fees.known(for: note.account)
         if fee == nil { fee = try fees.remember(prf: try await prfOutput(credentialID: note.credentialID), credential: note.credentialID, for: note.account) }
         guard let fee else { throw FeeAccountError.noPRF }
         try Self.checkResumable(note, feePayer: fee.address, predicted: try accounts.predictedAddress(salt: note.salt, deployer: fee.address))
