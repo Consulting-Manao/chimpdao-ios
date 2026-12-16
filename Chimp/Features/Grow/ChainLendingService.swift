@@ -183,7 +183,7 @@ final class ChainLendingService: VaultService {
     // MARK: Avant le tap
 
     func prepare(_ draft: VaultDraft) async throws -> PreparedVault {
-        _ = try await session.feeAccount(payer)
+        try await session.checkFeeAccount(payer)
         let (adapter, asset) = try lending()
         // Juste avant une signature, l'état du vault et la position sont relus sur la chaîne, rien de `ReadCache`.
         ReadCache.shared.clear()

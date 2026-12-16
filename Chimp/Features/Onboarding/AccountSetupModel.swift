@@ -330,7 +330,8 @@ final class AccountSetupModel {
             fees = try await feeSetup(accountSalt) { [weak self] address in self?.phase = .feeAccount(address) }
             phase = .editing
             return true
-        } catch is CancellationError {
+        } catch where Task.isCancelled {
+            // « Back » : une lecture en vol annulée lève `URLError.cancelled`, pas seulement `CancellationError`.
             phase = .editing
             return false
         } catch {

@@ -133,7 +133,7 @@ final class ChainSentoraService: VaultService {
     // MARK: Avant le tap
 
     func prepare(_ draft: VaultDraft) async throws -> PreparedVault {
-        _ = try await session.feeAccount(payer)
+        try await session.checkFeeAccount(payer)
         let (vault, asset, sendAsset) = try place()
         let source = try config.readAccount()
         let units = draft.quote.shares.units

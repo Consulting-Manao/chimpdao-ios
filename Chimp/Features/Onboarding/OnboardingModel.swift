@@ -469,7 +469,8 @@ final class OnboardingModel {
         setup.choose(mode)
         guard setup.needsFees else { return continueToTap(setup, mode: mode) }
         setup.feeWait = Task {
-            guard await setup.prepareFees() else { return }
+            // « Back » a pu arrêter l'attente juste quand elle aboutissait : rien ne s'ouvre sur un écran quitté.
+            guard await setup.prepareFees(), !Task.isCancelled else { return }
             continueToTap(setup, mode: mode)
         }
     }
