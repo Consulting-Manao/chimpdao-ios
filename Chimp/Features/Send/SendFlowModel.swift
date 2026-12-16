@@ -694,8 +694,8 @@ final class SendFlowModel {
             technicalDetails = Self.details(error)
             failureReason = SendFailureReason(error)
             guard let failure = error as? PaymentFailure else {
-                // Ne devrait pas arriver (le service rend toujours une trace) : on ne conclut rien.
-                signingStage = .finished(.undetermined)
+                // Sans trace, l'erreur est d'avant la sortie de l'entrée signée (compte de frais, lecture) : rien n'est parti.
+                finish(with: .nothingSent)
                 return
             }
             keepPending(waiting(failure.trace))

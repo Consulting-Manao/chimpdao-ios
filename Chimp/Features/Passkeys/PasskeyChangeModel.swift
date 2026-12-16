@@ -53,7 +53,7 @@ struct ChainPasskeyChangeService: PasskeyChangeService {
     }
 
     func submit(_ prepared: CardMembershipClient.PreparedPasskeyChange, signed: Approval) async throws -> String {
-        try await membership.submitPasskeyChange(prepared, signed: signed, feeSigner: try await payer(prepared.account))
+        try await membership.submitPasskeyChange(prepared, signed: signed, fee: try await payer(prepared.account))
     }
 
     func unfundedFeeAccount(of account: String) async throws -> String? {

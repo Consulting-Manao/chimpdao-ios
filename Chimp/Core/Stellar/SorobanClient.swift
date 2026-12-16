@@ -259,16 +259,16 @@ struct SorobanClient {
     /// à l'application que l'hôte le constate, la transaction est incluse et sa séquence consommée. La rejouer finirait en
     /// `tx_bad_seq`, et la reconstruire changerait le hash que « Check again » suit. L'erreur remonte avec son hash, et
     /// une nouvelle préparation reprend la bonne taille.
-    func refitAndSubmit(_ transaction: Transaction, feeSigner: FeeAccount, onSent: (() -> Void)? = nil) async throws -> String {
+    func refitAndSubmit(_ transaction: Transaction, fee: FeeAccount, onSent: (() -> Void)? = nil) async throws -> String {
         try await refit(transaction)
-        return try await submitAndWait(try feeSigner.sign(transaction, network: network), onSent: onSent)
+        return try await submitAndWait(try fee.sign(transaction, network: network), onSent: onSent)
     }
 
     /// Pour les transactions sans signature de puce (déploiement d'un compte) : `prepareTransaction` puis envoi
     /// (`sendSoroban` du terminal). Simulation, assemblage, enveloppe signée par le compte de frais, envoi et attente.
-    func prepareAndSubmit(_ transaction: Transaction, feeSigner: FeeAccount) async throws -> String {
+    func prepareAndSubmit(_ transaction: Transaction, fee: FeeAccount) async throws -> String {
         try assemble(transaction, with: try await simulate(transaction))
-        let signed = try feeSigner.sign(transaction, network: network)
+        let signed = try fee.sign(transaction, network: network)
         return try await submitAndWait(signed)
     }
 

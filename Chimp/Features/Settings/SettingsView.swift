@@ -396,7 +396,7 @@ struct SettingsView: View {
     private var eraseMessage: LocalizedStringKey {
         model.hasPendingPayment
             ? "A payment is still being checked. Open Send to see how it ended, then you can erase."
-            : "Your account, names, colours and history leave this phone, for good. Your money stays on Stellar. To come back, use any card or passkey of your account; your fee account comes back with the passkey. A card that was added to an account may need one of the account's other cards to find it again."
+            : "Your account, names, colours and history leave this phone, for good. Your money stays on Stellar. To come back, use any card or passkey of your account; your fee account comes back with the passkey that made it. A card that was added to an account may need one of the account's other cards to find it again."
     }
 
     // MARK: Prénom

@@ -70,7 +70,9 @@ final class PasskeyOnboardingModel: FirstNameEditing {
     /// Crée la passkey puis le compte, et ouvre ce compte sur le téléphone. Reprenable : si une
     /// création a été interrompue, elle repart de sa note au lieu d'en commencer une seconde (§5.8).
     func create() async {
+        // L'ancienne tâche finit d'abord : son « annulée » ne doit pas remettre l'écran au repos pendant la nouvelle.
         creation?.cancel()
+        await creation?.value
         let task = Task { await runCreation() }
         creation = task
         await task.value

@@ -95,12 +95,12 @@ struct CardMembershipClient {
 
     /// Après le tap : signature posée, simulation (`recovery_id`), frais par le compte de frais, envoi. Renvoie le hash.
     func submitLink(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve,
-                    signed: ChipSignedDigest, feeSigner: FeeAccount) async throws -> String {
+                    signed: ChipSignedDigest, fee: FeeAccount) async throws -> String {
         let prepared = try await PocketClient(client: client).prepareSigned(
             declared: declared, pocket: pocket, function: "set_owner", arguments: try PocketClient.setOwnerArguments(newOwner: account),
-            curve: curve, signed: signed, source: try await client.source(paidBy: feeSigner)
+            curve: curve, signed: signed, source: try await client.source(paidBy: fee)
         )
-        return try await client.refitAndSubmit(prepared.transaction, feeSigner: feeSigner)
+        return try await client.refitAndSubmit(prepared.transaction, fee: fee)
     }
 
     // MARK: add_card (signé pour le compte)
@@ -142,14 +142,14 @@ struct CardMembershipClient {
 
     /// Après l'approbation : elle va dans l'entrée (`AuthorizedCall.assembled`), frais par le compte de frais, envoi.
     /// Renvoie le hash.
-    func submitAddCard(_ prepared: PreparedAddCard, signed: Approval, feeSigner: FeeAccount) async throws -> String {
+    func submitAddCard(_ prepared: PreparedAddCard, signed: Approval, fee: FeeAccount) async throws -> String {
         let transaction = try await AuthorizedCall.assembled(
-            client: client, source: try await client.source(paidBy: feeSigner),
+            client: client, source: try await client.source(paidBy: fee),
             contract: prepared.account, function: "add_card",
             arguments: Self.addCardArguments(publicKey: prepared.newCard, curve: prepared.newCurve),
             entry: prepared.authorization.entry, approval: signed, approvers: prepared.approvers
         )
-        return try await client.refitAndSubmit(transaction, feeSigner: feeSigner)
+        return try await client.refitAndSubmit(transaction, fee: fee)
     }
 
     // MARK: remove_card
@@ -210,15 +210,15 @@ struct CardMembershipClient {
 
     /// Après l'approbation : elle va dans l'entrée (`AuthorizedCall.assembled`, refusée sans rien envoyer si elle ne vient
     /// pas de `approvers`), frais par le compte de frais, envoi. Renvoie le hash.
-    func submitRemoveCard(_ prepared: PreparedRemoveCard, signed: Approval, feeSigner: FeeAccount) async throws -> String {
+    func submitRemoveCard(_ prepared: PreparedRemoveCard, signed: Approval, fee: FeeAccount) async throws -> String {
         do {
             let transaction = try await AuthorizedCall.assembled(
-                client: client, source: try await client.source(paidBy: feeSigner),
+                client: client, source: try await client.source(paidBy: fee),
                 contract: prepared.account, function: "remove_card",
                 arguments: Self.removeCardArguments(publicKey: prepared.removedCard),
                 entry: prepared.authorization.entry, approval: signed, approvers: prepared.approvers
             )
-            return try await client.refitAndSubmit(transaction, feeSigner: feeSigner)
+            return try await client.refitAndSubmit(transaction, fee: fee)
         } catch let error as StellarError where Self.isLastCardRefusal(error) {
             // Le compte a changé entre la préparation et l'envoi (une autre carte retirée ailleurs).
             throw MembershipError.lastCard

@@ -207,7 +207,7 @@ final class ChainSendService: SendService {
         guard let payment = signed.prepared.payment, let approval = signed.approval else {
             throw SendServiceError.unknownDrawer(signed.prepared.draft.drawer.id)
         }
-        let hash = try await payments.submit(payment, signed: approval, feeSigner: try await session.feeAccount(payer), onProgress: onProgress)
+        let hash = try await payments.submit(payment, signed: approval, fee: try await session.feeAccount(payer), onProgress: onProgress)
         let receipt = SendReceipt(
             summary: SendSummary(signed.prepared.draft), transactionHash: hash, sentAt: .now,
             explorerURL: explorerURL(transactionHash: hash)

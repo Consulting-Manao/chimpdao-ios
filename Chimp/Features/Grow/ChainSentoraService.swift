@@ -248,7 +248,7 @@ final class ChainSentoraService: VaultService {
         }
         let (vault, asset, _) = try place()
         let trace = try ChainLendingService.trace(of: prepared, integration: integration, asset: asset.contract)
-        let hash = try await integrations.submit(integration, signed: approval, trace: trace, feeSigner: try await session.feeAccount(payer), onProgress: onProgress)
+        let hash = try await integrations.submit(integration, signed: approval, trace: trace, fee: try await session.feeAccount(payer), onProgress: onProgress)
         // Le vault rend exactement le montant signé, ou refuse : c'est ce qui revient.
         let receipt = VaultReceipt(
             summary: VaultSummary(prepared.draft), transactionHash: hash, sentAt: .now, explorerURL: explorerURL(transactionHash: hash),

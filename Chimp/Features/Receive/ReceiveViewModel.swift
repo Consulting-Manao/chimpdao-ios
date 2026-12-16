@@ -174,12 +174,16 @@ final class ReceiveViewModel {
     /// Texte validé par Barth le 2026-10-01 : l'adresse **complète**, les actifs acceptés, et sur testnet l'avertissement
     /// sur le réseau. `drawerTitle` : wallet d'une carte (`nil` pour Main). Le compte de frais n'accepte que des XLM.
     static func shareText(address: String, drawerTitle: String?, network: StellarNetwork, xlmOnly: Bool = false) -> String {
-        let intro = if let drawerTitle {
+        let intro = if xlmOnly {
+            String(localized: "Send XLM to my fee account (\(network.displayName)):")
+        } else if let drawerTitle {
             String(localized: "Send me money on \(drawerTitle) (\(network.displayName)):")
         } else {
             String(localized: "Send me money on \(network.displayName):")
         }
-        var lines = [intro, address, "", xlmOnly ? String(localized: "Accepted: XLM only.") : String(localized: "Accepted: XLM and USDC.")]
+        var lines = [intro, address, "", xlmOnly
+            ? String(localized: "Accepted: XLM only. If it's new, send at least \(FeeAccount.activationXLM) XLM to open it.")
+            : String(localized: "Accepted: XLM and USDC.")]
         if network != .mainnet {
             lines.append(String(localized: "⚠️ \(network.displayName) only. Money sent from another network will be lost."))
         }

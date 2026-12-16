@@ -549,7 +549,8 @@ struct MainTabView: View {
 
     /// Tout part vers le portefeuille donné, puis retour à la page, qui propose « Set up ».
     private func closeFeeAccount(into destination: String) async throws {
-        guard let main = session.wallet.account?.address, let fee = FeeAccounts.live(config).known(for: main) else { return }
+        guard let main = session.wallet.account?.address else { throw FeeAccountError.noAccount }
+        guard let fee = FeeAccounts.live(config).known(for: main) else { throw FeeAccountError.notSetUp }
         try await FeeAccounts.live(config).close(fee, of: main, into: destination)
         walletPath.removeLast()
         await checkFeeAccount()

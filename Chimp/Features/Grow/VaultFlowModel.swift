@@ -718,7 +718,8 @@ final class VaultFlowModel {
             technicalDetails = SendFlowModel.details(error)
             failureReason = SendFailureReason(error)
             guard let failure = error as? PaymentFailure else {
-                stage = .finished(.undetermined)
+                // Sans trace, l'erreur est d'avant la sortie de l'entrée signée (compte de frais, lecture) : rien n'est parti.
+                finish(with: .nothingSent)
                 return
             }
             keepPending(waiting(failure.trace))

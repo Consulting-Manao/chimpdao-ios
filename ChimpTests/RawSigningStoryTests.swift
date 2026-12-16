@@ -71,7 +71,7 @@ struct RawSigningStoryTests {
         #expect(reader.pinsReceived == 1)
 
         // L'app d'origine : re-simulation (`enforce`), frais, envoi.
-        let hash = try await client.refitAndSubmit(try Transaction(envelopeXdr: handedBack), feeSigner: lab)
+        let hash = try await client.refitAndSubmit(try Transaction(envelopeXdr: handedBack), fee: lab)
         #expect(hash.count == 64)
     }
 

@@ -144,7 +144,7 @@ struct ChainAccountCreation: AccountCreationChain {
             card: plan.card, passkeys: [fees.passkey], salt: plan.accountSalt,
             wasmHash: try PasskeyAccountBirth.birthWasmHash(fleet: fleet), fee: fees.fee
         )
-        return try await client.prepareAndSubmit(transaction, feeSigner: fees.fee)
+        return try await client.prepareAndSubmit(transaction, fee: fees.fee)
     }
 
     /// Une vraie création a toujours sa passkey et son compte de frais ; seule la répétition à blanc s'en passe.
@@ -165,7 +165,7 @@ struct ChainAccountCreation: AccountCreationChain {
     func linkCard(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws -> String {
         try await CardMembershipClient(client: client, config: config).submitLink(
             plan.setOwner, pocket: plan.pocket, account: plan.account, curve: plan.card.curve,
-            signed: signed, feeSigner: try Self.fees(plan).fee
+            signed: signed, fee: try Self.fees(plan).fee
         )
     }
 

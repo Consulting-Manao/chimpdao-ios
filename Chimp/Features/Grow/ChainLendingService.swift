@@ -303,7 +303,7 @@ final class ChainLendingService: VaultService {
         }
         let (adapter, _) = try lending()
         let trace = try Self.trace(of: prepared, integration: integration, asset: adapter.asset.contract)
-        let hash = try await integrations.submit(integration, signed: approval, trace: trace, feeSigner: try await session.feeAccount(payer), onProgress: onProgress)
+        let hash = try await integrations.submit(integration, signed: approval, trace: trace, fee: try await session.feeAccount(payer), onProgress: onProgress)
         let value = try? await client.transactionReturnValue(hash)
         let receipt = VaultReceipt(
             summary: VaultSummary(prepared.draft), transactionHash: hash, sentAt: .now, explorerURL: explorerURL(transactionHash: hash),

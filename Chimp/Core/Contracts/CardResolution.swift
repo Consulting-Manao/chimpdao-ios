@@ -111,14 +111,15 @@ struct ChainCardResolver: CardResolving {
         }
     }
 
-    /// `nil` : pas pu le lire (réseau, instance archivée) ; jamais une raison de refuser, seulement de re-taper.
-    private func runsChimpAccountCode(_ account: String) async -> Bool? {
+    /// `nil` : pas pu le lire (réseau, instance archivée) ; jamais une raison de refuser, seulement de réessayer.
+    /// Revue de sécurité S-2 : la réponse d'un compte (`has_card`, `passkeys`) ne vaut que si son code est celui de ChimpDAO.
+    static func runsChimpAccountCode(_ account: String, client: SorobanClient, factory: String) async -> Bool? {
         do {
             let fleet = try await FleetClient.readFleet(ChainFleetReader(client))
             guard let executable = try await FleetClient.readExecutables([account], reader: SorobanLedgerEntryReader(client: client))[account] else {
                 return nil
             }
-            return Self.isChimpAccount(executable, fleet: fleet.account, factory: config.contracts.factory)
+            return isChimpAccount(executable, fleet: fleet.account, factory: factory)
         } catch {
             return nil
         }
@@ -168,7 +169,7 @@ struct ChainCardResolver: CardResolving {
                 let member = try await accountClient.hasCard(account: account, publicKey: publicKey, source: source)
                 // Revue de sécurité S-2 : `has_card` est la réponse du compte lui-même ; seul un code ChimpDAO la rend vraie.
                 if member {
-                    switch await runsChimpAccountCode(account) {
+                    switch await Self.runsChimpAccountCode(account, client: client, factory: config.contracts.factory) {
                     case true?: break
                     case false?:
                         evidence.unrecognised = account

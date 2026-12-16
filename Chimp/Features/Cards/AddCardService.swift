@@ -62,7 +62,7 @@ struct ChainAddCardService: AddCardService {
 
 
     func submitLink(_ declared: DeclaredAuthorization, pocket: String, account: String, curve: ChipCurve, signed: ChipSignedDigest) async throws -> String {
-        try await membership.submitLink(declared, pocket: pocket, account: account, curve: curve, signed: signed, feeSigner: try await payer(account))
+        try await membership.submitLink(declared, pocket: pocket, account: account, curve: curve, signed: signed, fee: try await payer(account))
     }
 
     func pocketOwner(_ pocket: String) async throws -> String {
@@ -84,7 +84,7 @@ struct ChainAddCardService: AddCardService {
     }
 
     func submitAddCard(_ prepared: CardMembershipClient.PreparedAddCard, signed: Approval) async throws -> String {
-        try await membership.submitAddCard(prepared, signed: signed, feeSigner: try await payer(prepared.account))
+        try await membership.submitAddCard(prepared, signed: signed, fee: try await payer(prepared.account))
     }
 }
 

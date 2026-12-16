@@ -51,13 +51,13 @@ extension CardMembershipClient {
 
     /// Après l'approbation : elle va dans l'entrée (`AuthorizedCall.assembled`), frais par le compte de frais, envoi.
     /// Renvoie le hash.
-    func submitPasskeyChange(_ prepared: PreparedPasskeyChange, signed: Approval, feeSigner: FeeAccount) async throws -> String {
+    func submitPasskeyChange(_ prepared: PreparedPasskeyChange, signed: Approval, fee: FeeAccount) async throws -> String {
         let transaction = try await AuthorizedCall.assembled(
-            client: client, source: try await client.source(paidBy: feeSigner), contract: prepared.account,
+            client: client, source: try await client.source(paidBy: fee), contract: prepared.account,
             function: prepared.change.function, arguments: try prepared.change.arguments(),
             entry: prepared.authorization.entry, approval: signed, approvers: prepared.approvers
         )
-        return try await client.refitAndSubmit(transaction, feeSigner: feeSigner)
+        return try await client.refitAndSubmit(transaction, fee: fee)
     }
 
     /// `passkeys()` du compte, la seule source de vérité.

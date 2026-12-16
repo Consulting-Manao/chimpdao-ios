@@ -92,19 +92,21 @@ struct IntegrationCallClient {
     /// `approvers`), puis frais par le compte de frais, envoi, attente. Renvoie le hash. Refus si l'autorisation a déjà
     /// expiré.
     ///
-    /// Comme `PaymentClient.submit` : toute erreur est rendue dans un `PaymentFailure` qui porte `trace` (complétée de la
+    /// Comme `PaymentClient.submit` : le compte de frais est lu d'abord (son erreur remonte telle quelle, rien n'est sorti),
+    /// puis toute erreur est rendue dans un `PaymentFailure` qui porte `trace` (complétée de la
     /// limite de temps et du hash de la transaction) ; l'entrée signée a pu sortir du téléphone, l'issue se vérifie avec
     /// `PaymentClient.check` (le nonce de l'entrée identifie notre autorisation dans n'importe quelle transaction).
     func submit(
         _ prepared: PreparedIntegrationCall,
         signed: Approval,
         trace: PaymentTrace,
-        feeSigner: FeeAccount,
+        fee: FeeAccount,
         onProgress: ((PaymentProgress) -> Void)? = nil
     ) async throws -> String {
         var trace = trace
+        let source = try await client.source(paidBy: fee)
         do {
-            return try await sendSigned(prepared, signed: signed, feeSigner: feeSigner, onProgress: onProgress) { maxTime in
+            return try await sendSigned(prepared, signed: signed, fee: fee, source: source, onProgress: onProgress) { maxTime in
                 trace.transactionMaxTime = maxTime
             }
         } catch {
@@ -119,7 +121,8 @@ struct IntegrationCallClient {
     func sendSigned(
         _ prepared: PreparedIntegrationCall,
         signed: Approval,
-        feeSigner: FeeAccount,
+        fee: FeeAccount,
+        source: Account,
         onProgress: ((PaymentProgress) -> Void)? = nil,
         onAssembled: (UInt64?) -> Void = { _ in }
     ) async throws -> String {
@@ -129,13 +132,13 @@ struct IntegrationCallClient {
             throw SigningError.authorizationExpiring(expirationLedger: prepared.expirationLedger, currentLedger: current)
         }
         let transaction = try await AuthorizedCall.assembled(
-            client: client, source: try await client.source(paidBy: feeSigner),
+            client: client, source: source,
             contract: prepared.call.contract, function: prepared.call.function, arguments: prepared.call.arguments,
             entry: prepared.entry, approval: signed, approvers: prepared.approvers, pocket: prepared.authorizer.isPocket
         )
         onAssembled(transaction.preconditions?.timeBounds?.maxTime)
         onProgress?(.sending)
-        return try await client.refitAndSubmit(transaction, feeSigner: feeSigner) { onProgress?(.confirming) }
+        return try await client.refitAndSubmit(transaction, fee: fee) { onProgress?(.confirming) }
     }
 }
 

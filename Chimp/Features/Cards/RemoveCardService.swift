@@ -35,7 +35,7 @@ struct ChainRemoveCardService: RemoveCardService {
     }
 
     func submitRemoveCard(_ prepared: CardMembershipClient.PreparedRemoveCard, signed: Approval) async throws -> String {
-        try await membership.submitRemoveCard(prepared, signed: signed, feeSigner: try await payer(prepared.account))
+        try await membership.submitRemoveCard(prepared, signed: signed, fee: try await payer(prepared.account))
     }
 
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool {

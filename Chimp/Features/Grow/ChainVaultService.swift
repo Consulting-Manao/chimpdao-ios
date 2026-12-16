@@ -264,7 +264,7 @@ final class ChainVaultService: VaultService {
         }
         let venue = try vault().1
         let trace = try Self.trace(of: prepared, integration: integration, asset: venue.asset.contract)
-        let hash = try await integrations.submit(integration, signed: approval, trace: trace, feeSigner: try await session.feeAccount(payer), onProgress: onProgress)
+        let hash = try await integrations.submit(integration, signed: approval, trace: trace, fee: try await session.feeAccount(payer), onProgress: onProgress)
         let value = try? await client.transactionReturnValue(hash)
         let receipt = VaultReceipt(
             summary: VaultSummary(prepared.draft), transactionHash: hash, sentAt: .now,

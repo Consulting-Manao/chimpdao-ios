@@ -101,25 +101,27 @@ struct PaymentClient {
     /// l'assemble ; Infineon : `recovery_id` cherché par simulation (refus : `RecoveryIDSearch.RejectionCode`). Puis
     /// `refitAndSubmit` : frais par le compte de frais, envoi, attente. Renvoie le hash.
     ///
-    /// Toute erreur est rendue dans un `PaymentFailure` qui porte la trace de l'envoi : l'entrée signée est sortie du
+    /// Le compte de frais est lu d'abord, son erreur remonte telle quelle : rien n'est encore sorti du téléphone. Toute
+    /// erreur ensuite est rendue dans un `PaymentFailure` qui porte la trace de l'envoi : l'entrée signée est sortie du
     /// téléphone (simulation), il faudra `check` pour savoir ce qu'il est devenu.
     func submit(
         _ prepared: PreparedPayment,
         signed: Approval,
-        feeSigner: FeeAccount,
+        fee: FeeAccount,
         onProgress: ((PaymentProgress) -> Void)? = nil
     ) async throws -> String {
         var trace = prepared.trace
         onProgress?(.checking)
+        let source = try await client.source(paidBy: fee)
         do {
             let transaction = try await AuthorizedCall.assembled(
-                client: client, source: try await client.source(paidBy: feeSigner), contract: prepared.token, function: "transfer",
+                client: client, source: source, contract: prepared.token, function: "transfer",
                 arguments: try SACClient.transferArguments(from: prepared.from, to: prepared.destination, units: prepared.units),
                 entry: prepared.entry, approval: signed, approvers: prepared.approvers, pocket: prepared.authorizer.isPocket
             )
             trace.transactionMaxTime = transaction.preconditions?.timeBounds?.maxTime
             onProgress?(.sending)
-            return try await client.refitAndSubmit(transaction, feeSigner: feeSigner) { onProgress?(.confirming) }
+            return try await client.refitAndSubmit(transaction, fee: fee) { onProgress?(.confirming) }
         } catch {
             trace.transactionHash = Self.sentHash(in: error)
             throw PaymentFailure(trace: trace, underlying: error)

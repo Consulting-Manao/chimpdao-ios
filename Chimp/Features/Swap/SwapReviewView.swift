@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// E4 · « Here's what happens » (maquette du 2026-10-14) : « You give » (exact), « You get about », **le minimum reçu**
-/// exact et mis en avant (c'est ce que la carte signe), slippage, route, protocole, frais « On us », qui peut signer.
+/// exact et mis en avant (c'est ce que la carte signe), slippage, route, protocole, frais du compte de frais, qui peut signer.
 /// E4i : au-delà de 5 % d'impact, avertissement rouge, « Swap anyway » et « Change the amount ».
 /// Puis les feuilles PIN et tap d'Envoyer (C5, C6), avec « Swapping 400 XLM for at least 99.18 USDC ».
 /// E4p par-dessus quand le prix a bougé : rien n'a été signé, « See new price » ramène ici avec les nouvelles bornes.

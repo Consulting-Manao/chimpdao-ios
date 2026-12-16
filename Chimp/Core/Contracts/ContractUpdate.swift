@@ -264,16 +264,16 @@ struct ContractUpdateClient: UpdateChainReading {
 
     /// `apply_upgrade_policy()`, sans signature : le code rejoint la politique enregistrée (CLIENT-INTEGRATION §6.7).
     /// `#405` (wallet) ou `#512` (compte) : rien n'était dû.
-    func applyUpgradePolicy(_ address: String, feeSigner: FeeAccount) async throws {
+    func applyUpgradePolicy(_ address: String, fee: FeeAccount) async throws {
         let transaction = try client.contractCall(
-            source: try await client.source(paidBy: feeSigner), contract: address, function: "apply_upgrade_policy", arguments: []
+            source: try await client.source(paidBy: fee), contract: address, function: "apply_upgrade_policy", arguments: []
         )
         do {
             try client.assemble(transaction, with: try await client.simulate(transaction))
         } catch StellarError.simulationFailed(let detail) where detail.contains("#405") || detail.contains("#512") {
             return
         }
-        _ = try await client.refitAndSubmit(transaction, feeSigner: feeSigner)
+        _ = try await client.refitAndSubmit(transaction, fee: fee)
     }
 
     /// Le code suit-il la politique enregistrée ? `Managed` : il pointe vers la flotte ; `Manual` : il a son propre wasm.
@@ -287,10 +287,10 @@ struct ContractUpdateClient: UpdateChainReading {
     /// Y a-t-il quelque chose à signer (`checkUpdate`) ? Lit la chaîne. Un compte qui fait déjà tourner la version mais n'a
     /// jamais reçu son factory (saut interrompu) a encore une signature à donner. Une politique déjà enregistrée n'en
     /// demande pas : si le code ne la suit pas encore, `apply_upgrade_policy` finit sans signature.
-    func check(_ target: UpdateTarget, feeSigner: FeeAccount) async throws -> UpdateRun.Preflight {
+    func check(_ target: UpdateTarget, fee: FeeAccount) async throws -> UpdateRun.Preflight {
         if let managed = target.managed {
             guard try await upgradePolicy(target.address) == managed else { return .needed }
-            if try await !follows(target.address, managed: managed) { try await applyUpgradePolicy(target.address, feeSigner: feeSigner) }
+            if try await !follows(target.address, managed: managed) { try await applyUpgradePolicy(target.address, fee: fee) }
             return .current
         }
         let preflight = try await UpdateRun.preflight(target, chain: self)
@@ -369,21 +369,25 @@ struct ContractUpdateClient: UpdateChainReading {
     func send(
         _ prepared: PreparedUpdate,
         signed: Approval,
-        feeSigner: FeeAccount,
+        fee: FeeAccount,
         onProgress: ((PaymentProgress) -> Void)? = nil
     ) async throws -> UpdateOutcome {
         let integration = IntegrationCallClient(client: client, config: config)
         let address = prepared.target.address
         if case .setPolicy(let managed) = prepared.route {
-            let hash = try await integration.sendSigned(prepared.call, signed: signed, feeSigner: feeSigner, onProgress: onProgress)
-            try await applyUpgradePolicy(address, feeSigner: feeSigner)
+            let hash = try await integration.sendSigned(
+                prepared.call, signed: signed, fee: fee, source: try await client.source(paidBy: fee), onProgress: onProgress
+            )
+            try await applyUpgradePolicy(address, fee: fee)
             guard try await upgradePolicy(address) == managed, try await follows(address, managed: managed) else {
                 throw UpdateError.policyUnverified(transactionHash: hash)
             }
             return .updated(transactionHash: hash)
         }
         let outcome = try await UpdateRun.sendAndConfirm(prepared.target, chain: self) {
-            try await integration.sendSigned(prepared.call, signed: signed, feeSigner: feeSigner, onProgress: onProgress)
+            try await integration.sendSigned(
+                prepared.call, signed: signed, fee: fee, source: try await client.source(paidBy: fee), onProgress: onProgress
+            )
         }
         // Le factory n'est pas lu dans le code : une route qui l'enregistre est vérifiée par relecture, elle aussi.
         if prepared.target.kind == .account, prepared.route != .accountUpdate,
@@ -392,7 +396,7 @@ struct ContractUpdateClient: UpdateChainReading {
                 if case .updated(let hash) = outcome { return hash } else { return nil }
             }())
         }
-        if prepared.route == .pocketUpgrade { try? await applyUpgradePolicy(address, feeSigner: feeSigner) }
+        if prepared.route == .pocketUpgrade { try? await applyUpgradePolicy(address, fee: fee) }
         return outcome
     }
 }

@@ -296,7 +296,7 @@ final class ChainSolvService: VaultService {
         guard let integration = prepared.integration, let approval = signed.approval else {
             throw VaultServiceError.unknownDrawer(prepared.draft.drawer.id)
         }
-        let hash = try await integrations.submit(integration, signed: approval, trace: try trace(for: signed), feeSigner: try await session.feeAccount(payer), onProgress: onProgress)
+        let hash = try await integrations.submit(integration, signed: approval, trace: try trace(for: signed), fee: try await session.feeAccount(payer), onProgress: onProgress)
         // Le router ne rend rien : les xSolvBTC frappés sont ceux du devis, à la NAV du moment (« about »).
         let receipt = VaultReceipt(
             summary: VaultSummary(prepared.draft), transactionHash: hash, sentAt: .now, explorerURL: explorerURL(transactionHash: hash),

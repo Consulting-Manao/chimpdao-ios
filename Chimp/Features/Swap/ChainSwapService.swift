@@ -321,7 +321,7 @@ final class ChainSwapService: SwapService {
             throw SwapServiceError.unknownDrawer(prepared.draft.drawer.id)
         }
         let trace = try trace(for: signed)
-        let hash = try await integrations.submit(integration, signed: approval, trace: trace, feeSigner: try await session.feeAccount(payer), onProgress: onProgress)
+        let hash = try await integrations.submit(integration, signed: approval, trace: trace, fee: try await session.feeAccount(payer), onProgress: onProgress)
         let receipt = SwapReceipt(
             summary: SwapSummary(prepared.draft), transactionHash: hash, sentAt: .now,
             explorerURL: explorerURL(transactionHash: hash), receivedAmount: await receivedAmount(hash, protocolID: prepared.draft.quote.protocolID, asset: prepared.draft.received)

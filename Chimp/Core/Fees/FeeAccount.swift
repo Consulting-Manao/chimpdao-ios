@@ -146,8 +146,8 @@ struct FeeAccount: Sendable {
     static func xlm(_ stroops: Int64) -> String { "\(Decimal(stroops) / 10_000_000)" }
 
     /// Signe une copie de l'enveloppe, après avoir vérifié qu'elle part de ce compte et qu'elle ne coûte pas plus que le
-    /// plafond. Une copie : le SDK ajoute chaque signature, et la nouvelle tentative de `refitAndSubmit` re-signe la même
-    /// transaction après en avoir changé l'empreinte ; une ancienne signature la ferait refuser.
+    /// plafond. Une copie : le SDK ajoute chaque signature à la transaction qu'on lui donne, et celle de l'appelant reste
+    /// telle qu'il l'a assemblée.
     func sign(_ transaction: Transaction, network: Network) throws -> Transaction {
         guard transaction.sourceAccount.keyPair.accountId == address else {
             throw StellarError.invalidResponse("the transaction is not paid by this fee account")
@@ -199,13 +199,15 @@ enum FeeKeyStore {
 
     /// `credential` : la passkey dont la graine vient. Retirer cette passkey du Main, c'est perdre ce compte de frais
     /// partout ailleurs que sur ce téléphone ; le retrait le dit (`PasskeyChangeModel.feeAtRisk`).
+    /// Remplace en place : un ajout raté après un effacement laisserait le téléphone sans graine.
     static func save(seed: Data, credential: Data, for main: String) throws {
-        SecItemDelete(query(main) as CFDictionary)
-        var attributes = query(main)
-        attributes[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-        attributes[kSecAttrGeneric] = credential
-        attributes[kSecValueData] = seed
-        let status = SecItemAdd(attributes as CFDictionary, nil)
+        let values: [CFString: Any] = [
+            kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly, kSecAttrGeneric: credential, kSecValueData: seed,
+        ]
+        var status = SecItemUpdate(query(main) as CFDictionary, values as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query(main).merging(values) { $1 } as CFDictionary, nil)
+        }
         guard status == errSecSuccess else { throw StellarError.invalidResponse("keychain error \(status)") }
     }
 
@@ -339,6 +341,7 @@ extension SorobanClient {
         if let request = config.friendbotRequest(for: address) {
             Task.detached { _ = try? await URLSession.shared.data(for: request) }
         }
+        await MainActor.run { FeeFundingProgress.shared.states[address] = nil }
         while true {
             try await Task.sleep(for: poll)
             guard let state = try? await feeAccountState(address) else { continue }
@@ -347,15 +350,15 @@ extension SorobanClient {
         }
     }
 
-    /// La source d'une transaction payée par `fee` : un compte qui n'existe pas est un compte à financer, pas une panne.
-    /// Attend la fin d'un renvoi en cours, et note l'usage pour qu'aucun renvoi ne parte pendant cette transaction.
     /// **Avant** de faire signer : le compte de frais existe et peut payer une transaction. Sans lui, une carte
-    /// signerait pour rien, et l'envoi resterait en attente jusqu'à l'expiration de sa signature.
+    /// signerait pour rien. Un compte qui n'existe pas est un compte à financer, pas une panne.
     func checkCanPay(_ fee: FeeAccount) async throws {
         guard let state = try await feeAccountState(fee.address) else { throw FeeAccountError.notFunded(fee.address) }
         guard state.canPay else { throw FeeAccountError.cannotPay(fee.address) }
     }
 
+    /// La source d'une transaction payée par `fee`, à sa séquence du moment. Attend la fin d'un renvoi au Main en cours,
+    /// et note l'usage pour qu'aucun renvoi ne parte pendant cette transaction.
     func source(paidBy fee: FeeAccount) async throws -> Account {
         try await FeeSubmitGate.use()
         guard let state = try await feeAccountState(fee.address) else { throw FeeAccountError.notFunded(fee.address) }
@@ -409,7 +412,7 @@ extension SorobanClient {
             source: try Account(accountId: fee.address, sequenceNumber: state.sequence), contract: xlm, function: "transfer",
             arguments: try SACClient.transferArguments(from: fee.address, to: main, units: UInt64(units))
         )
-        return try await prepareAndSubmit(transaction, feeSigner: fee)
+        return try await prepareAndSubmit(transaction, fee: fee)
     }
 }
 

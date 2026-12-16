@@ -93,7 +93,7 @@ struct ChimpAccountClient {
         let address = try predictedAddress(salt: salt, deployer: fee.address)
         if try await client.isDeployed(address) { return (address, nil) }
         let hash = try await client.prepareAndSubmit(
-            try await deployTransaction(card: card, passkeys: passkeys, salt: salt, wasmHash: wasmHash, fee: fee), feeSigner: fee
+            try await deployTransaction(card: card, passkeys: passkeys, salt: salt, wasmHash: wasmHash, fee: fee), fee: fee
         )
         return (address, hash)
     }

@@ -41,7 +41,7 @@ struct ChainUpdatesService: UpdatesService {
     }
 
     func check(_ target: UpdateTarget) async throws -> UpdateRun.Preflight {
-        try await updates.check(target, feeSigner: try await fee())
+        try await updates.check(target, fee: try await fee())
     }
 
     /// Avant le tap : le compte de frais peut payer l'envoi.
@@ -55,7 +55,7 @@ struct ChainUpdatesService: UpdatesService {
     }
 
     func send(_ prepared: PreparedUpdate, signed: Approval) async throws -> UpdateOutcome {
-        try await updates.send(prepared, signed: signed, feeSigner: try await fee())
+        try await updates.send(prepared, signed: signed, fee: try await fee())
     }
 
     @MainActor

@@ -86,7 +86,7 @@ struct PasskeyMainSigningStory {
         let approval = try await send.approveWithPasskey(digest: payment.digest, approvers: payment.approvers)
         #expect(send.approverName(approval) == Approval.passkeyName)
         // `submit` attend la confirmation : un hash rendu est une transaction incluse et réussie.
-        let hash = try await payments.submit(payment, signed: approval, feeSigner: fee)
+        let hash = try await payments.submit(payment, signed: approval, fee: fee)
         #expect(hash.count == 64)
         #expect(authenticator.signedWith.suffix(4) == [first, second, second, second], "ajout, passage du compte de frais, retrait, paiement")
 
@@ -104,7 +104,7 @@ struct PasskeyMainSigningStory {
         // recharge d'1 XLM n'a pas fait monter le solde une fois (cause non établie : frais du testnet ou lecture en retard).
         let refill = try await payments.prepare(from: .account(born.account), token: xlm, destination: fee.address, units: UInt64(FeeAccount.keep))
         let refillApproval = try await send.approveWithPasskey(digest: refill.digest, approvers: refill.approvers)
-        #expect(try await payments.submit(refill, signed: refillApproval, feeSigner: fee).count == 64)
+        #expect(try await payments.submit(refill, signed: refillApproval, fee: fee).count == 64)
         let refilled = try #require(try await client.feeAccountState(fee.address)).balance
         #expect(refilled > after.balance, "\(after.balance) → \(refilled)")
 
@@ -133,7 +133,7 @@ struct PasskeyMainSigningStory {
             if managed {
                 let payment = try await payments.prepare(from: .account(born.account), token: xlm, destination: config.legacyDeployer, units: 0)
                 let approval = try await send.approveWithPasskey(digest: payment.digest, approvers: payment.approvers)
-                #expect(try await payments.submit(payment, signed: approval, feeSigner: fee).count == 64)
+                #expect(try await payments.submit(payment, signed: approval, fee: fee).count == 64)
             }
         }
 
@@ -332,7 +332,7 @@ struct PasskeyMainSigningStory {
         let payment = try await payments.prepare(from: .account(main), token: xlm, destination: config.legacyDeployer, units: 0)
         let send = ChainSendService(session: session, signer: MockChipSigner(), authenticator: authenticator)
         let approval = try await send.approveWithPasskey(digest: payment.digest, approvers: payment.approvers)
-        #expect(try await payments.submit(payment, signed: approval, feeSigner: other).count == 64)
+        #expect(try await payments.submit(payment, signed: approval, fee: other).count == 64)
 
         // Settings › Close fee account : jamais vers ce qui n'est pas une adresse G ; tout part vers un portefeuille de la
         // personne, et ce téléphone l'oublie : « Set up » en refera un.
@@ -392,5 +392,22 @@ struct PasskeyMainSigningStory {
         #expect(session.passkeyToAdd?.paysFees == true)
         #expect(FeeKeyStore.credential(for: main) == session.passkeyToAdd?.credentialID)
         #expect(here.signedWith.isEmpty, "nothing approved before the XLM arrive")
+    }
+
+    @Test("Revue S-2 : une passkey dont la poignée nomme un contrat déployé qui n'est pas un compte ChimpDAO n'ouvre rien, et ne laisse aucun compte de frais sur ce téléphone")
+    func passkeyNamingAForeignContractOpensNothing() async throws {
+        let config = ChimpNetworkConfig.testnet
+        let client = SorobanClient(config: config)
+        let foreign = config.contracts.collection
+        let planted = SoftwarePasskeys()
+        _ = try await planted.createPasskey(
+            userHandle: try PasskeyWebAuthn.userHandle(salt: PasskeyAccountBirth.randomSalt(), account: foreign), displayName: "planted"
+        )
+        await #expect(throws: PasskeySignInError.unrecognisedAccount(account: foreign)) {
+            try await PasskeySignIn(
+                accounts: ChimpAccountClient(client: client, config: config), client: client, config: config, authenticator: planted
+            ).run()
+        }
+        #expect(FeeKeyStore.seed(for: foreign) == nil)
     }
 }
