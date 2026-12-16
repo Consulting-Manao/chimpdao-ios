@@ -226,7 +226,7 @@ struct FeeAccountSettingsView: View {
             FeeAccountAddressView(address: state.address)
                 .frame(maxWidth: .infinity)
             details(state)
-            if state.canPay, state.refill > 0 {
+            if state.canPay, state.isLow {
                 ChimpButton("Refill \(FeeAccount.xlm(state.refill)) XLM from Main", kind: .secondary) { onRefill(state) }
             } else if !state.canPay {
                 // La recharge depuis le Main est elle-même une transaction : elle ne passerait pas.
