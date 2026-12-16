@@ -473,8 +473,7 @@ final class ActivityViewModel {
     // MARK: Reçu (I1.1d)
 
     /// Le reçu imprimé d'un mouvement (maquette I1.1d, décisions de Barth du 2026-09-30) : « N° » = ledger de la
-    /// transaction ; frais « Paid by ChimpDAO » seulement pour ce que ce téléphone a envoyé ; statut « Confirmed » ;
-    /// « Pay again » seulement pour un envoi.
+    /// transaction ; statut « Confirmed » ; « Pay again » seulement pour un envoi.
     func receipt(for record: ActivityRecord, locale: Locale = .autoupdatingCurrent) -> ActivityReceipt? {
         let addresses = Set(drawers.map(\.address))
         guard let kind = record.kind(drawers: addresses),
@@ -575,13 +574,6 @@ final class ActivityViewModel {
             }
             if let amount = record.amount, let code = record.assetCode {
                 lines.append(.init(id: "amount", label: "Amount", value: .text(Self.exactAmount(amount, code: code, locale: locale))))
-            }
-        }
-        if record.isLocal {
-            if kind == .swapped || kind == .deposited || kind == .withdrawn {
-                lines.append(.init(id: "fee", label: "Fees", value: .positive(String(localized: "On us"))))
-            } else {
-                lines.append(.init(id: "fee", label: "Fee", value: .text(String(localized: "Paid by ChimpDAO"))))
             }
         }
         lines.append(.init(id: "status", label: "Status", value: .positive(String(localized: "Confirmed"))))

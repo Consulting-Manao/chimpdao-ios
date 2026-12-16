@@ -7,7 +7,7 @@ enum CreationStep: Int, CaseIterable, Comparable, Sendable {
     case checkingCard
     /// Déploiement du Main account (payé par le compte de frais de sa passkey).
     case creatingAccount
-    /// `pocket.set_owner(Main account)` (payé par ChimpDAO).
+    /// `pocket.set_owner(Main account)` (payé par le compte de frais).
     case linkingCard
     /// Relecture sur la chaîne : la Pocket pointe vers le compte et le compte connaît la carte.
     case confirming

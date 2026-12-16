@@ -474,7 +474,7 @@ struct WalletTests {
             #expect(line(id).isAmount, "\(id) est un montant")
         }
         for id in ["fee", "status", "to", "from", "route", "protocol", "via", "card"] {
-            #expect(!line(id).isAmount, "\(id) n'est pas un montant (« Paid by ChimpDAO », « Confirmed », une adresse…)")
+            #expect(!line(id).isAmount, "\(id) n'est pas un montant (« Confirmed », une adresse…)")
         }
     }
 

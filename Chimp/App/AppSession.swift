@@ -368,7 +368,11 @@ final class AppSession {
     // MARK: Création d'un compte par passkey (CLIENT-INTEGRATION §5.8)
 
     /// La note de reprise, s'il y a une création commencée et pas finie sur ce téléphone.
-    var passkeyBirthNote: PasskeyBirthNote? { wallet.passkeyBirth }
+    /// Une note écrite avant les comptes de frais (payée par l'ancien déployeur partagé) n'est jamais reprise : sa passkey
+    /// porte l'ancienne poignée et aucun compte de frais n'y a reçu d'argent. La naissance repart de zéro.
+    var passkeyBirthNote: PasskeyBirthNote? {
+        wallet.passkeyBirth.flatMap { $0.feePayer == config.legacyDeployer ? nil : $0 }
+    }
 
     /// Écrit la note avant le déploiement, l'efface quand la chaîne a confirmé. Rien de secret n'y
     /// entre : un sel, une adresse, un credential id, une clé publique.

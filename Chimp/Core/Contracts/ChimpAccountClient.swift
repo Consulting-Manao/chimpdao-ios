@@ -6,25 +6,15 @@ import stellarsdk
 /// Portage de `ensureAccount` / `deployAccount` et de `hasCard`.
 ///
 /// L'adresse est déterministe : déployeur = le **compte de frais** de la personne (compte G ; avant lui, le payeur de
-/// frais partagé, `legacyDeployer`), sel = `sha256(clé publique)` ou un sel tiré au hasard.
+/// frais partagé, `legacyDeployer`, avec le sel `sha256(clé publique)`), sel tiré au hasard.
 /// Le déploiement ne demande aucune signature de la puce : la carte fondatrice est passée au constructeur.
 struct ChimpAccountClient {
     let client: SorobanClient
     let config: ChimpNetworkConfig
 
-    /// Sel du Main account d'une carte fondatrice (`ensureAccount` : `hash(pubBytesFromHex(publicKey))`).
+    /// Sel des Main accounts qu'une carte fondait avant les comptes de frais (`ensureAccount` du terminal).
     static func salt(for publicKey: ChipPublicKey) -> Data {
         Data(SHA256.hash(data: publicKey.bytes))
-    }
-
-    /// Sel d'une carte orpheline qui repart sur un nouveau compte (`recoverySalt` du terminal) :
-    /// `sha256("chimp.recover.v1" ‖ clé publique ‖ 32 octets de l'ancien compte)`. Fixé par le couple (carte, ancien
-    /// compte) : refaire la même reprise retombe sur le même compte, au lieu d'en déployer un second.
-    static func recoverySalt(publicKey: ChipPublicKey, escapedFrom: String) throws -> Data {
-        guard case .contract(let id) = try SCAddressXDR(contractId: escapedFrom) else {
-            throw StellarError.invalidResponse("not a contract address: \(escapedFrom)")
-        }
-        return Data(SHA256.hash(data: Data("chimp.recover.v1".utf8) + publicKey.bytes + id.wrapped))
     }
 
     /// Adresse prévue : `HashIdPreimageContractId{ networkId, fromAddress{ déployeur, sel } }`.

@@ -93,7 +93,7 @@ struct SendReviewView: View {
                 ChimpReviewSteps(steps: [
                     Text("\(amountText(draft)) leaves \(draft.drawer.title)"),
                     Text("\(recipientLabel(draft)) gets it in about 5 seconds. Nothing leaves your account."),
-                    Text("Network fees paid by ChimpDAO"),
+                    Text("Network fee from your fee account"),
                 ])
                 signerBanner(draft)
                     .padding(.top, ChimpSpacing.l)
@@ -164,7 +164,7 @@ struct SendReviewView: View {
         }
         items.append(ChimpDetailItem(id: "from", label: "From", value: draft.drawer.title, icon: draft.drawer.icon))
         items.append(ChimpDetailItem(id: "network", label: "Network", value: draft.network.displayName))
-        items.append(ChimpDetailItem(id: "fees", label: "Fees", value: String(localized: "Paid by ChimpDAO")))
+        items.append(ChimpDetailItem(id: "fees", label: "Fees", value: String(localized: "From your fee account")))
         return items
     }
 

@@ -16,7 +16,7 @@ struct FeeAccountFundingView: View {
                 .foregroundStyle(.chimpTextPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            Text("It pays the network fees of everything you do, about 0.01 XLM each. Anything above \(FeeAccount.activationXLM) XLM moves to your Main automatically.")
+            Text("It pays the network fees of everything you do, about 0.01 XLM each. Once it holds 1 XLM or more above \(FeeAccount.activationXLM) XLM, the extra moves to your Main automatically.")
                 .chimpFont(.bodyL)
                 .foregroundStyle(.chimpTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)

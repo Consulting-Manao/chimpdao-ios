@@ -188,7 +188,7 @@ struct SwapReviewView: View {
             detail("Slippage", Text(verbatim: SwapAmountView.percent(draft.slippageBasisPoints, locale: locale)))
             detail("Route", Text(verbatim: draft.quote.route.map(\.code).joined(separator: " → ")))
             detail("Protocol", Text(verbatim: draft.quote.protocolName))
-            detail("Fees", Text("On us").foregroundStyle(Color(.chimpPositive)))
+            detail("Fees", Text("From your fee account"))
         }
         .padding(.vertical, 2)
         .padding(.horizontal, 15)

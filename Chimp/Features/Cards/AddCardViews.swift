@@ -240,7 +240,7 @@ struct AddCardConfirmView: View {
             steps.append(Text("\(model.displayCardName) already points to your account."))
         }
         steps.append(Text("Then one of your cards says yes."))
-        steps.append(Text("Network fees paid by ChimpDAO"))
+        steps.append(Text("Network fee from your fee account"))
         return steps
     }
 }

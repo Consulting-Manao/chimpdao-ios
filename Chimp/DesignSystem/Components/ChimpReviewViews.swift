@@ -103,7 +103,7 @@ private struct ChimpReviewViewsPreview: View {
                 ChimpReviewSteps(steps: [
                     Text("25 USDC leaves Jungle's wallet"),
                     Text("Maya gets it in about 5 seconds"),
-                    Text("Network fees paid by ChimpDAO"),
+                    Text("Network fee from your fee account"),
                 ])
                 ChimpDetailList(items: [
                     ChimpDetailItem(id: "to", label: "To", value: "GCQF 355R QFN7 7CHM 5DHE GK75 FWVF 26PU ES6J 6EMQ 4U7B AD3E 7ORD GXPO", isMonospaced: true),

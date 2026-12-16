@@ -18,40 +18,24 @@ struct SetupRehearsalTests {
 
     // MARK: Sel du Main account
 
-    @Test("recoverySalt (carte orpheline) et l'adresse qui en découle : identiques au terminal")
-    func recoverySalt() throws {
-        let salt = try ChimpAccountClient.recoverySalt(publicKey: k1Key, escapedFrom: oldAccount)
-        #expect(salt.hexString == "bc2a3bacf6eacb2bca646af01c61dead45ed36bae5e3c8937c4a400927c0596d")
-        #expect(try ChimpAccountClient.predictedAddress(deployer: config.legacyDeployer, salt: salt, network: .testnet)
-            == "CCSARAU5RPPNBHNU33XOBHFNWTUIXXKX3QV3ELRPVFD2F3H4EKOM4WCS")
-        #expect(throws: (any Error).self) { try ChimpAccountClient.recoverySalt(publicKey: k1Key, escapedFrom: config.legacyDeployer) }
-    }
-
-    @Test("Sel de la cérémonie : carte neuve = sha256(clé) ; orpheline = recoverySalt ; ancien compte inconnu = sel aléatoire tiré une fois")
+    /// Le sel est le `user.id` de la passkey qui naît avec la carte : jamais dérivé de la carte, sinon une seconde naissance
+    /// remplacerait la première passkey sur l'authentificateur (et son compte de frais avec elle).
+    @Test("Sel de la cérémonie : tiré au hasard pour toute carte, neuve ou orpheline")
     func ceremonySalt() async throws {
         let signer = RecordingSigner()
         let service = MockAccountSetupService(delay: .zero)
-
-        let fresh = try makeSetup(choice(.fresh), service: service, signer: signer)
-        await fresh.pinEnter("1234", "1234")
-        #expect(await fresh.rehearsalScan() == .signed)
-        #expect(service.lastSalt == ChimpAccountClient.salt(for: k1Key))
-
-        let orphan = try makeSetup(choice(.orphan(lastKnown: oldAccount)), service: service, signer: signer)
-        await orphan.pinEnter("1234", "1234")
-        #expect(await orphan.rehearsalScan() == .signed)
-        #expect(service.lastSalt == (try ChimpAccountClient.recoverySalt(publicKey: k1Key, escapedFrom: oldAccount)))
-
-        let random = Data(repeating: 0x77, count: 32)
-        let unknown = try makeSetup(choice(.orphan(lastKnown: nil)), service: service, signer: signer, randomSalt: { random })
-        await unknown.pinEnter("1234", "1234")
-        #expect(await unknown.rehearsalScan() == .signed)
-        #expect(service.lastSalt == random)
+        for (kind, byte) in [(CardChoice.Kind.fresh, UInt8(0x77)), (.orphan(lastKnown: oldAccount), 0x78), (.orphan(lastKnown: nil), 0x79)] {
+            let random = Data(repeating: byte, count: 32)
+            let setup = try makeSetup(choice(kind), service: service, signer: signer, randomSalt: { random })
+            await setup.pinEnter("1234", "1234")
+            #expect(await setup.rehearsalScan() == .signed)
+            #expect(service.lastSalt == random)
+        }
     }
 
     @Test("Déploiement avec un sel donné : même sel dans l'opération que dans l'adresse prévue")
     func deployWithSalt() throws {
-        let salt = try ChimpAccountClient.recoverySalt(publicKey: k1Key, escapedFrom: oldAccount)
+        let salt = Data(repeating: 0x5a, count: 32)
         let operation = try ChimpAccountClient.deployOperation(
             wasmHash: "6907d84f6499c168da9f5c52d5bcbde644f1796e168bf14c294ebc6c1412f5a4", deployer: config.legacyDeployer, card: ChipKeyInfo(kind: .infineon2Go, publicKey: k1Key, pinActive: true),
             passkeys: [], factory: config.contracts.factory, salt: salt

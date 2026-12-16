@@ -120,7 +120,7 @@ struct UpdateReviewView: View {
                         detail("Signed by", value: model.row.isAccount
                             ? String(localized: "Any of your cards")
                             : String(localized: "Your \(UpdateFlowView.cardName(model.row)) card"))
-                        detail("Fees", value: String(localized: "Paid by ChimpDAO"))
+                        detail("Fees", value: String(localized: "From your fee account"))
                     }
                     .padding(.vertical, ChimpSpacing.m + ChimpBorder.regular)
                     .padding(.horizontal, ChimpSpacing.ml + ChimpBorder.regular)

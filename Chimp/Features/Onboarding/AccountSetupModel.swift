@@ -188,20 +188,11 @@ final class AccountSetupModel {
         self.creator = creator
         self.signer = signer
         self.session = session
-        // Une naissance laissée en route (sa passkey et son compte de frais, peut-être déjà financé) reprend avec son sel :
-        // un autre sel créerait une seconde passkey et un second compte de frais, et l'argent du premier resterait à part.
-        if let pending = session?.passkeyBirthNote {
-            accountSalt = pending.salt
-        } else {
-            switch choice.kind {
-            case .fresh:
-                accountSalt = ChimpAccountClient.salt(for: choice.card.publicKey)
-            case .orphan(let lastKnown?):
-                accountSalt = try ChimpAccountClient.recoverySalt(publicKey: choice.card.publicKey, escapedFrom: lastKnown)
-            case .orphan(nil):
-                accountSalt = try randomSalt()
-            }
-        }
+        // Le sel est aussi le `user.id` de la passkey qui naît avec la carte. Une naissance laissée en route (sa passkey et
+        // son compte de frais, peut-être déjà financé) reprend avec le sien ; sinon il est tiré au hasard, jamais dérivé de
+        // la carte : une seconde passkey au même `user.id` remplacerait la première sur l'authentificateur, et l'argent de
+        // son compte de frais deviendrait inaccessible.
+        accountSalt = try session?.passkeyBirthNote?.salt ?? randomSalt()
         let mode: PINMode = switch choice.card.kind {
         case .duox: .none
         case .infineon2Go: choice.card.pinActive ? .existing : .choose

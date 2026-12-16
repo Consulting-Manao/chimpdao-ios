@@ -31,6 +31,12 @@ struct FeeKeyVectorTests {
             == "CB5PCIB3WJ346LHL3YOUENAU5NUHJTKEEQVMZ4NGWARFUMBWAJS37OHW")
     }
 
+    @Test("SEP-52, Test 3 : le secret maître au chemin m/44'/148'/0'")
+    func sep52PublishedVector() throws {
+        let master = Data(hex: "150df9e3ab10f3f8f1428d723a6539662e181ec8781355396cec5fc2ce08d760")!
+        #expect(try FeeKey.keyPair(seed: FeeKey.seed(prf: master)).accountId == "GDU4DGABAZWLFZGULPL5L6G3DTILN4CY2YECXJCPQ5POADE65K4A6CUY")
+    }
+
     /// Garde : le compte de frais ne signe que ses propres transactions, et jamais au-dessus du plafond (une RPC qui
     /// gonflerait les frais viderait le compte de la personne).
     @Test("Le compte de frais refuse une autre source et des frais au-dessus du plafond")
