@@ -113,81 +113,49 @@ struct PasskeyCoreTests {
 
     // MARK: L'attestation (COSE_Key → point SEC1)
 
-    @Test func theAttestationObjectYieldsTheVectorsKey() throws {
+    @Test("L'attestation, entière ou réduite à l'authenticator_data, rend la clé, le credential id et le rp_id_hash du vecteur")
+    func theAttestationYieldsTheVectorsKey() throws {
         let registration = try PasskeyAttestation.registration(
             fromAttestationObject: try #require(Data(hex: Self.attestationObject))
         )
         #expect(registration.publicKey == Self.key)
         #expect(registration.credentialID == Self.credentialID)
         #expect(registration.relyingPartyIDHash == Self.relyingPartyIDHash)
+
+        let alone = try PasskeyAttestation.registration(fromAuthenticatorData: try bytes(Self.registrationAuthenticatorData))
+        #expect(alone.publicKey == Self.key)
     }
 
-    @Test func theAuthenticatorDataAloneYieldsTheSameKey() throws {
-        let registration = try PasskeyAttestation.registration(
-            fromAuthenticatorData: try bytes(Self.registrationAuthenticatorData)
-        )
-        #expect(registration.publicKey == Self.key)
-    }
-
-    /// Un `COSE_Key` RSA (`kty = 3`, `alg = -257`) : refusé, le contrat ne vérifie que du P-256.
-    @Test func anAlgorithmOtherThanES256IsRefused() throws {
-        let authData = "1111887d42eec4e491447860c703804e2a45d3287e7f2e3800df85647fd542df5d0000000000000000000000000000000000000000001033333333333333333333333333333333a2010303390100"
-        #expect(throws: PasskeyError.self) {
-            try PasskeyAttestation.registration(fromAuthenticatorData: try bytes(authData))
-        }
-    }
-
-    /// Une courbe autre que P-256 (`crv = 2`) avec le bon algorithme : refusée aussi. Seul défaut du
-    /// `COSE_Key`, le reste est bien formé.
-    @Test func aCurveOtherThanP256IsRefused() throws {
-        let authData = "1111887d42eec4e491447860c703804e2a45d3287e7f2e3800df85647fd542df5d0000000000000000000000000000000000000000001033333333333333333333333333333333a5010203262002215820aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa225820bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-        #expect(throws: PasskeyError.self) {
-            try PasskeyAttestation.registration(fromAuthenticatorData: try bytes(authData))
-        }
-    }
-
-    /// Sans le drapeau AT, l'`authenticator_data` ne porte aucune nouvelle passkey.
-    @Test func authenticatorDataWithoutTheAttestedFlagIsRefused() throws {
-        #expect(throws: PasskeyError.self) {
-            try PasskeyAttestation.registration(fromAuthenticatorData: [UInt8](Self.authenticatorData))
-        }
-    }
-
-    /// Des octets après le `COSE_Key`, sans drapeau d'extensions : on a mal lu le découpage, donc refus.
-    @Test func trailingBytesAfterTheCOSEKeyAreRefused() throws {
-        #expect(throws: PasskeyError.self) {
-            try PasskeyAttestation.registration(
-                fromAuthenticatorData: try bytes(Self.registrationAuthenticatorData + "00")
-            )
-        }
-    }
-
-    @Test func aTruncatedAttestationIsRefused() throws {
-        let truncated = Array(try bytes(Self.registrationAuthenticatorData).prefix(60))
-        #expect(throws: PasskeyError.self) {
-            try PasskeyAttestation.registration(fromAuthenticatorData: truncated)
+    /// Chaque ligne n'a qu'un défaut, le reste est bien formé.
+    @Test("Une attestation qui n'est pas une passkey P-256 bien découpée est refusée")
+    func aMalformedAttestationIsRefused() throws {
+        let rows: [(String, String)] = [
+            // `COSE_Key` RSA (`kty = 3`, `alg = -257`) : le contrat ne vérifie que du P-256.
+            ("algorithme autre que ES256", "1111887d42eec4e491447860c703804e2a45d3287e7f2e3800df85647fd542df5d0000000000000000000000000000000000000000001033333333333333333333333333333333a2010303390100"),
+            ("courbe autre que P-256 (`crv = 2`)", "1111887d42eec4e491447860c703804e2a45d3287e7f2e3800df85647fd542df5d0000000000000000000000000000000000000000001033333333333333333333333333333333a5010203262002215820aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa225820bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+            ("sans le drapeau AT : aucune nouvelle passkey", Self.authenticatorData.hexString),
+            ("octets après le COSE_Key, sans drapeau d'extensions", Self.registrationAuthenticatorData + "00"),
+            ("attestation tronquée", String(Self.registrationAuthenticatorData.prefix(120))),
+        ]
+        for (name, hex) in rows {
+            #expect(throws: PasskeyError.self, "\(name)") {
+                try PasskeyAttestation.registration(fromAuthenticatorData: try bytes(hex))
+            }
         }
     }
 
     // MARK: DER et low-S (§5.6)
 
-    /// Le cas qui compte : une signature high-S doit sortir en `n − s`, c'est-à-dire exactement la
-    /// signature du vecteur. Sans ça, une transaction sur deux « trappe » sur la chaîne.
-    @Test func aHighSSignatureIsNormalisedToTheVector() throws {
-        let raw = try PasskeyWebAuthn.lowSSignature(fromDER: try #require(Data(hex: Self.derHighS)))
-        #expect(raw == Self.signature)
-    }
-
-    @Test func aLowSSignaturePassesThroughUnchanged() throws {
-        let raw = try PasskeyWebAuthn.lowSSignature(fromDER: try #require(Data(hex: Self.derLowS)))
-        #expect(raw == Self.signature)
-    }
-
-    /// `r` et `s` sont bien remis à 32 octets chacun, dans cet ordre.
-    @Test func derIsSplitIntoThirtyTwoBytesEach() throws {
+    /// Le cas qui compte : une signature high-S doit sortir en `n − s`, c'est-à-dire exactement la signature du
+    /// vecteur. Sans ça, une transaction sur deux « trappe » sur la chaîne.
+    @Test("DER → `r ‖ s` : high-S ramenée à la signature du vecteur, low-S inchangée, 32 octets chacun")
+    func derIsNormalisedToTheVector() throws {
+        let highS = try PasskeyWebAuthn.lowSSignature(fromDER: try #require(Data(hex: Self.derHighS)))
+        #expect(highS == Self.signature)
+        let lowS = try PasskeyWebAuthn.lowSSignature(fromDER: try #require(Data(hex: Self.derLowS)))
+        #expect(lowS == Self.signature)
         let raw = try PasskeyWebAuthn.rawSignature(fromDER: try #require(Data(hex: Self.derLowS)))
-        #expect(raw.count == 64)
-        #expect(raw.prefix(32) == Self.signature.prefix(32))
+        #expect(raw.count == 64 && raw.prefix(32) == Self.signature.prefix(32))
     }
 
     @Test(arguments: [
@@ -208,7 +176,7 @@ struct PasskeyCoreTests {
         // Un troisième INTEGER dans la séquence : des octets en trop, longueur extérieure cohérente.
         "3009020101020101020101",
         // Valeurs nulles : `r` et `s` ne font que des zéros.
-        "3008020200000202 0000".replacingOccurrences(of: " ", with: ""),
+        "30080202000002020000",
     ]) func aMalformedDERSignatureIsRefused(hex: String) throws {
         #expect(throws: PasskeyError.self) {
             try PasskeyWebAuthn.rawSignature(fromDER: try #require(Data(hex: hex)))
@@ -225,114 +193,62 @@ struct PasskeyCoreTests {
 
     // MARK: Les vérifications de §5.5
 
-    @Test func theVectorsAssertionPassesEveryCheck() throws {
-        try PasskeyWebAuthn.checkAssertion(
-            authenticatorData: Self.authenticatorData,
-            clientDataJSON: Self.clientDataJSON,
-            challenge: Self.payload,
-            relyingPartyIDHash: Self.relyingPartyIDHash
-        )
-    }
-
-    /// Une passkey d'un autre site : les 32 premiers octets ne sont pas notre `rp_id_hash`.
-    @Test func anAssertionFromAnotherSiteIsRefused() throws {
-        #expect(throws: PasskeyError.self) {
+    @Test("§5.5 : l'assertion du vecteur passe ; chaque écart (autre site, sans vérification, autre charge, autre ordre, plafonds) est refusé ici")
+    func assertionChecks() throws {
+        func check(
+            authenticatorData: Data = Self.authenticatorData, clientDataJSON: Data = Self.clientDataJSON,
+            challenge: Data = Self.payload, relyingPartyIDHash: Data = Self.relyingPartyIDHash
+        ) throws {
             try PasskeyWebAuthn.checkAssertion(
-                authenticatorData: Self.authenticatorData,
-                clientDataJSON: Self.clientDataJSON,
-                challenge: Self.payload,
-                relyingPartyIDHash: PasskeyWebAuthn.relyingPartyIDHash("example.com")
+                authenticatorData: authenticatorData, clientDataJSON: clientDataJSON,
+                challenge: challenge, relyingPartyIDHash: relyingPartyIDHash
             )
         }
-    }
+        try check()
 
-    /// Drapeaux `0x01` : présence seule, sans vérification de l'utilisateur. Le contrat exige les deux.
-    @Test func anAssertionWithoutUserVerificationIsRefused() throws {
-        var authenticatorData = Self.authenticatorData
-        authenticatorData[32] = PasskeyWebAuthn.flagUserPresent
-        #expect(throws: PasskeyError.self) {
-            try PasskeyWebAuthn.checkAssertion(
-                authenticatorData: authenticatorData,
-                clientDataJSON: Self.clientDataJSON,
-                challenge: Self.payload,
-                relyingPartyIDHash: Self.relyingPartyIDHash
-            )
-        }
-    }
-
-    /// Le `clientDataJSON` lie une autre charge : la passkey a signé autre chose que cette demande.
-    @Test func anAssertionBoundToAnotherPayloadIsRefused() throws {
-        #expect(throws: PasskeyError.self) {
-            try PasskeyWebAuthn.checkAssertion(
-                authenticatorData: Self.authenticatorData,
-                clientDataJSON: Self.clientDataJSON,
-                challenge: Data(repeating: 0xab, count: 32),
-                relyingPartyIDHash: Self.relyingPartyIDHash
-            )
-        }
-    }
-
-    /// Les champs dans un autre ordre : le contrat compare un préfixe d'octets, donc refus.
-    @Test func aClientDataJSONWithTheFieldsInAnotherOrderIsRefused() throws {
+        var presenceOnly = Self.authenticatorData
+        presenceOnly[32] = PasskeyWebAuthn.flagUserPresent
         let reordered = Data(#"{"challenge":"rfAP3_sa4-3USMTJCo2gMlnz1D8kU7wm7Q9R_68T8b0","type":"webauthn.get"}"#.utf8)
-        #expect(throws: PasskeyError.self) {
-            try PasskeyWebAuthn.checkAssertion(
-                authenticatorData: Self.authenticatorData,
-                clientDataJSON: reordered,
-                challenge: Self.payload,
-                relyingPartyIDHash: Self.relyingPartyIDHash
-            )
+        let refusals: [(String, () throws -> Void)] = [
+            ("une passkey d'un autre site", { try check(relyingPartyIDHash: PasskeyWebAuthn.relyingPartyIDHash("example.com")) }),
+            ("drapeaux `0x01` : présence sans vérification de l'utilisateur", { try check(authenticatorData: presenceOnly) }),
+            ("le clientDataJSON lie une autre charge", { try check(challenge: Data(repeating: 0xab, count: 32)) }),
+            ("champs du clientDataJSON dans un autre ordre", { try check(clientDataJSON: reordered) }),
+            ("authenticator_data au-dessus du plafond de §11", { try check(authenticatorData: Self.authenticatorData + Data(repeating: 0, count: 512)) }),
+            ("client_data_json au-dessus du plafond de §11", { try check(clientDataJSON: Self.clientDataJSON + Data(repeating: 0x20, count: 1024)) }),
+        ]
+        for (name, refused) in refusals {
+            #expect(throws: PasskeyError.self, "\(name)") { try refused() }
         }
     }
 
-    /// Les plafonds de §11 : un `authenticator_data` ou un `client_data_json` trop long est refusé ici,
-    /// pas par le contrat.
-    @Test func theSizeCapsOfTheContractAreCheckedFirst() throws {
-        #expect(throws: PasskeyError.self) {
-            try PasskeyWebAuthn.checkAssertion(
-                authenticatorData: Self.authenticatorData + Data(repeating: 0, count: 512),
-                clientDataJSON: Self.clientDataJSON,
-                challenge: Self.payload,
-                relyingPartyIDHash: Self.relyingPartyIDHash
-            )
-        }
-        #expect(throws: PasskeyError.self) {
-            try PasskeyWebAuthn.checkAssertion(
-                authenticatorData: Self.authenticatorData,
-                clientDataJSON: Self.clientDataJSON + Data(repeating: 0x20, count: 1024),
-                challenge: Self.payload,
-                relyingPartyIDHash: Self.relyingPartyIDHash
-            )
-        }
-    }
-
-    /// Quatrième vérification : la passkey qui répond doit être une de celles demandées. Une liste vide
-    /// est le seul cas sans exigence : la connexion « découvrable » de §5.9.
-    @Test func anotherPasskeyThanRequestedIsRefused() throws {
+    /// La passkey qui répond doit être une de celles demandées. Une liste vide est le seul cas sans exigence : la
+    /// connexion « découvrable » de §5.9. Le contrat borne le credential id à 1…255 octets.
+    @Test("La passkey qui répond est une de celles demandées, et son credential id tient dans la plage du contrat")
+    func credentialIDChecks() throws {
         let other = Data(repeating: 0x44, count: 16)
         try PasskeyWebAuthn.checkCredentialID(Self.credentialID, allowed: [])
         try PasskeyWebAuthn.checkCredentialID(Self.credentialID, allowed: [other, Self.credentialID])
         #expect(throws: PasskeyError.self) {
             try PasskeyWebAuthn.checkCredentialID(Self.credentialID, allowed: [other])
         }
-    }
-
-    @Test(arguments: [0, 256]) func aCredentialIDOutsideTheContractsRangeIsRefused(length: Int) throws {
-        #expect(throws: PasskeyError.self) {
-            try PasskeyWebAuthn.checkCredentialID(Data(repeating: 0x33, count: length), allowed: [])
-        }
-        #expect(throws: PasskeyError.self) {
-            try ChipAuthEncoding.passkeySigner(
-                publicKey: Self.key,
-                credentialID: Data(repeating: 0x33, count: length),
-                relyingPartyIDHash: Self.relyingPartyIDHash
-            )
+        for length in [0, 256] {
+            #expect(throws: PasskeyError.self) {
+                try PasskeyWebAuthn.checkCredentialID(Data(repeating: 0x33, count: length), allowed: [])
+            }
+            #expect(throws: PasskeyError.self) {
+                try ChipAuthEncoding.passkeySigner(
+                    publicKey: Self.key, credentialID: Data(repeating: 0x33, count: length),
+                    relyingPartyIDHash: Self.relyingPartyIDHash
+                )
+            }
         }
     }
 
-    // MARK: La poignée de 64 octets (§5.3)
+    // MARK: La poignée de 64 octets (§5.3) et les refus d'encodage
 
-    @Test func theUserHandleIsSaltThenAccount() throws {
+    @Test("La poignée est le sel puis le compte ; une longueur, un sel ou une adresse qui n'est pas un contrat est refusé")
+    func theUserHandle() throws {
         let account = "CAOL3K7VQTDZELQMKTAJB3WUQGL5JLXJKZ2Y44F77NH4CZNLW5I755XI"
         let salt = Data(repeating: 0x5a, count: 32)
         let handle = try PasskeyWebAuthn.userHandle(salt: salt, account: account)
@@ -342,22 +258,16 @@ struct PasskeyCoreTests {
         let decoded = try PasskeyWebAuthn.decodeUserHandle(handle)
         #expect(decoded.salt == salt)
         #expect(decoded.contractID == Data(try #require(try? account.decodeContractId())))
-    }
 
-    @Test(arguments: [31, 33, 63, 65]) func aHandleOfTheWrongLengthIsRefused(length: Int) throws {
-        #expect(throws: PasskeyError.self) {
-            try PasskeyWebAuthn.decodeUserHandle(Data(repeating: 0, count: length))
+        for length in [31, 33, 63, 65] {
+            #expect(throws: PasskeyError.self, "poignée de \(length) octets") {
+                try PasskeyWebAuthn.decodeUserHandle(Data(repeating: 0, count: length))
+            }
         }
-    }
-
-    @Test func aSaltOfTheWrongLengthIsRefused() throws {
-        #expect(throws: PasskeyError.self) {
+        #expect(throws: PasskeyError.self, "sel de 31 octets") {
             try PasskeyWebAuthn.userHandle(salt: Data(repeating: 0, count: 31), contractID: Data(repeating: 0, count: 32))
         }
-    }
-
-    @Test func aHandleForSomethingThatIsNotAContractIsRefused() throws {
-        #expect(throws: PasskeyError.self) {
+        #expect(throws: PasskeyError.self, "une adresse G n'est pas un contrat") {
             try PasskeyWebAuthn.userHandle(
                 salt: Data(repeating: 0, count: 32),
                 account: "GDZE7UWGO3PS6R6RI6F3XIJLX7WGIEFD3X4YQO4AJH4LS3KDY6LLFXG2"
@@ -365,37 +275,24 @@ struct PasskeyCoreTests {
         }
     }
 
-    // MARK: Refus d'encodage
-
-    @Test func aKeyThatIsNotAnUncompressedPointIsRefused() throws {
+    @Test("Le signataire refuse une clé qui n'est pas un point non compressé, une signature qui n'a pas 64 octets, un rp_id_hash qui n'en a pas 32")
+    func encodingRefusals() throws {
         for bad in [Data(repeating: 0x04, count: 64), Data([0x02]) + Self.key.dropFirst()] {
             #expect(throws: PasskeyError.self) {
                 try ChipAuthEncoding.passkeySigner(
-                    publicKey: bad,
-                    credentialID: Self.credentialID,
-                    relyingPartyIDHash: Self.relyingPartyIDHash
+                    publicKey: bad, credentialID: Self.credentialID, relyingPartyIDHash: Self.relyingPartyIDHash
                 )
             }
         }
-    }
-
-    @Test func aSignatureThatIsNotSixtyFourBytesIsRefused() throws {
         #expect(throws: PasskeyError.self) {
             try ChipAuthEncoding.passkeyAccountAuth(
-                publicKey: Self.key,
-                authenticatorData: Self.authenticatorData,
-                clientDataJSON: Self.clientDataJSON,
-                signature: Self.signature.dropLast()
+                publicKey: Self.key, authenticatorData: Self.authenticatorData,
+                clientDataJSON: Self.clientDataJSON, signature: Self.signature.dropLast()
             )
         }
-    }
-
-    @Test func anRPIDHashThatIsNotThirtyTwoBytesIsRefused() throws {
         #expect(throws: PasskeyError.self) {
             try ChipAuthEncoding.passkeySigner(
-                publicKey: Self.key,
-                credentialID: Self.credentialID,
-                relyingPartyIDHash: Self.relyingPartyIDHash.dropLast()
+                publicKey: Self.key, credentialID: Self.credentialID, relyingPartyIDHash: Self.relyingPartyIDHash.dropLast()
             )
         }
     }

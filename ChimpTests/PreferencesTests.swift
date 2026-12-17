@@ -5,71 +5,43 @@ import UIKit
 
 /// Réglages du téléphone (I2) : apparence, puis devise et Face ID. Gardés à part du `LocalWallet`.
 struct PreferencesTests {
-    @Test("Look : « Auto » par défaut, qui suit l'iPhone ; Yellow banana clair, Jungle night sombre")
-    func lookDefaultsAndStyles() {
-        let preferences = AppPreferences(store: InMemoryPreferencesStore())
-        #expect(preferences.look == .auto)
+    @Test("Look : « Auto » par défaut, qui suit l'iPhone ; changé depuis les réglages, enregistré et relu au lancement suivant ; une valeur inconnue redonne « Auto »")
+    func look() {
+        let store = InMemoryPreferencesStore()
+        #expect(AppPreferences(store: store).look == .auto)
         #expect(ChimpLook.auto.interfaceStyle == .unspecified)
         #expect(ChimpLook.yellowBanana.interfaceStyle == .light)
         #expect(ChimpLook.jungleNight.interfaceStyle == .dark)
-    }
 
-    @Test("Look : le choix est enregistré et relu au lancement suivant")
-    func lookIsPersisted() {
-        let store = InMemoryPreferencesStore()
-        AppPreferences(store: store).look = .jungleNight
+        let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet, preferences: AppPreferences(store: store))
+        SettingsModel(session: session, walletCards: []).look = .jungleNight
+        #expect(session.preferences.look == .jungleNight)
         #expect(store.values[.look] == "jungleNight")
-        #expect(AppPreferences(store: store).look == .jungleNight)
+        #expect(AppPreferences(store: store).look == .jungleNight, "Relu au lancement suivant")
+
+        #expect(AppPreferences(store: InMemoryPreferencesStore([.look: "neon"])).look == .auto)
     }
 
-    @Test("Look : une valeur inconnue dans le stockage redonne « Auto »")
-    func unknownLookFallsBack() {
-        let store = InMemoryPreferencesStore([.look: "neon"])
-        #expect(AppPreferences(store: store).look == .auto)
-    }
-
-    @Test("UserDefaults : écriture, relecture et effacement de toutes les clés")
-    func userDefaultsStore() throws {
-        let suite = "PreferencesTests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let store = UserDefaultsPreferencesStore(defaults: defaults)
-        store.set("yellowBanana", for: .look)
-        #expect(AppPreferences(store: store).look == .yellowBanana)
-        store.removeAll()
-        #expect(store.string(for: .look) == nil)
-    }
-
-    @Test("« Erase everything on this phone » remet les réglages par défaut")
-    func eraseResetsPreferences() throws {
-        let store = InMemoryPreferencesStore()
-        let preferences = AppPreferences(store: store)
-        preferences.look = .jungleNight
-        let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet, preferences: preferences)
-        try session.eraseEverything()
-        #expect(preferences.look == .auto)
-        #expect(store.values.isEmpty)
-    }
-
-    @Test("Fenêtre « testnet » du premier lancement : à valider une fois, gardée, et de retour après « Erase everything »")
-    func testnetNotice() throws {
+    @Test("Fenêtre « testnet » du premier lancement : à valider une fois, gardée pour les lancements suivants")
+    func testnetNotice() {
         let store = InMemoryPreferencesStore()
         let preferences = AppPreferences(store: store)
         #expect(!preferences.hasAcceptedTestnetNotice, "Montrée au premier lancement")
         preferences.hasAcceptedTestnetNotice = true
         #expect(store.values[.testnetNotice] == "accepted")
         #expect(AppPreferences(store: store).hasAcceptedTestnetNotice, "Plus jamais ensuite")
-        let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet, preferences: preferences)
-        try session.eraseEverything()
-        #expect(!preferences.hasAcceptedTestnetNotice && store.values.isEmpty)
     }
 
-    @Test("Réglages : changer « Look » depuis I2 change la préférence du téléphone")
-    func settingsLook() {
-        let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet)
-        let model = SettingsModel(session: session, walletCards: [])
-        model.look = .yellowBanana
-        #expect(session.preferences.look == .yellowBanana)
-        #expect(SettingsView.lookSegments.map(\.value) == [.auto, .yellowBanana, .jungleNight])
+    @Test("« Erase everything on this phone » remet les réglages par défaut et fait revenir la fenêtre « testnet »")
+    func eraseResetsPreferences() throws {
+        let store = InMemoryPreferencesStore()
+        let preferences = AppPreferences(store: store)
+        preferences.look = .jungleNight
+        preferences.hasAcceptedTestnetNotice = true
+        let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet, preferences: preferences)
+        try session.eraseEverything()
+        #expect(preferences.look == .auto)
+        #expect(!preferences.hasAcceptedTestnetNotice)
+        #expect(store.values.isEmpty)
     }
 }

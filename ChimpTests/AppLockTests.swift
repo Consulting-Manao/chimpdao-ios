@@ -29,7 +29,7 @@ struct AppLockTests {
         }
     }
 
-    private let leo = "CDU45A6K2WTMLRDUEQ7SXGOUICJVRWSLZCYPLWB7W6FVQLD7LPNRVVFR"
+    private let leo = Fixture.otherAccount
     private let shop = "CCDO6JSHOPACCOUNTXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXDDYB"
 
     /// Léo affiché, Shop ouvert à côté.
@@ -86,7 +86,7 @@ struct AppLockTests {
             defer { answered = true }
             return try await vault.seed(for: leo)
         }
-        try await Task.sleep(for: .milliseconds(100))
+        for _ in 0..<20 { await Task.yield() }
         #expect(!answered, "Rien ne s'ouvre tant que l'app est verrouillée")
         await lock.didBecomeActive()
         #expect(!lock.isLocked && face.faceIDRequests == 1)

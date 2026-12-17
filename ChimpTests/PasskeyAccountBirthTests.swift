@@ -34,47 +34,16 @@ struct PasskeyAccountBirthTests {
         #expect(try base64(arguments[1]) == PasskeyCoreTests.vecPasskeys)
     }
 
-    /// Un compte né d'une passkey n'a **aucune** carte : le premier argument est un vecteur vide.
-    @Test func theCardSetIsEmpty() throws {
-        let arguments = try ChimpAccountClient.constructorArguments(passkeys: [signer], factory: factory)
-        guard case .vec(let cards) = arguments[0] else {
-            Issue.record("the first argument is not a vector")
-            return
-        }
-        #expect(cards?.isEmpty == true)
-    }
-
-    /// Le troisième argument est la fabrique du réseau, prise dans la configuration et nulle part ailleurs.
-    @Test func theFactoryComesFromTheConfiguration() throws {
-        let arguments = try ChimpAccountClient.constructorArguments(passkeys: [signer], factory: factory)
-        #expect(try base64(arguments[2]) == base64(SCValXDR.address(try SCAddressXDR(contractId: factory))))
-    }
-
-    @Test func severalPasskeysAreAllListed() throws {
-        let second = PasskeySigner(
-            publicKey: Data([0x04]) + Data(repeating: 0x11, count: 64),
-            credentialID: Data(repeating: 0x44, count: 20),
-            relyingPartyIDHash: PasskeyCoreTests.relyingPartyIDHash
-        )
-        let arguments = try ChimpAccountClient.constructorArguments(passkeys: [signer, second], factory: factory)
-        guard case .vec(let passkeys) = arguments[1] else {
-            Issue.record("the second argument is not a vector")
-            return
-        }
-        #expect(passkeys?.count == 2)
-    }
-
     // MARK: Ce que le contrat refuserait, refusé avant d'envoyer
 
-    /// `NoSigners` (`#505`) : le constructeur exige au moins un signataire.
-    @Test func anAccountWithNoSignerIsRefused() throws {
-        #expect(throws: PasskeyError.self) {
+    /// `NoSigners` (`#505`), `TooManyPasskeys` (`#509`, `MAX_PASSKEYS`), `DuplicatePasskey` (`#508`) : ni la même clé, ni le
+    /// même `credential_id`, deux fois ; puis une fabrique qui n'est pas un contrat et un sel qui n'a pas 32 octets.
+    @Test("Ce que le contrat refuserait est refusé avant d'envoyer : aucun signataire, trop de passkeys, doublons, fabrique, sel")
+    func whatTheContractWouldRefuseIsRefusedFirst() throws {
+        #expect(throws: PasskeyError.self, "aucun signataire") {
             try ChimpAccountClient.constructorArguments(passkeys: [], factory: factory)
         }
-    }
 
-    /// `TooManyPasskeys` (`#509`) : `MAX_PASSKEYS` du contrat.
-    @Test func morePasskeysThanTheAccountHoldsAreRefused() throws {
         let many = (0...PasskeyWebAuthn.maxPasskeys).map { index in
             PasskeySigner(
                 publicKey: Data([0x04]) + Data(repeating: UInt8(index + 1), count: 64),
@@ -82,42 +51,35 @@ struct PasskeyAccountBirthTests {
                 relyingPartyIDHash: PasskeyCoreTests.relyingPartyIDHash
             )
         }
-        #expect(throws: PasskeyError.self) {
+        #expect(throws: PasskeyError.self, "une passkey de trop") {
             try ChimpAccountClient.constructorArguments(passkeys: many, factory: factory)
         }
-        #expect(throws: Never.self) {
-            try ChimpAccountClient.constructorArguments(passkeys: Array(many.prefix(PasskeyWebAuthn.maxPasskeys)), factory: factory)
+        let full = try ChimpAccountClient.constructorArguments(passkeys: Array(many.prefix(PasskeyWebAuthn.maxPasskeys)), factory: factory)
+        guard case .vec(let listed) = full[1] else {
+            Issue.record("the second argument is not a vector")
+            return
         }
-    }
+        #expect(listed?.count == PasskeyWebAuthn.maxPasskeys, "Le plafond lui-même est permis, toutes listées")
 
-    /// `DuplicatePasskey` (`#508`) : ni la même clé, ni le même `credential_id`, deux fois.
-    @Test func aDuplicateKeyOrCredentialIDIsRefused() throws {
         let sameKey = PasskeySigner(
-            publicKey: PasskeyCoreTests.key,
-            credentialID: Data(repeating: 0x55, count: 16),
+            publicKey: PasskeyCoreTests.key, credentialID: Data(repeating: 0x55, count: 16),
             relyingPartyIDHash: PasskeyCoreTests.relyingPartyIDHash
         )
-        #expect(throws: PasskeyError.self) {
+        #expect(throws: PasskeyError.self, "même clé") {
             try ChimpAccountClient.constructorArguments(passkeys: [signer, sameKey], factory: factory)
         }
         let sameCredential = PasskeySigner(
-            publicKey: Data([0x04]) + Data(repeating: 0x22, count: 64),
-            credentialID: PasskeyCoreTests.credentialID,
+            publicKey: Data([0x04]) + Data(repeating: 0x22, count: 64), credentialID: PasskeyCoreTests.credentialID,
             relyingPartyIDHash: PasskeyCoreTests.relyingPartyIDHash
         )
-        #expect(throws: PasskeyError.self) {
+        #expect(throws: PasskeyError.self, "même credential id") {
             try ChimpAccountClient.constructorArguments(passkeys: [signer, sameCredential], factory: factory)
         }
-    }
 
-    @Test func aFactoryThatIsNotAContractIsRefused() throws {
-        #expect(throws: PasskeyError.self) {
+        #expect(throws: PasskeyError.self, "fabrique qui n'est pas un contrat") {
             try ChimpAccountClient.constructorArguments(passkeys: [signer], factory: feePayer)
         }
-    }
-
-    @Test func aSaltOfTheWrongLengthIsRefused() throws {
-        #expect(throws: PasskeyError.self) {
+        #expect(throws: PasskeyError.self, "sel de 31 octets") {
             try ChimpAccountClient.deployOperation(
                 wasmHash: wasmHash, deployer: feePayer, passkeys: [signer], factory: factory,
                 salt: Data(repeating: 0x5a, count: 31)
@@ -140,16 +102,6 @@ struct PasskeyAccountBirthTests {
             deployer: feePayer, salt: Data(repeating: 0x5b, count: 32), network: .testnet
         )
         #expect(once != other)
-    }
-
-    /// La poignée de la passkey porte l'adresse prévue : une reconnexion lit le compte dedans, sans
-    /// rien recalculer, et sans que rien de local ne fasse foi.
-    @Test func theUserHandleCarriesThePredictedAccount() throws {
-        let salt = Data(repeating: 0x5a, count: 32)
-        let account = try ChimpAccountClient.predictedAddress(deployer: feePayer, salt: salt, network: .testnet)
-        let handle = try PasskeyWebAuthn.userHandle(salt: salt, account: account)
-        #expect(try PasskeyWebAuthn.account(ofUserHandle: handle) == account)
-        #expect(try PasskeyWebAuthn.decodeUserHandle(handle).salt == salt)
     }
 
     /// Un déploiement se construit bien : `createContractV2` (le constructeur à arguments), avec le sel

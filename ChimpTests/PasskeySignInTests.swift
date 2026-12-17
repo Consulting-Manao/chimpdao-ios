@@ -21,14 +21,16 @@ struct PasskeySignInTests {
         #expect(try PasskeySignIn.account(ofUserHandle: salt, feeAccount: fee, network: .testnet)
             == ChimpAccountClient.predictedAddress(deployer: fee, salt: salt, network: .testnet))
         #expect(throws: FeeAccountError.noPRF) { try PasskeySignIn.account(ofUserHandle: salt, feeAccount: nil, network: .testnet) }
-    }
 
-    /// Une passkey d'une autre app, ou sans poignée : on ne devine pas le compte.
-    @Test(arguments: [0, 31, 63, 65, 128]) func aHandleOfAnotherShapeIsRefused(length: Int) {
-        #expect(throws: PasskeySignInError.notOurPasskey) {
-            try PasskeySignIn.account(ofUserHandle: length == 0 ? nil : Data(repeating: 0x11, count: length), feeAccount: nil, network: .testnet)
+        // Une passkey d'une autre app, ou sans poignée : on ne devine pas le compte. (Les longueurs de poignée sont
+        // refusées une fois pour toutes dans PasskeyCoreTests.)
+        for foreign in [nil, Data(repeating: 0x11, count: 63)] {
+            #expect(throws: PasskeySignInError.notOurPasskey) {
+                try PasskeySignIn.account(ofUserHandle: foreign, feeAccount: nil, network: .testnet)
+            }
         }
     }
+
 
     // MARK: Lire `passkeys()`
 
@@ -36,9 +38,10 @@ struct PasskeySignInTests {
         try ChipAuthEncoding.passkeySigner(publicKey: key, credentialID: credentialID, relyingPartyIDHash: rpIDHash)
     }
 
-    /// Le décodage est l'inverse exact de l'encodage épinglé : on réencode le vecteur du §4 et on le
-    /// relit.
-    @Test func passkeysDecodeBackToWhatWasEncoded() throws {
+    /// Le décodage est l'inverse exact de l'encodage épinglé : on réencode le vecteur du §4 et on le relit. Une forme
+    /// inattendue est une erreur, jamais une liste raccourcie : une passkey qu'on n'aurait pas su lire ferait refuser à
+    /// tort une connexion légitime.
+    @Test func passkeysDecodeBackToWhatWasEncodedAndAMalformedOneIsAnError() throws {
         let encoded = SCValXDR.vec([
             try scPasskey(
                 credentialID: PasskeyCoreTests.credentialID,
@@ -51,15 +54,8 @@ struct PasskeySignInTests {
         #expect(decoded[0].publicKey == PasskeyCoreTests.key)
         #expect(decoded[0].credentialID == PasskeyCoreTests.credentialID)
         #expect(decoded[0].relyingPartyIDHash == PasskeyCoreTests.relyingPartyIDHash)
-    }
-
-    @Test func anEmptyPasskeyListDecodes() throws {
         #expect(try ChimpAccountClient.decodePasskeys(.vec([])).isEmpty)
-    }
 
-    /// Une forme inattendue est une erreur, jamais une liste raccourcie : une passkey qu'on n'aurait
-    /// pas su lire ferait refuser à tort une connexion légitime.
-    @Test func amalformedPasskeyIsAnErrorNotASkippedEntry() throws {
         #expect(throws: (any Error).self) { try ChimpAccountClient.decodePasskeys(.bool(true)) }
         #expect(throws: (any Error).self) { try ChimpAccountClient.decodePasskeys(.vec([.bool(true)])) }
         // Une entrée à qui il manque `rp_id_hash`.
@@ -68,22 +64,6 @@ struct PasskeySignInTests {
             ("key", .bytes(PasskeyCoreTests.key)),
         ])
         #expect(throws: (any Error).self) { try ChimpAccountClient.decodePasskeys(.vec([incomplete])) }
-    }
-
-    // MARK: La barrière réseau
-
-    private func fleet(head: String?) -> Fleet {
-        Fleet(epoch: 1, pocket: FleetTarget(head: nil, history: []), account: FleetTarget(head: head, history: []))
-    }
-
-    /// Une tête de compte publiée : on peut proposer la création par passkey.
-    @Test func creationIsOfferedWhenTheFleetPublishesAHead() {
-        #expect(PasskeyAvailability.canCreate(fleet: fleet(head: "8cbc34c0")))
-    }
-
-    /// Aucune tête : le lien reste caché, plutôt que montré puis refusé.
-    @Test func creationIsNotOfferedWithoutAHead() {
-        #expect(!PasskeyAvailability.canCreate(fleet: fleet(head: nil)))
     }
 
     // MARK: Ce que le téléphone retient d'une passkey

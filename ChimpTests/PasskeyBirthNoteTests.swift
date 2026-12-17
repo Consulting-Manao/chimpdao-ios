@@ -26,32 +26,20 @@ struct PasskeyBirthNoteTests {
 
     // MARK: La reprise
 
-    /// Même compte de frais, même adresse prédite : la reprise est sûre.
-    @Test func aNoteFromTheSameFeeAccountResumes() throws {
+    /// Même compte de frais, même adresse prédite : la reprise est sûre. Sinon on refuse, on ne devine pas : un autre
+    /// compte de frais ou un sel qui ne prédit plus l’adresse notée enverrait le compte ailleurs que là où la passkey le
+    /// cherche.
+    @Test("Une note se reprend avec le même compte de frais et la même adresse prédite ; sinon refus, sans déployer")
+    func aNoteResumesOnlyOnTheSameFeeAccountAndAddress() throws {
         try PasskeyAccountBirth.checkResumable(note(), feePayer: feePayer, predicted: account)
-    }
 
-    /// Le compte de frais a changé : l'adresse serait différente, donc redéployer enverrait le compte
-    /// ailleurs que là où la passkey le cherche. On refuse, on ne devine pas.
-    @Test func aNoteFromAnotherFeeAccountIsRefused() throws {
-        let error = #expect(throws: PasskeyBirthError.self) {
-            try PasskeyAccountBirth.checkResumable(
-                note(feePayer: "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"),
-                feePayer: feePayer,
-                predicted: account
-            )
+        let otherFee = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF"
+        #expect(throws: PasskeyBirthError.feePayerChanged(noted: otherFee, now: feePayer)) {
+            try PasskeyAccountBirth.checkResumable(note(feePayer: otherFee), feePayer: feePayer, predicted: account)
         }
-        #expect(error?.errorDescription?.contains("can no longer be created from this device") == true)
-    }
-
-    /// Le sel ne prédit plus l'adresse écrite dans la note : refus, sans déployer.
-    @Test func aNoteWhoseAddressNoLongerMatchesIsRefused() throws {
-        #expect(throws: PasskeyBirthError.self) {
-            try PasskeyAccountBirth.checkResumable(
-                note(),
-                feePayer: feePayer,
-                predicted: "CAOL3K7VQTDZELQMKTAJB3WUQGL5JLXJKZ2Y44F77NH4CZNLW5I755XI"
-            )
+        let predicted = "CAOL3K7VQTDZELQMKTAJB3WUQGL5JLXJKZ2Y44F77NH4CZNLW5I755XI"
+        #expect(throws: PasskeyBirthError.addressMismatch(noted: account, predicted: predicted)) {
+            try PasskeyAccountBirth.checkResumable(note(), feePayer: feePayer, predicted: predicted)
         }
     }
 
@@ -65,40 +53,20 @@ struct PasskeyBirthNoteTests {
         )
     }
 
-    /// Le code du build est la tête de la flotte : on peut faire naître.
-    @Test func birthOnTheFleetHeadIsAllowed() throws {
+    /// Le code du build doit être connu de la flotte (sa tête, ou une version qu'elle a remplacée mais garde en
+    /// historique : le compte pourra être mis à jour) ; inconnu, un compte né là ne pourrait jamais l'être. Sans tête
+    /// publiée, la flotte n'a pas d'avis (§5.8). La naissance se fait sur la **tête**, jamais sur une version remplacée.
+    @Test("Naissance : le code du build est la tête ou l'historique de la flotte, jamais un code que personne n'a publié ; elle se fait sur la tête")
+    func birthOnTheFleetHead() throws {
         let hash = Self.build
         try PasskeyAccountBirth.checkWasmRecognised(fleet: fleet(head: hash), hash: hash)
-    }
-
-    /// Le code du build est une version que la flotte a remplacée mais garde en historique : permis
-    /// aussi, le compte pourra être mis à jour.
-    @Test func birthOnAHashInTheHistoryIsAllowed() throws {
-        let hash = Self.build
         try PasskeyAccountBirth.checkWasmRecognised(fleet: fleet(head: "ff00", history: [hash]), hash: hash)
-    }
-
-    /// Code inconnu de la flotte : refus. Un compte né là ne pourrait jamais être mis à jour.
-    @Test func birthOnCodeNobodyPublishedIsRefused() throws {
-        #expect(throws: PasskeyBirthError.self) {
-            try PasskeyAccountBirth.checkWasmRecognised(
-                fleet: fleet(head: "ff00", history: ["ee11"]),
-                hash: Self.build
-            )
-        }
-    }
-
-    /// Aucune tête publiée : la flotte n'a pas d'avis, le choix du build tient (§5.8).
-    @Test func birthIsAllowedWhenTheFleetPinsNothing() throws {
-        let hash = Self.build
         try PasskeyAccountBirth.checkWasmRecognised(fleet: fleet(head: nil), hash: hash)
-    }
+        #expect(throws: PasskeyBirthError.self) {
+            try PasskeyAccountBirth.checkWasmRecognised(fleet: fleet(head: "ff00", history: ["ee11"]), hash: hash)
+        }
 
-    // MARK: Sur quel code le compte naît
-
-    /// La naissance se fait sur la **tête** de la flotte, jamais sur une version qu'elle a remplacée ; sans tête, refus.
-    @Test func theBirthUsesTheFleetHead() throws {
-        #expect(try PasskeyAccountBirth.birthWasmHash(fleet: fleet(head: "4f2906b5", history: [Self.build])) == "4f2906b5")
+        #expect(try PasskeyAccountBirth.birthWasmHash(fleet: fleet(head: "4f2906b5", history: [hash])) == "4f2906b5")
         #expect(throws: PasskeyBirthError.noAccountHead) {
             try PasskeyAccountBirth.birthWasmHash(fleet: fleet(head: nil))
         }
