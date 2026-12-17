@@ -302,7 +302,7 @@ struct PasskeyMainSigningStory {
         let original = authenticator.signer()
         let fleet = try await FleetClient.readFleet(ChainFleetReader(client))
         let (main, _) = try await accounts.ensureAccount(
-            passkeys: [original], salt: PasskeyAccountBirth.randomSalt(),
+            passkeys: [original], salt: SorobanAuth.randomBytes(count: 32),
             wasmHash: try PasskeyAccountBirth.birthWasmHash(fleet: fleet), fee: try await TestnetFees.account()
         )
         FeeKeyVault.shared.eraseAll()
@@ -363,7 +363,7 @@ struct PasskeyMainSigningStory {
         let original = elsewhere.signer()
         let fleet = try await FleetClient.readFleet(ChainFleetReader(client))
         let (main, _) = try await accounts.ensureAccount(
-            passkeys: [original], salt: PasskeyAccountBirth.randomSalt(),
+            passkeys: [original], salt: SorobanAuth.randomBytes(count: 32),
             wasmHash: try PasskeyAccountBirth.birthWasmHash(fleet: fleet), fee: try await TestnetFees.account()
         )
         FeeKeyVault.shared.eraseAll()
@@ -408,7 +408,7 @@ struct PasskeyMainSigningStory {
         let foreign = config.contracts.collection
         let planted = SoftwarePasskeys()
         _ = try await planted.createPasskey(
-            userHandle: try PasskeyWebAuthn.userHandle(salt: PasskeyAccountBirth.randomSalt(), account: foreign), displayName: "planted"
+            userHandle: try PasskeyWebAuthn.userHandle(salt: SorobanAuth.randomBytes(count: 32), account: foreign), displayName: "planted"
         )
         await #expect(throws: PasskeySignInError.unrecognisedAccount(account: foreign)) {
             try await PasskeySignIn(

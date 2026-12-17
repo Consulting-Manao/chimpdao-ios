@@ -141,7 +141,7 @@ enum RawSigning {
         let stillNeeded: [String]
 
         var account: String { target.address }
-        var source: String { (try? envelope.tx.sourceAccount.accountId) ?? "?" }
+        var source: String { envelope.tx.sourceAccount.accountId }
 
         /// L'enveloppe avec l'entrée signée (`AccountAuth { auth, key }`), en base64. Les signatures de l'enveloppe sont
         /// retirées : elles portaient sur l'ancien hash. Infineon : `recovery_id` trouvé sur le téléphone.

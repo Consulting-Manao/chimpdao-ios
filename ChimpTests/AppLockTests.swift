@@ -147,6 +147,17 @@ struct AppLockTests {
         let sealed = try #require(FeeKeyStore.item(shop))
         #expect(sealed.isSealed && sealed.data.range(of: older) == nil && sealed.address == olderAddress)
         #expect(vault.seeds[shop] == older && vault.seeds[leo] == seed)
+
+        // Code retiré puis remis : iOS a effacé la clé de l'enclave. Une graine d'avant la scelle sous une nouvelle clé ;
+        // celle de Léo, scellée sous l'ancienne, est oubliée au lieu de rester « verrouillée » pour toujours : sa passkey
+        // la redonnera.
+        SecItemDelete([kSecClass: kSecClassKey, kSecAttrApplicationTag: Data("com.consulting-manao.chimp.fee.wrap".utf8)] as CFDictionary)
+        vault.forget(shop)
+        #expect(SecItemAdd(legacy as CFDictionary, nil) == errSecSuccess)
+        lock.didEnterBackground()
+        await lock.didBecomeActive()
+        #expect(FeeKeyStore.item(leo) == nil && vault.seeds[leo] == nil)
+        #expect(FeeKeyStore.item(shop)?.isSealed == true && vault.seeds[shop] == older)
     }
 
     @Test("Aucun compte ouvert (A1, onboarding) : jamais de verrou ; le compte né ne reverrouille pas l'app ouverte")

@@ -322,7 +322,7 @@ struct SetupRehearsalTests {
     ) throws -> AccountSetupModel {
         try AccountSetupModel(
             choice: choice, service: service, creator: AccountCreator(chain: chain), signer: signer, session: session,
-            rehearsal: service as? AccountRehearsing, randomSalt: randomSalt ?? { try SorobanAuth.randomBytes(count: 32) }
+            rehearsal: service as? AccountRehearsing, randomSalt: randomSalt ?? { SorobanAuth.randomBytes(count: 32) }
         )
     }
 

@@ -76,7 +76,7 @@ struct PasskeySignIn {
         // 1. Un défi au hasard : il n'est lié à aucune transaction, il ne sert qu'à faire parler
         //    l'authentificateur. Aucune liste de passkeys autorisées, pour qu'il les propose toutes.
         let assertion = try await authenticator.assertion(
-            challenge: PasskeyAccountBirth.randomSalt(), allowedCredentialIDs: [], prf: FeeKey.prfInput
+            challenge: SorobanAuth.randomBytes(count: 32), allowedCredentialIDs: [], prf: FeeKey.prfInput
         )
         let fees = FeeAccounts(config: config, authenticator: authenticator)
         let fee = try assertion.prfOutput.map { try fees.derive(prf: $0) }

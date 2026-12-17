@@ -89,7 +89,7 @@ struct CardMembershipClient {
     func declareLink(pocket: String, account: String) async throws -> DeclaredAuthorization {
         try PocketClient.declareSetOwner(
             pocket: pocket, newOwner: account, passphrase: config.passphrase,
-            currentLedger: try await client.latestLedger(), nonce: try SorobanAuth.randomNonce()
+            currentLedger: try await client.latestLedger(), nonce: SorobanAuth.randomNonce()
         )
     }
 

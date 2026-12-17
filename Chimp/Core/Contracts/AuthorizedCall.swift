@@ -19,7 +19,7 @@ enum AuthorizedCall {
     ) async throws -> DeclaredAuthorization {
         try DeclaredAuthorization(
             authorizer: authorizer, invocation: invocation, passphrase: passphrase,
-            expirationLedger: try await client.latestLedger() + SorobanAuth.expirationLedgers, nonce: try SorobanAuth.randomNonce()
+            expirationLedger: try await client.latestLedger() + SorobanAuth.expirationLedgers, nonce: SorobanAuth.randomNonce()
         )
     }
 

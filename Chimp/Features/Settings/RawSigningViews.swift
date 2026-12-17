@@ -1,5 +1,6 @@
 import stellarsdk
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Réglages › Sign a transaction : un ViewModel neuf à chaque ouverture.
 struct RawSigningScreen: View {
@@ -196,7 +197,8 @@ struct RawSigningView: View {
             .cartoonSurface(RoundedRectangle(cornerRadius: ChimpRadius.key), fill: Color(.chimpSurface))
         HStack(spacing: ChimpSpacing.sm) {
             ChimpButton("Copy", kind: .secondary) {
-                UIPasteboard.general.string = envelope
+                // Une transaction signée ne traîne pas dans le presse-papiers : elle s'en efface après dix minutes.
+                UIPasteboard.general.setItems([[UTType.plainText.identifier: envelope]], options: [.expirationDate: Date.now.addingTimeInterval(600)])
                 copyCount += 1
                 AccessibilityNotification.Announcement(String(localized: "Transaction copied")).post()
             }

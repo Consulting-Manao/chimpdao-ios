@@ -171,7 +171,7 @@ struct AquariusAdapterTests {
     @Test("Pool non constant : impact mesuré contre un montant mille fois plus petit")
     func otherCurve() async throws {
         let reader = testnetReader()
-        let stable = try SCValXDR.map([SCMapEntryXDR(key: .symbol("pool_type"), val: .symbol("stable"))])
+        let stable = SCValXDR.map([SCMapEntryXDR(key: .symbol("pool_type"), val: .symbol("stable"))])
         let base = reader.reply
         reader.reply = { function, arguments in
             if function == "get_info" { return stable }

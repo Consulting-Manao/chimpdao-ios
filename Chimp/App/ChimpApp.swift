@@ -47,12 +47,16 @@ struct ChimpApp: App {
             #if CHIMP_ADMIN_APP
             // Chimp Admin : les cartes et les outils, jamais le wallet.
             AdminAppRoot(session: session, lock: lock)
+                // Un autre réseau, une autre session : tout ce qui en dépend (le verrou, ses écrans) est reconstruit.
+                .id(ObjectIdentifier(session))
                 .chimpReadsScreenInsets()
                 .environment(\.chimpFeatures, session.config.features)
                 .environment(\.chimpNetwork, session.network)
                 .environment(\.chimpSwitchNetwork, switchNetwork)
             #else
             RootView(session: session, lock: lock)
+                // Un autre réseau, une autre session : tout ce qui en dépend (le verrou, les dessins des cartes) est reconstruit.
+                .id(ObjectIdentifier(session))
                 .chimpReadsScreenInsets()
             #if DESIGN_CATALOG
                 .modifier(SwapDemoLaunch())

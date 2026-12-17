@@ -19,13 +19,10 @@ enum SorobanAuth {
     enum AuthError: Error, Equatable, LocalizedError {
         /// L'entrée ne porte pas de credentials d'adresse (V1 ou V2) : erreur de l'appelant, jamais un cas à signer.
         case notAddressCredentials(String)
-        /// Le générateur aléatoire du système a échoué.
-        case randomUnavailable
 
         var errorDescription: String? {
             switch self {
             case .notAddressCredentials(let kind): "Expected address credentials, got \(kind)."
-            case .randomUnavailable: "The system random generator failed."
             }
         }
     }
@@ -138,8 +135,8 @@ enum SorobanAuth {
 
     /// Nonce aléatoire sur 8 octets lus en grand-boutiste signé (`getBigInt64(0, false)` du terminal).
     /// L'hôte exige seulement qu'un nonce n'ait jamais servi pour cette adresse.
-    static func randomNonce() throws(AuthError) -> Int64 {
-        int64(bigEndian: [UInt8](try randomBytes(count: 8)))
+    static func randomNonce() -> Int64 {
+        .random(in: .min ... .max)
     }
 
     /// 8 octets lus en entier signé grand-boutiste (complément à deux).
@@ -147,11 +144,10 @@ enum SorobanAuth {
         Int64(bitPattern: bytes.prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) })
     }
 
-    /// 32 octets aléatoires (défi de la preuve de possession).
-    static func randomBytes(count: Int) throws(AuthError) -> Data {
-        var bytes = [UInt8](repeating: 0, count: count)
-        guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { throw .randomUnavailable }
-        return Data(bytes)
+    /// `count` octets du générateur du système, cryptographique : il arrête l'app plutôt que de rendre des zéros (un sel,
+    /// un défi ou un nonce prévisible).
+    static func randomBytes(count: Int) -> Data {
+        Data((0..<count).map { _ in UInt8.random(in: .min ... .max) })
     }
 }
 

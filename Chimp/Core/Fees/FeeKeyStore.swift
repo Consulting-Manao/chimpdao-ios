@@ -108,7 +108,7 @@ nonisolated enum FeeKeyStore {
         guard let key = try wrapKey(context: nil, create: true), let publicKey = SecKeyCopyPublicKey(key) else { throw KeyGone() }
         var error: Unmanaged<CFError>?
         guard let sealed = SecKeyCreateEncryptedData(publicKey, algorithm, seed as CFData, &error) as Data? else {
-            throw error!.takeRetainedValue() as Error
+            throw (error?.takeRetainedValue() as Error?) ?? KeyGone()
         }
         return sealed
     }
@@ -139,18 +139,23 @@ nonisolated enum FeeKeyStore {
         if status == errSecSuccess { return (result as! SecKey) }
         guard status == errSecItemNotFound else { throw StellarError.invalidResponse("keychain error \(status)") }
         guard create else { return nil }
+        // Une clé disparue (code retiré puis remis) emporte ses chiffrés : oubliés avant d'en créer une autre, sous
+        // laquelle ils ne s'ouvriraient jamais et ne seraient pas reconnus comme perdus. La passkey redonne leurs graines.
+        for main in mains() where item(main)?.isSealed == true { forget(main) }
         var error: Unmanaged<CFError>?
         var privateAttributes: [CFString: Any] = [kSecAttrIsPermanent: true, kSecAttrApplicationTag: wrapTag]
         var attributes: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeECSECPrimeRandom, kSecAttrKeySizeInBits: 256]
         #if !targetEnvironment(simulator)
         guard let access = SecAccessControlCreateWithFlags(
             nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, [.privateKeyUsage, .userPresence], &error
-        ) else { throw error!.takeRetainedValue() as Error }
+        ) else { throw (error?.takeRetainedValue() as Error?) ?? KeyGone() }
         privateAttributes[kSecAttrAccessControl] = access
         attributes[kSecAttrTokenID] = kSecAttrTokenIDSecureEnclave
         #endif
         attributes[kSecPrivateKeyAttrs] = privateAttributes
-        guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, &error) else { throw error!.takeRetainedValue() as Error }
+        guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, &error) else {
+            throw (error?.takeRetainedValue() as Error?) ?? KeyGone()
+        }
         return key
     }
 
@@ -158,11 +163,6 @@ nonisolated enum FeeKeyStore {
     /// sont scellées au passage. Une clé de l'enclave disparue fait oublier ses chiffrés ; un refus les laisse.
     static func openAll(context: LAContext?) -> [String: Data] {
         var seeds: [String: Data] = [:]
-        // Clé introuvable (code retiré puis remis) : ses chiffrés sont oubliés **avant** qu'une graine en clair n'en crée
-        // une nouvelle, sous laquelle ils ne s'ouvriraient plus et ne seraient jamais reconnus comme perdus.
-        if case .some(nil) = try? wrapKey(context: context, create: false) {
-            mains().filter { item($0)?.isSealed == true }.forEach(forget)
-        }
         for main in mains() {
             guard let item = item(main) else { continue }
             if !item.isSealed {

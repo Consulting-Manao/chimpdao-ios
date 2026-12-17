@@ -360,7 +360,7 @@ final class PasskeyChangeModel {
             _ = try? await fees.payer(for: account)
         }
         // Un sel neuf par passkey : le même identifiant remplacerait la passkey précédente sur cet authentificateur.
-        let handle = try PasskeyWebAuthn.userHandle(salt: PasskeyAccountBirth.randomSalt(), account: account)
+        let handle = try PasskeyWebAuthn.userHandle(salt: SorobanAuth.randomBytes(count: 32), account: account)
         let registration = try await authenticator.createPasskey(userHandle: handle, displayName: PasskeyAccountBirth.displayName)
         guard registration.relyingPartyIDHash == PasskeyWebAuthn.relyingPartyIDHash() else {
             throw PasskeyError.invalid("the new passkey belongs to a different site")
@@ -380,7 +380,7 @@ final class PasskeyChangeModel {
         var prf = prf
         if prf == nil {
             prf = try await authenticator.assertion(
-                challenge: PasskeyAccountBirth.randomSalt(), allowedCredentialIDs: [note.credentialID], prf: FeeKey.prfInput
+                challenge: SorobanAuth.randomBytes(count: 32), allowedCredentialIDs: [note.credentialID], prf: FeeKey.prfInput
             ).prfOutput
         }
         _ = try fees.remember(prf: prf, credential: note.credentialID, for: account)

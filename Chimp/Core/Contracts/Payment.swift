@@ -51,7 +51,7 @@ struct PaymentClient {
         try Self.checkBalance(try await held, units: units)
         let declared = try SACClient.declareTransfer(
             token: token, from: authorizer.address, to: destination, units: units,
-            passphrase: config.passphrase, currentLedger: try await client.latestLedger(), nonce: try SorobanAuth.randomNonce()
+            passphrase: config.passphrase, currentLedger: try await client.latestLedger(), nonce: SorobanAuth.randomNonce()
         )
         return PreparedPayment(
             authorizer: authorizer, token: token, destination: destination, units: units,

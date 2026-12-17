@@ -181,7 +181,7 @@ final class AccountSetupModel {
         signer: ChipSigner,
         session: AppSession?,
         feeSetup: FeeSetup? = nil,
-        randomSalt: () throws -> Data = { try SorobanAuth.randomBytes(count: 32) }
+        randomSalt: () throws -> Data = { SorobanAuth.randomBytes(count: 32) }
     ) throws {
         self.choice = choice
         self.feeSetup = feeSetup
@@ -212,7 +212,7 @@ final class AccountSetupModel {
         session: AppSession?,
         rehearsal: AccountRehearsing?,
         feeSetup: FeeSetup? = nil,
-        randomSalt: () throws -> Data = { try SorobanAuth.randomBytes(count: 32) }
+        randomSalt: () throws -> Data = { SorobanAuth.randomBytes(count: 32) }
     ) throws {
         try self.init(
             choice: choice, service: service, creator: creator, signer: signer, session: session, feeSetup: feeSetup, randomSalt: randomSalt

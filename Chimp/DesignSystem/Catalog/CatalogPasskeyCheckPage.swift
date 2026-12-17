@@ -55,7 +55,7 @@ final class PasskeyCheckModel {
         failure = nil
         defer { isWorking = false }
         do {
-            let salt = PasskeyAccountBirth.randomSalt()
+            let salt = SorobanAuth.randomBytes(count: 32)
             created = try await authenticator.createPasskey(userHandle: salt, displayName: "Chimp Main account")
             account = try created?.prfOutput.map {
                 try ChimpAccountClient.predictedAddress(

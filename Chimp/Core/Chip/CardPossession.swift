@@ -26,8 +26,8 @@ enum CardPossession {
     }
 
     /// Défi : 32 octets aléatoires (`crypto.getRandomValues(new Uint8Array(32))`).
-    static func challenge() throws -> Data {
-        try SorobanAuth.randomBytes(count: 32)
+    static func challenge() -> Data {
+        SorobanAuth.randomBytes(count: 32)
     }
 
     /// Ce que la DUOX signe réellement pour un défi (Internal Authenticate) : `F0F0 ‖ 8000 ‖ RndB(16) ‖ défi[0..16]`.

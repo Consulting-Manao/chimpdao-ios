@@ -52,7 +52,7 @@ final class SystemPasskeyAuthenticator: NSObject, PasskeyAuthenticator {
         // Le défi de la création n'est pas vérifié par la chaîne (§5.2) : il est tiré au hasard pour
         // respecter WebAuthn, et rien de plus.
         let request = provider.createCredentialRegistrationRequest(
-            challenge: Self.randomChallenge(),
+            challenge: SorobanAuth.randomBytes(count: 32),
             name: displayName,
             userID: userHandle
         )
@@ -147,12 +147,6 @@ final class SystemPasskeyAuthenticator: NSObject, PasskeyAuthenticator {
         timeoutTask?.cancel()
         timeoutTask = nil
         controller = nil
-    }
-
-    private static func randomChallenge() -> Data {
-        var bytes = [UInt8](repeating: 0, count: 32)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        return Data(bytes)
     }
 }
 

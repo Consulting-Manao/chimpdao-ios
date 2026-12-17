@@ -83,11 +83,11 @@ struct ChainAccountSetupService: AccountSetupService {
         let ledger = try await client.latestLedger()
         let setOwner = try PocketClient.declareSetOwner(
             pocket: pocket, newOwner: account, passphrase: config.passphrase,
-            currentLedger: ledger, nonce: try SorobanAuth.randomNonce()
+            currentLedger: ledger, nonce: SorobanAuth.randomNonce()
         )
         return AccountSetupPlan(
             card: card, pocket: pocket, nftContract: state.nftContract, accountSalt: accountSalt,
-            account: account, fees: fees, challenge: try CardPossession.challenge(), setOwner: setOwner
+            account: account, fees: fees, challenge: CardPossession.challenge(), setOwner: setOwner
         )
     }
 

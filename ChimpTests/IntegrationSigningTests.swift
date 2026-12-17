@@ -74,8 +74,8 @@ struct IntegrationSigningTests {
 
     @Test("Nonce neuf à chaque préparation : deux préparations du même swap n'ont ni le même nonce ni le même digest")
     func freshNonce() throws {
-        let first = try prepared(nonce: try SorobanAuth.randomNonce())
-        let second = try prepared(nonce: try SorobanAuth.randomNonce())
+        let first = try prepared(nonce: SorobanAuth.randomNonce())
+        let second = try prepared(nonce: SorobanAuth.randomNonce())
         #expect(first.nonce != second.nonce)
         #expect(first.digest != second.digest)
         // Une signature de la carte vaut pour un seul digest, donc pour un seul nonce : la rejouer sur une autre

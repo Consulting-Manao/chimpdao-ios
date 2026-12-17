@@ -180,7 +180,7 @@ struct PasskeyAccountBirthTests {
     @Test func aNoteItsPasskeyCannotResumeGivesWayToANewPasskey() async throws {
         let config = ChimpNetworkConfig.testnet
         let client = SorobanClient(config: config)
-        let salt = PasskeyAccountBirth.randomSalt()
+        let salt = SorobanAuth.randomBytes(count: 32)
         var stored: PasskeyBirthNote? = PasskeyBirthNote(
             salt: salt, account: try ChimpAccountClient.predictedAddress(deployer: feePayer, salt: salt, network: .testnet),
             credentialID: PasskeyCoreTests.credentialID, publicKey: PasskeyCoreTests.key, feePayer: feePayer

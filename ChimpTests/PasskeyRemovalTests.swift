@@ -27,7 +27,7 @@ struct PasskeyRemovalTests {
     @Test func anUnreadableFeeAccountRemovesNothing() async throws {
         let config = ChimpNetworkConfig.testnet
         let account = try ChimpAccountClient.predictedAddress(
-            deployer: config.legacyDeployer, salt: PasskeyAccountBirth.randomSalt(), network: .testnet
+            deployer: config.legacyDeployer, salt: SorobanAuth.randomBytes(count: 32), network: .testnet
         )
         try FeeKeyVault.shared.save(seed: Data(repeating: 0x09, count: 32), credential: Data(), for: account)
         defer { FeeKeyVault.shared.forget(account) }

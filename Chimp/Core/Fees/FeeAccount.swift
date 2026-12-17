@@ -266,7 +266,7 @@ struct FeeAccounts {
             .filter(allowed)
         guard !passkeys.isEmpty else { throw FeeAccountError.needsPasskey }
         let assertion = try await authenticator.assertion(
-            challenge: PasskeyAccountBirth.randomSalt(), allowedCredentialIDs: passkeys.map(\.credentialID), prf: FeeKey.prfInput,
+            challenge: SorobanAuth.randomBytes(count: 32), allowedCredentialIDs: passkeys.map(\.credentialID), prf: FeeKey.prfInput,
             onlyHere: onlyHere
         )
         return (try derive(prf: assertion.prfOutput), assertion)

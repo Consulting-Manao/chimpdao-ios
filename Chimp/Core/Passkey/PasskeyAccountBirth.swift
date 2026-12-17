@@ -128,7 +128,7 @@ struct PasskeyAccountBirth {
             return (note, try await resume(note), true)
         }
         onStep(.passkey)
-        let salt = salt ?? Self.randomSalt()
+        let salt = salt ?? SorobanAuth.randomBytes(count: 32)
         let registration = try await authenticator.createPasskey(userHandle: salt, displayName: Self.displayName)
         guard registration.relyingPartyIDHash == PasskeyWebAuthn.relyingPartyIDHash() else {
             throw PasskeyError.invalid("the new passkey belongs to a different site")
@@ -170,7 +170,7 @@ struct PasskeyAccountBirth {
     }
 
     private func prfOutput(credentialID: Data) async throws -> Data {
-        let assertion = try await authenticator.assertion(challenge: Self.randomSalt(), allowedCredentialIDs: [credentialID], prf: FeeKey.prfInput)
+        let assertion = try await authenticator.assertion(challenge: SorobanAuth.randomBytes(count: 32), allowedCredentialIDs: [credentialID], prf: FeeKey.prfInput)
         guard let prf = assertion.prfOutput else { throw FeeAccountError.noPRF }
         return prf
     }
@@ -234,10 +234,4 @@ struct PasskeyAccountBirth {
     }
 
     static let displayName = "Chimp Main account"
-
-    static func randomSalt() -> Data {
-        var bytes = [UInt8](repeating: 0, count: 32)
-        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        return Data(bytes)
-    }
 }
