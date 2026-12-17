@@ -96,7 +96,8 @@ struct MainTabView: View {
             // Mises à jour des contrats : relues dès que le Wallet connaît (ou change) les wallets des cartes, annoncées une
             // fois par version de ChimpDAO.
             .task(id: walletModel.cards.compactMap(\.pocket)) { await loadUpdates() }
-            .task(id: walletModel.cards.map(\.id)) { await loadCardArt() }
+            // Les dessins des cartes du compte, avec les soldes ; une carte sans dessin en forme de carte garde sa couleur.
+            .task(id: walletModel.cards.map(\.id)) { await cardArt.load(cards: walletModel.cardKeys) }
             .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await loadUpdates() } } }
             .chimpSheet(isPresented: $isShowingFeeSetup, height: 560, fitsContent: true) {
                 FeeSetupSheet {
@@ -115,12 +116,6 @@ struct MainTabView: View {
                     updatesModel.postpone()
                 }
             }
-    }
-
-    /// Les dessins des cartes du compte : lus une fois chacun, avec les soldes. Une carte sans dessin en forme de carte
-    /// garde sa couleur.
-    private func loadCardArt() async {
-        await cardArt.load(cards: walletModel.cards.compactMap { try? ChipPublicKey(hex: $0.id) })
     }
 
     /// Relit où en sont les contrats, puis annonce la mise à jour **une seule fois par version**, sur le Wallet seulement,

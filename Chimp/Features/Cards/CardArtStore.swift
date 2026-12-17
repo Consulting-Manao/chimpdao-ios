@@ -51,13 +51,13 @@ struct ChainCardArtReader: CardArtReading {
 }
 
 /// Les dessins des cartes du compte, lus une fois et gardés en mémoire. Jamais bloquant : tant qu'un dessin n'est pas là,
-/// la carte s'affiche de sa couleur, exactement comme avant. Un échec n'est pas réessayé en boucle : il est retenu, et
-/// une relecture du Wallet lui donne une nouvelle chance.
+/// la carte s'affiche de sa couleur, exactement comme avant. Un échec n'est pas réessayé en boucle : seul le chargement
+/// suivant (le Wallet tiré pour rafraîchir, de nouvelles cartes) lui donne une nouvelle chance.
 @Observable
 @MainActor
 final class CardArtStore {
     private(set) var art: [String: CardArt] = [:]
-    /// Cartes déjà demandées (trouvées, sans dessin, ou en échec) : on ne redemande pas à chaque affichage.
+    /// Cartes déjà demandées (trouvées, ou sans dessin) : on ne redemande pas à chaque affichage.
     private var asked: Set<String> = []
     private let reader: CardArtReading
 
@@ -72,15 +72,17 @@ final class CardArtStore {
         let missing = cards.filter { !asked.contains($0.hex) }
         guard !missing.isEmpty else { return }
         for card in missing { asked.insert(card.hex) }
-        await withTaskGroup(of: (String, CardArt?).self) { group in
+        await withTaskGroup(of: (String, Result<CardArt?, Error>).self) { group in
             for card in missing {
                 group.addTask { [reader] in
-                    ((try? await reader.art(forCard: card)).flatMap { $0 }).map { (card.hex, $0) } ?? (card.hex, nil)
+                    do { return (card.hex, .success(try await reader.art(forCard: card))) } catch { return (card.hex, .failure(error)) }
                 }
             }
-            for await (key, found) in group {
-                guard let found else { continue }
-                art[key] = found
+            for await (key, read) in group {
+                switch read {
+                case .success(let found): art[key] = found
+                case .failure: asked.remove(key)
+                }
             }
         }
     }

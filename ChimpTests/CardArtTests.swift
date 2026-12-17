@@ -146,7 +146,7 @@ struct CardArtTests {
         #expect(ChimpDrawerScene.main.banner(art: reader) == Color(.chimpCardLeaf))
     }
 
-    @Test("Le magasin ne demande qu'une fois par carte, et une carte sans dessin reste de sa couleur")
+    @Test("Le magasin ne demande qu'une fois par carte, une carte sans dessin reste de sa couleur, et un dessin qui n'a pas pu être lu est redemandé au chargement suivant (Wallet tiré pour rafraîchir)")
     @MainActor
     func storeAsksOnce() async {
         let reader = CountingReader()
@@ -154,21 +154,30 @@ struct CardArtTests {
         let withArt = MockChipReader.secp256k1Key
         let without = MockChipReader.p256Key
         reader.art = [withArt.hex: CardArt(image: UIImage(), design: "Hamac")]
+        reader.failing = [withArt.hex]
 
         await store.load(cards: [withArt, without])
-        #expect(store.art(forKey: withArt.hex)?.design == "Hamac")
+        #expect(store.art(forKey: withArt.hex) == nil, "Réseau en panne : la carte garde sa couleur")
         #expect(store.art(forKey: without.hex) == nil)
         #expect(reader.calls == 2)
 
+        reader.failing = []
         await store.load(cards: [withArt, without])
-        #expect(reader.calls == 2, "déjà demandées : rien de plus")
+        #expect(store.art(forKey: withArt.hex)?.design == "Hamac")
+        #expect(reader.calls == 3, "Seul l'échec est redemandé")
+
+        await store.load(cards: [withArt, without])
+        #expect(reader.calls == 3, "déjà demandées : rien de plus")
     }
 
     final class CountingReader: CardArtReading, @unchecked Sendable {
         var art: [String: CardArt] = [:]
+        /// Cartes dont la lecture échoue (réseau).
+        var failing: Set<String> = []
         private(set) var calls = 0
         func art(forCard publicKey: ChipPublicKey) async throws -> CardArt? {
             calls += 1
+            if failing.contains(publicKey.hex) { throw URLError(.notConnectedToInternet) }
             return art[publicKey.hex]
         }
     }

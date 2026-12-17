@@ -73,6 +73,8 @@ final class WalletViewModel {
     private(set) var securityProblem: String?
     /// Cartes du compte lues au dernier chargement réussi (clé, numéro, puce, wallet) : les réglages s'en servent.
     private(set) var cards: [CardBalance] = []
+    /// Leurs clés, pour leurs dessins (`CardArtStore`).
+    var cardKeys: [ChipPublicKey] { cards.compactMap { try? ChipPublicKey(hex: $0.id) } }
     /// Dernière lecture réussie, telle quelle : le détail d'un tiroir (B2, B3) en tire ses soldes par actif.
     private(set) var snapshot: WalletSnapshot?
 

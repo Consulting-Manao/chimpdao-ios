@@ -10,6 +10,7 @@ struct WalletView: View {
     /// Testnet : bandeau permanent « TESTNET ».
     @Environment(\.chimpNetwork) private var network
     @Environment(\.openURL) private var openURL
+    @Environment(\.chimpCardArtStore) private var cardArt
     let model: WalletViewModel
     /// Roue dentée affichée seulement si une action est fournie.
     var onSettings: (() -> Void)?
@@ -74,6 +75,8 @@ struct WalletView: View {
             // Tirer pour rafraîchir : on secoue la branche.
             ChimpSoundPlayer.shared.play(.branch)
             await model.pullToRefresh()
+            // Un dessin qui n'a pas pu être lu a sa nouvelle chance ici.
+            await cardArt?.load(cards: model.cardKeys)
         }
         // Tiré vers le bas, le haut de l'écran garde la couleur et le motif de l'en-tête (retour de Barth, 2026-10-02).
         .chimpPullBackground(Color(.chimpHeader))
