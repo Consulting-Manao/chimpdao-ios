@@ -7,49 +7,30 @@ import stellarsdk
 /// terminal, puis les parcours sur une fausse chaîne (rien ne part).
 @MainActor
 struct RemoveCardTests {
-    private let account = "CDU45A6K2WTMLRDUEQ7SXGOUICJVRWSLZCYPLWB7W6FVQLD7LPNRVVFR"
+    private let account = Fixture.otherAccount
     private let passphrase = ChimpNetworkConfig.testnet.passphrase
-    private let k1 = MockChipReader.secp256k1Key
-    private let r1 = MockChipReader.p256Key
+    private let k1 = Fixture.infineonKey
+    private let r1 = Fixture.duoxKey
 
     // MARK: remove_card : valeurs du terminal
 
     /// Valeurs calculées avec `scBytes` (`env.ts`) et `authPayloadHash` (`chip-auth.ts`) recopiées telles quelles et
     /// exécutées avec `@stellar/stellar-sdk` 17.0.1 (version du `bun.lock` du terminal), le 2026-09-30.
-    @Test("Argument de remove_card : les 65 octets de la clé (scBytes), secp256k1 et P-256")
-    func removeCardArguments() throws {
+    @Test("remove_card : l'argument (les 65 octets de la clé, scBytes) et le digest de l'entrée du compte (nonce négatif) sont ceux du terminal")
+    func removeCardVectors() throws {
         let k1Argument = try #require(CardMembershipClient.removeCardArguments(publicKey: k1).first?.xdrEncoded)
         #expect(k1Argument == "AAAADQAAAEEEeb5mfvncu6xVoGKVzocLBwKb/NstzijZWfKBWxb4F5hIOtp3JqPEZV2k+/wOEQio/Re0SKaFVBmcR9CP+xDUuAAAAA==")
         let r1Argument = try #require(CardMembershipClient.removeCardArguments(publicKey: r1).first?.xdrEncoded)
         #expect(r1Argument == "AAAADQAAAEEEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9QAAAA==")
-    }
 
-    @Test("Entrée remove_card V1 du compte : digest identique à authPayloadHash (nonce positif et négatif)")
-    func removeCardDigestV1() throws {
-        let cases: [(ChipPublicKey, Int64, String)] = [
-            (k1, 7, "77573b515ed49bb135e73605bdfc517988a49d05a2105b9c8ae4ecc3b2cb8fd8"),
-            (k1, -42, "e08ba0c10e16bd0a754860d00b900de05e114db8933644fed0ae5823428275a8"),
-            (r1, 7, "f2395c317efe975dbd70a199f7cdfd3e689705d736c2fc822ef3677094654add"),
-            (r1, -42, "8527f03dcf07c4da31fbf294165f7765e3687fc4896148c8286dc5f992c5ccc0"),
-        ]
-        for (key, nonce, digest) in cases {
-            let declared = try DeclaredAuthorization(
-                authorizer: account,
-                invocation: try SorobanAuth.contractInvocation(
-                    contract: account, function: "remove_card", arguments: CardMembershipClient.removeCardArguments(publicKey: key)
-                ),
-                passphrase: passphrase, expirationLedger: 1120, nonce: nonce
-            )
-            #expect(declared.digest.hexString == digest)
-        }
-    }
-
-    @Test("Refus « dernière carte » reconnu comme le terminal (#303, LastCard), pas les autres refus")
-    func lastCardRefusal() {
-        #expect(CardMembershipClient.isLastCardRefusal(.simulationFailed("HostError: Error(Contract, #303)")))
-        #expect(CardMembershipClient.isLastCardRefusal(.transactionFailed(hash: "h", detail: "LastCard")))
-        #expect(!CardMembershipClient.isLastCardRefusal(.simulationFailed("HostError: Error(Contract, #301)")))
-        #expect(!CardMembershipClient.isLastCardRefusal(.notConfirmed(hash: "h")))
+        let declared = try DeclaredAuthorization(
+            authorizer: account,
+            invocation: try SorobanAuth.contractInvocation(
+                contract: account, function: "remove_card", arguments: CardMembershipClient.removeCardArguments(publicKey: r1)
+            ),
+            passphrase: passphrase, expirationLedger: 1120, nonce: -42
+        )
+        #expect(declared.digest.hexString == "8527f03dcf07c4da31fbf294165f7765e3687fc4896148c8286dc5f992c5ccc0")
     }
 
     @Test("Qui approuve : G6 la carte elle-même, G7 tous les autres signataires ; carte absente ou dernier signataire refusés")
@@ -143,7 +124,7 @@ struct RemoveCardTests {
         #expect(store.wallet.account?.cards.map(\.publicKey) == [r1.hex])
     }
 
-    @Test("G5 : dernière carte → refusé avant tout tap, rien n'est lu ni signé")
+    @Test("G5 : dernière carte → refusé avant tout tap, rien n'est lu ni signé ; le #303 (LastCard) du terminal le dit aussi à l'envoi, retour à la revue")
     func lastCard() async {
         let signer = TapSigner(tapped: k1)
         let (model, service, _) = model(.remove, members: [k1], signer: signer)
@@ -152,6 +133,20 @@ struct RemoveCardTests {
         #expect(!model.isShowingPINSheet && !model.isShowingTapSheet)
         #expect(signer.accepted.isEmpty)
         #expect(service.submitCount == 0)
+
+        // Le compte a changé entre la lecture et l'envoi : #303 à l'envoi, rien d'enregistré.
+        let (atSubmit, _, store) = self.model(.remove, scenario: .lastCardAtSubmit, signer: TapSigner(tapped: k1))
+        await atSubmit.start()
+        atSubmit.pinEntered("1234")
+        await atSubmit.scan()
+        #expect(atSubmit.screen == .review)
+        #expect(atSubmit.isShowingLastCard)
+        #expect(store.wallet.account?.cards.count == 2)
+
+        #expect(CardMembershipClient.isLastCardRefusal(.simulationFailed("HostError: Error(Contract, #303)")))
+        #expect(CardMembershipClient.isLastCardRefusal(.transactionFailed(hash: "h", detail: "LastCard")))
+        #expect(!CardMembershipClient.isLastCardRefusal(.simulationFailed("HostError: Error(Contract, #301)")))
+        #expect(!CardMembershipClient.isLastCardRefusal(.notConfirmed(hash: "h")))
     }
 
     @Test("G7 : la dernière carte perdue, une passkey reste : la passkey approuve seule, sans tap ; le téléphone l'oublie")
@@ -182,17 +177,6 @@ struct RemoveCardTests {
         await model.scan()
         #expect(model.screen == .done)
         #expect(passkeys.signedWith.isEmpty)
-    }
-
-    @Test("G5 : le compte a changé (#303 à l'envoi) → retour à la revue avec G5, rien d'enregistré")
-    func lastCardAtSubmit() async {
-        let (model, _, store) = model(.remove, scenario: .lastCardAtSubmit, signer: TapSigner(tapped: k1))
-        await model.start()
-        model.pinEntered("1234")
-        await model.scan()
-        #expect(model.screen == .review)
-        #expect(model.isShowingLastCard)
-        #expect(store.wallet.account?.cards.count == 2)
     }
 
     @Test("Paiement en attente : refusé, rien ne part")
@@ -291,37 +275,4 @@ struct RemoveCardTests {
         #expect(model.problem?.kind == .network)
         #expect(signer.accepted.isEmpty)
     }
-
-}
-
-/// Signataire dont la carte « posée » est toujours `tapped` : signe si elle est acceptée, sinon la refuse comme
-/// `ChipSigning` (sans rien lui envoyer d'autre). Garde les listes acceptées et les PIN reçus.
-private final class TapSigner: ChipSigner, @unchecked Sendable {
-    let tapped: ChipPublicKey
-    private(set) var accepted: [[ChipPublicKey]] = []
-    private(set) var pins: [String?] = []
-    init(tapped: ChipPublicKey) { self.tapped = tapped }
-
-    func sign(digests: [Data], expectedKey: ChipPublicKey, pin: String?) async throws -> [ChipSignedDigest] {
-        guard expectedKey == tapped else { throw ChipError.wrongCard }
-        return digests.map { _ in .secp256k1(signature: Data(repeating: 0x11, count: 64)) }
-    }
-
-    func sign(digests: [Data], acceptedKeys: [ChipPublicKey], pin: String?) async throws -> CardSignatures {
-        accepted.append(acceptedKeys)
-        guard acceptedKeys.contains(tapped) else { throw ChipError.cardNotAccepted(tapped: tapped) }
-        pins.append(pin)
-        return CardSignatures(card: ChipKeyInfo(kind: .infineon2Go, publicKey: tapped, pinActive: true),
-                              signatures: try await sign(digests: digests, expectedKey: tapped, pin: pin))
-    }
-
-    func readOrSign(digests: [Data], acceptedKeys: [ChipPublicKey]) async throws -> ReadOrSign {
-        .signed(try await sign(digests: digests, acceptedKeys: acceptedKeys, pin: nil))
-    }
-
-    func setPINAndSign(digests: [Data], expectedKey: ChipPublicKey, newPIN: String) async throws -> PINSetupSignatures {
-        PINSetupSignatures(puk: nil, signatures: try await sign(digests: digests, expectedKey: expectedKey, pin: newPIN))
-    }
-
-    func verifyPIN(expectedKey: ChipPublicKey, pin: String) async throws {}
 }

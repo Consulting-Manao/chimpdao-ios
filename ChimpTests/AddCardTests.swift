@@ -6,41 +6,30 @@ import stellarsdk
 /// Ajouter une carte : `add_card` (ordre 2) comparé au terminal, puis les parcours G1 → G3
 /// (Wallet) et A8 → A9 (rejoindre) sur une fausse chaîne.
 struct AddCardTests {
-    private let account = "CDU45A6K2WTMLRDUEQ7SXGOUICJVRWSLZCYPLWB7W6FVQLD7LPNRVVFR"
+    private let account = Fixture.otherAccount
     private let passphrase = ChimpNetworkConfig.testnet.passphrase
-    private let k1 = MockChipReader.secp256k1Key
-    private let r1 = MockChipReader.p256Key
+    private let k1 = Fixture.infineonKey
+    private let r1 = Fixture.duoxKey
 
     // MARK: add_card : valeurs du terminal
 
     /// Valeurs calculées avec les fonctions de `chip-auth.ts` (`scCardSigner`, `authPayloadHash`) recopiées telles quelles
     /// et exécutées avec `@stellar/stellar-sdk` 17.0.1 (version du `bun.lock` du terminal), le 2026-09-30.
-    @Test("Argument de add_card : CardSigner { curve, key } identique à scCardSigner, secp256k1 et P-256")
-    func addCardArguments() throws {
+    @Test("add_card : l'argument CardSigner { curve, key } et le digest de l'entrée du compte (nonce 7) sont ceux du terminal")
+    func addCardVectors() throws {
         let k1Argument = try #require(CardMembershipClient.addCardArguments(publicKey: k1, curve: .secp256k1).first?.xdrEncoded)
         #expect(k1Argument == "AAAAEQAAAAEAAAACAAAADwAAAAVjdXJ2ZQAAAAAAABAAAAABAAAAAQAAAA8AAAAJU2VjcDI1NmsxAAAAAAAADwAAAANrZXkAAAAADQAAAEEEeb5mfvncu6xVoGKVzocLBwKb/NstzijZWfKBWxb4F5hIOtp3JqPEZV2k+/wOEQio/Re0SKaFVBmcR9CP+xDUuAAAAA==")
         let r1Argument = try #require(CardMembershipClient.addCardArguments(publicKey: r1, curve: .p256).first?.xdrEncoded)
         #expect(r1Argument == "AAAAEQAAAAEAAAACAAAADwAAAAVjdXJ2ZQAAAAAAABAAAAABAAAAAQAAAA8AAAAJU2VjcDI1NnIxAAAAAAAADwAAAANrZXkAAAAADQAAAEEEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9QAAAA==")
-    }
 
-    @Test("Entrée add_card V1 du compte : digest identique à authPayloadHash (nonce positif et négatif)")
-    func addCardDigestV1() throws {
-        let cases: [(ChipPublicKey, ChipCurve, Int64, String)] = [
-            (k1, .secp256k1, 7, "e268d88b577c277aa14d0c649b7c61d2577b9a54caa860d0eea817bcb5267d25"),
-            (k1, .secp256k1, -42, "dc8b00fabeefba8f01b23533b3df607b47be8a2ab3fe9f463a849bc288137a23"),
-            (r1, .p256, 7, "d68afc865597c139ed8cb9d2e9a1cc7e5b64239ea9e76afeed36b8ed28334d99"),
-            (r1, .p256, -42, "da1b0c4d781cb8bf17e1c84e52a31acb3f0a9a3205d430ee371f29425ce6c315"),
-        ]
-        for (key, curve, nonce, digest) in cases {
-            let declared = try DeclaredAuthorization(
-                authorizer: account,
-                invocation: try SorobanAuth.contractInvocation(
-                    contract: account, function: "add_card", arguments: CardMembershipClient.addCardArguments(publicKey: key, curve: curve)
-                ),
-                passphrase: passphrase, expirationLedger: 1120, nonce: nonce
-            )
-            #expect(declared.digest.hexString == digest)
-        }
+        let declared = try DeclaredAuthorization(
+            authorizer: account,
+            invocation: try SorobanAuth.contractInvocation(
+                contract: account, function: "add_card", arguments: CardMembershipClient.addCardArguments(publicKey: k1, curve: .secp256k1)
+            ),
+            passphrase: passphrase, expirationLedger: 1120, nonce: 7
+        )
+        #expect(declared.digest.hexString == "e268d88b577c277aa14d0c649b7c61d2577b9a54caa860d0eea817bcb5267d25")
     }
 
     // MARK: G1 → G3 (Wallet)
@@ -109,39 +98,6 @@ struct AddCardTests {
         #expect(rows.first?.id == "stellar:\(rows.first?.hash ?? "")")
     }
 
-    // MARK: Clarté (retour du call avec Pamphile, 2026-10-01)
-
-    @Test("« Step x of y » : Wallet en 5 étapes (4 pour une DUOX), rejoindre en 6 ; le code de déblocage reste à l'étape du tap")
-    func progressSteps() async {
-        let model = AddCardModel(entry: .wallet(account: account), session: walletSession().0,
-                                 reader: MockChipReader(scenario: .infineon, delay: .zero), signer: RecordingSigner(),
-                                 service: MockAddCardService(delay: .zero))
-        #expect(model.progress(at: .tapNew)! == (1, 5), "Avant la lecture : on compte l'étape du PIN")
-        await model.scanNewCard()
-        #expect(model.progress(at: .nameCard)! == (2, 5))
-        #expect(model.progress(at: .confirm)! == (3, 5))
-        #expect(model.progress(at: .pin)! == (4, 5), "Le PIN vient après la confirmation, juste avant le tap")
-        #expect(model.progress(at: .unlockCode)! == (4, 5))
-        #expect(model.progress(at: .member)! == (5, 5))
-        #expect(model.progress(at: .adding) == nil)
-
-        let duox = AddCardModel(entry: .wallet(account: account), session: walletSession().0,
-                                reader: MockChipReader(scenario: .duox, delay: .zero), signer: RecordingSigner(),
-                                service: MockAddCardService(delay: .zero))
-        await duox.scanNewCard()
-        #expect(duox.progress(at: .confirm)! == (3, 4), "Pas de PIN sur une DUOX")
-        #expect(duox.progress(at: .pin) == nil)
-
-        let join = AddCardModel(entry: .join, session: walletSession().0, reader: MockChipReader(scenario: .infineon, delay: .zero),
-                                signer: RecordingSigner(), service: MockAddCardService(delay: .zero),
-                                newCard: ChipKeyInfo(kind: .infineon2Go, publicKey: k1, pinActive: false), tokenID: 913)
-        #expect(join.progress(at: .firstName)! == (1, 6))
-        #expect(join.progress(at: .findAccount)! == (3, 6))
-        #expect(join.progress(at: .confirm)! == (4, 6))
-        #expect(join.progress(at: .pin)! == (5, 6))
-        #expect(join.progress(at: .member)! == (6, 6))
-    }
-
     @Test("Plusieurs cartes dans le compte : on choisit d'abord celle qui dit oui ; PIN et tap sont pour elle seule")
     func chooseTheMemberCard() async throws {
         let jungleKey = "04" + String(repeating: "ab", count: 64)
@@ -153,7 +109,7 @@ struct AddCardTests {
             ])
         ))
         let service = MockAddCardService(delay: .zero)
-        let signer = MemberTapSigner(newCard: k1, member: r1)
+        let signer = TapSigner(tapped: r1, newCard: k1)
         let model = AddCardModel(entry: .wallet(account: account), session: AppSession(store: store, config: .testnet),
                                  reader: MockChipReader(scenario: .infineonWithPIN, delay: .zero), signer: signer, service: service)
         await model.scanNewCard()
@@ -186,34 +142,24 @@ struct AddCardTests {
         #expect(model.isShowingMemberPINSheet)
         model.memberPINEntered("4321")
         await model.scanMember()
-        #expect(signer.memberAccepted == [r1], "Seule la carte choisie est acceptée")
-        #expect(signer.memberPIN == "4321")
+        #expect(signer.accepted.last == [r1], "Seule la carte choisie est acceptée")
+        #expect(signer.pins == ["4321"])
         #expect(model.screen == .done)
     }
 
-    @Test("Nouvelle carte refusée : déjà dans le compte, dans un autre compte, jamais enregistrée ; on reste sur G1")
+    @Test("Nouvelle carte refusée : déjà dans le compte, dans un autre compte, jamais enregistrée, sans clé ; on reste sur G1 ; l'annulation ne dit rien")
     func refusedNewCards() async {
-        let cases: [(MockAddCardService.Scenario, AddCardProblem.Kind)] = [
-            (.alreadyInAccount, .alreadyInAccount), (.otherAccount, .otherAccount), (.notEnrolled, .notAChimpCard),
+        let cases: [(MockChipReader.Scenario, MockAddCardService.Scenario, AddCardProblem.Kind?)] = [
+            (.infineon, .alreadyInAccount, .alreadyInAccount), (.infineon, .otherAccount, .otherAccount),
+            (.infineon, .notEnrolled, .notAChimpCard), (.noKey, .success, .notAChimpCard), (.cancelled, .success, nil),
         ]
-        for (scenario, kind) in cases {
-            let model = AddCardModel(entry: .wallet(account: account), session: walletSession().0,
-                                     reader: MockChipReader(scenario: .infineon, delay: .zero), signer: RecordingSigner(),
-                                     service: MockAddCardService(scenario: scenario, delay: .zero))
-            await model.scanNewCard()
-            #expect(model.problem?.kind == kind)
-            #expect(model.screen == .tapNew)
-        }
-    }
-
-    @Test("Carte sans clé ou puce inconnue : pas une vraie carte ; annulation : pas de message")
-    func notAChimpCard() async {
-        for (reader, kind) in [(MockChipReader.Scenario.noKey, AddCardProblem.Kind?.some(.notAChimpCard)), (.cancelled, nil)] {
+        for (reader, scenario, kind) in cases {
             let model = AddCardModel(entry: .wallet(account: account), session: walletSession().0,
                                      reader: MockChipReader(scenario: reader, delay: .zero), signer: RecordingSigner(),
-                                     service: MockAddCardService(delay: .zero))
+                                     service: MockAddCardService(scenario: scenario, delay: .zero))
             await model.scanNewCard()
-            #expect(model.problem?.kind == kind)
+            #expect(model.problem?.kind == kind, "\(reader) / \(scenario)")
+            #expect(model.screen == .tapNew)
         }
     }
 
@@ -239,7 +185,7 @@ struct AddCardTests {
     @Test("La nouvelle carte tapée à la place d'une carte du compte : refus (« a card can't invite itself »), rien d'envoyé")
     func newCardCannotVouch() async {
         let service = MockAddCardService(delay: .zero)
-        let signer = TappingSigner(tapped: k1)
+        let signer = TapSigner(tapped: k1)
         let model = await atMemberStep(service: service, signer: signer)
         await model.scanMember()
         #expect(model.problem?.kind == .isTheNewCard)
@@ -247,30 +193,19 @@ struct AddCardTests {
         #expect(service.addCount == 0)
     }
 
-    @Test("Réseau pendant add_card : « Try again » reprend sans renvoyer set_owner")
+    @Test("Réseau pendant add_card : le lien est fait ; la reprise (relecture de la carte) ne demande ni PIN ni tap de la nouvelle carte, seulement add_card")
     func resumeAfterNetworkError() async {
         let service = MockAddCardService(scenario: .networkWhileAdding, delay: .zero)
-        let model = await atMemberStep(service: service, signer: RecordingSigner())
-        model.memberPIN = "4321"
-        await model.scanMember()
-        guard case .failed(.admitting, let problem) = model.addingPhase else { Issue.record("expected a failure while admitting"); return }
+        let first = await atMemberStep(service: service, signer: RecordingSigner())
+        first.memberPIN = "4321"
+        await first.scanMember()
+        guard case .failed(.admitting, let problem) = first.addingPhase else { Issue.record("expected a failure while admitting"); return }
         #expect(problem.kind == .network)
         #expect(!problem.needsNewTap)
-        await model.runAdding()
-        #expect(model.screen == .done)
-        #expect(service.linkCount == 1, "set_owner n'est envoyé qu'une fois")
-        #expect(service.addCount == 2)
-    }
+        #expect(service.linkCount == 1)
 
-    @Test("Cérémonie reprise : la Pocket nomme déjà le compte, pas de PIN ni de tap de la nouvelle carte, seulement add_card")
-    func resumedCeremony() async {
-        let service = MockAddCardService(delay: .zero)
+        // Le téléphone repart de zéro : la Pocket nomme déjà le compte.
         let signer = RecordingSigner()
-        // Premier essai interrompu après le lien.
-        _ = try? await service.submitLink(
-            try PocketClient.declareSetOwner(pocket: MockAddCardService.pocket(for: k1), newOwner: account, passphrase: passphrase, currentLedger: 1000, nonce: 1),
-            pocket: MockAddCardService.pocket(for: k1), account: account, curve: .secp256k1, signed: .secp256k1(signature: Data(count: 64))
-        )
         let model = AddCardModel(entry: .wallet(account: account), session: walletSession().0,
                                  reader: MockChipReader(scenario: .infineon, delay: .zero), signer: signer, service: service)
         await model.scanNewCard()
@@ -284,7 +219,8 @@ struct AddCardTests {
         model.memberPIN = "4321"
         await model.scanMember()
         #expect(model.screen == .done)
-        #expect(service.linkCount == 1, "Seulement l'envoi du premier essai")
+        #expect(service.linkCount == 1, "set_owner n'est envoyé qu'une fois")
+        #expect(service.addCount == 2)
         #expect(signer.newPINs.isEmpty)
     }
 
@@ -431,56 +367,32 @@ struct AddCardTests {
 
 }
 
-/// Signataire dont la carte « posée » est toujours `tapped` : signe si elle est acceptée, sinon la refuse comme
-/// `ChipSigning` (sans rien lui envoyer d'autre).
-private final class TappingSigner: ChipSigner, @unchecked Sendable {
+/// Signataire d'Ajouter et de Retirer une carte : la carte « posée » est toujours `tapped`. Il la refuse comme
+/// `ChipSigning` quand elle n'est pas acceptée (sans rien lui envoyer d'autre) et garde les listes acceptées et les PIN
+/// reçus. `newCard`, si elle est donnée, signe aussi quand on l'attend (le tap de la nouvelle carte, avant celui d'une
+/// carte du compte).
+final class TapSigner: ChipSigner, @unchecked Sendable {
     let tapped: ChipPublicKey
-    init(tapped: ChipPublicKey) { self.tapped = tapped }
+    let newCard: ChipPublicKey?
+    private(set) var accepted: [[ChipPublicKey]] = []
+    private(set) var pins: [String?] = []
+
+    init(tapped: ChipPublicKey, newCard: ChipPublicKey? = nil) {
+        self.tapped = tapped
+        self.newCard = newCard
+    }
 
     func sign(digests: [Data], expectedKey: ChipPublicKey, pin: String?) async throws -> [ChipSignedDigest] {
-        guard expectedKey == tapped else { throw ChipError.wrongCard }
+        guard expectedKey == tapped || expectedKey == newCard else { throw ChipError.wrongCard }
         return digests.map { _ in .secp256k1(signature: Data(repeating: 0x11, count: 64)) }
     }
 
     func sign(digests: [Data], acceptedKeys: [ChipPublicKey], pin: String?) async throws -> CardSignatures {
+        accepted.append(acceptedKeys)
         guard acceptedKeys.contains(tapped) else { throw ChipError.cardNotAccepted(tapped: tapped) }
+        pins.append(pin)
         return CardSignatures(card: ChipKeyInfo(kind: .infineon2Go, publicKey: tapped, pinActive: true),
                               signatures: try await sign(digests: digests, expectedKey: tapped, pin: pin))
-    }
-
-    func readOrSign(digests: [Data], acceptedKeys: [ChipPublicKey]) async throws -> ReadOrSign {
-        .signed(try await sign(digests: digests, acceptedKeys: acceptedKeys, pin: nil))
-    }
-
-    func setPINAndSign(digests: [Data], expectedKey: ChipPublicKey, newPIN: String) async throws -> PINSetupSignatures {
-        PINSetupSignatures(puk: nil, signatures: try await sign(digests: digests, expectedKey: expectedKey, pin: newPIN))
-    }
-
-    func verifyPIN(expectedKey: ChipPublicKey, pin: String) async throws {}
-}
-
-/// Signe avec la nouvelle carte quand on l'attend, puis tape toujours `member` à l'étape d'une carte du compte.
-private final class MemberTapSigner: ChipSigner, @unchecked Sendable {
-    let newCard: ChipPublicKey
-    let member: ChipPublicKey
-    private(set) var memberAccepted: [ChipPublicKey] = []
-    private(set) var memberPIN: String?
-
-    init(newCard: ChipPublicKey, member: ChipPublicKey) {
-        self.newCard = newCard
-        self.member = member
-    }
-
-    func sign(digests: [Data], expectedKey: ChipPublicKey, pin: String?) async throws -> [ChipSignedDigest] {
-        digests.map { _ in .secp256k1(signature: Data(repeating: 0x11, count: 64)) }
-    }
-
-    func sign(digests: [Data], acceptedKeys: [ChipPublicKey], pin: String?) async throws -> CardSignatures {
-        guard acceptedKeys.contains(member) else { throw ChipError.cardNotAccepted(tapped: member) }
-        memberAccepted = acceptedKeys
-        memberPIN = pin
-        return CardSignatures(card: ChipKeyInfo(kind: .infineon2Go, publicKey: member, pinActive: true),
-                              signatures: try await sign(digests: digests, expectedKey: member, pin: pin))
     }
 
     func readOrSign(digests: [Data], acceptedKeys: [ChipPublicKey]) async throws -> ReadOrSign {

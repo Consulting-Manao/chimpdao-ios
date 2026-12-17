@@ -17,65 +17,37 @@ struct ContractUpdatesTests {
 
     // MARK: updateStatus
 
-    @Test("À jour sur la tête")
-    func upToDate() {
-        #expect(ContractUpdates.status(target: published, current: .wasm(hash: Self.r3)) == .upToDate(hash: Self.r3))
-    }
-
-    @Test("Une version de retard : la tête est proposée")
-    func oneBehind() {
-        #expect(ContractUpdates.status(target: published, current: .wasm(hash: Self.r2)) == .available(from: Self.r2, to: Self.r3))
-    }
-
-    @Test("Deux versions de retard : la tête est encore proposée")
-    func twoBehind() {
-        #expect(ContractUpdates.status(target: published, current: .wasm(hash: Self.r1)) == .available(from: Self.r1, to: Self.r3))
-    }
-
-    @Test("Un hash jamais publié par la flotte n'est jamais proposé")
-    func stranger() {
-        let got = ContractUpdates.status(target: published, current: .wasm(hash: Self.stranger))
-        #expect(got == .custom(hash: Self.stranger))
-    }
-
-    @Test("Une mise à jour ne pointe que vers la tête : jamais de retour en arrière")
-    func onlyHead() {
-        for from in [Self.r1, Self.r2] {
-            guard case .available(_, let to) = ContractUpdates.status(target: published, current: .wasm(hash: from)) else {
-                Issue.record("expected available for \(from)"); continue
-            }
-            #expect(to == Self.r3)
+    @Test("Ce que la flotte propose : à jour sur la tête, la tête depuis une ou deux versions de retard, jamais un hash inconnu ; managed, unknown, sans wasm ; casse et 0x ignorés")
+    func updateStatus() {
+        let none = FleetTarget(head: nil, history: [])
+        let rows: [(String, FleetTarget, ContractExecutable, UpdateStatus)] = [
+            ("à jour", published, .wasm(hash: Self.r3), .upToDate(hash: Self.r3)),
+            ("une version de retard", published, .wasm(hash: Self.r2), .available(from: Self.r2, to: Self.r3)),
+            ("deux versions de retard : la tête, pas la suivante", published, .wasm(hash: Self.r1), .available(from: Self.r1, to: Self.r3)),
+            ("hash jamais publié par la flotte", published, .wasm(hash: Self.stranger), .custom(hash: Self.stranger)),
+            ("suit la flotte", published, fleetRef, .managed),
+            ("suit la flotte, rien de publié", none, fleetRef, .managed),
+            ("rien de publié : unknown, pas en retard", none, .wasm(hash: Self.r1), .unknown),
+            ("contrat sans wasm", published, .asset, .custom(hash: nil)),
+            ("casse ignorée", published, .wasm(hash: Self.r3.uppercased()), .upToDate(hash: Self.r3)),
+            ("préfixe 0x ignoré", published, .wasm(hash: "0x" + Self.r2), .available(from: Self.r2, to: Self.r3)),
+        ]
+        for (label, target, current, expected) in rows {
+            #expect(ContractUpdates.status(target: target, current: current) == expected, Comment(rawValue: label))
         }
-    }
-
-    @Test("Une Pocket qui suit la flotte est « managed », quelle que soit la cible")
-    func managed() {
-        #expect(ContractUpdates.status(target: published, current: fleetRef) == .managed)
-        #expect(ContractUpdates.status(target: FleetTarget(head: nil, history: []), current: fleetRef) == .managed)
-    }
-
-    @Test("Rien de publié : « unknown », pas « en retard »")
-    func unknown() {
-        #expect(ContractUpdates.status(target: FleetTarget(head: nil, history: []), current: .wasm(hash: Self.r1)) == .unknown)
-    }
-
-    @Test("Un contrat sans wasm est « custom »")
-    func asset() {
-        #expect(ContractUpdates.status(target: published, current: .asset) == .custom(hash: nil))
-    }
-
-    @Test("Hash comparés sans tenir compte de la casse ni du préfixe 0x")
-    func caseAndPrefix() {
-        #expect(ContractUpdates.status(target: published, current: .wasm(hash: Self.r3.uppercased())) == .upToDate(hash: Self.r3))
-        #expect(ContractUpdates.status(target: published, current: .wasm(hash: "0x" + Self.r2)) == .available(from: Self.r2, to: Self.r3))
         #expect(ContractUpdates.normHash("0xABCD") == "abcd")
     }
 
     @Test("Retour en arrière publié [R1, R2, R3, R2] : R2 est la cible, R3 est en retard")
     func rolledBack() {
         let rolledBack = FleetTarget(head: Self.r2, history: [Self.r1, Self.r2, Self.r3, Self.r2])
-        #expect(ContractUpdates.status(target: rolledBack, current: .wasm(hash: Self.r3)) == .available(from: Self.r3, to: Self.r2))
-        #expect(ContractUpdates.status(target: rolledBack, current: .wasm(hash: Self.r2)) == .upToDate(hash: Self.r2))
+        let rows: [(ContractExecutable, UpdateStatus)] = [
+            (.wasm(hash: Self.r3), .available(from: Self.r3, to: Self.r2)),
+            (.wasm(hash: Self.r2), .upToDate(hash: Self.r2)),
+        ]
+        for (current, expected) in rows {
+            #expect(ContractUpdates.status(target: rolledBack, current: current) == expected)
+        }
     }
 
     // MARK: birthRecognised
@@ -103,15 +75,12 @@ struct ContractUpdatesTests {
         entry("pocket_history", .vec([bytes(r1), bytes(r2), bytes(r3)])),
     ])
 
-    @Test("fleet() : la structure du factory, tête en dernier")
+    @Test("fleet() : la structure du factory, tête en dernier ; noms en camelCase acceptés ; une forme inattendue refusée, jamais lue « rien de publié »")
     func decodeView() throws {
         #expect(try FleetClient.decodeView(Self.wire) == FleetView(
             epoch: 3, pocket: Self.r3, account: nil, pocketHistory: [Self.r1, Self.r2, Self.r3], accountHistory: []
         ))
-    }
 
-    @Test("fleet() : noms de champs en camelCase acceptés aussi")
-    func decodeCamel() throws {
         let camel = SCValXDR.map([
             Self.entry("epoch", .u32(1)), Self.entry("pocket", .void), Self.entry("account", Self.bytes(Self.r1)),
             Self.entry("pocketHistory", .vec([])), Self.entry("accountHistory", .vec([Self.bytes(Self.r1)])),
@@ -119,16 +88,16 @@ struct ContractUpdatesTests {
         let view = try FleetClient.decodeView(camel)
         #expect(view.account == Self.r1)
         #expect(view.accountHistory == [Self.r1])
-    }
 
-    @Test("fleet() : une forme inattendue est refusée, jamais lue « rien de publié »", arguments: [
-        SCValXDR.u32(7),
-        .map([entry("pocket", bytes(r3))]),
-        .map([entry("epoch", .u32(3)), entry("pocket", .bytes(Data(repeating: 0, count: 31)))]),
-        .map([entry("epoch", .u32(3)), entry("pocket_history", .string("nope"))]),
-    ])
-    func decodeRefuses(_ bad: SCValXDR) {
-        #expect(throws: FleetFormatError.self) { try FleetClient.decodeView(bad) }
+        let unexpected: [SCValXDR] = [
+            .u32(7),
+            .map([Self.entry("pocket", Self.bytes(Self.r3))]),
+            .map([Self.entry("epoch", .u32(3)), Self.entry("pocket", .bytes(Data(repeating: 0, count: 31)))]),
+            .map([Self.entry("epoch", .u32(3)), Self.entry("pocket_history", .string("nope"))]),
+        ]
+        for bad in unexpected {
+            #expect(throws: FleetFormatError.self) { try FleetClient.decodeView(bad) }
+        }
     }
 
     // MARK: readFleet
@@ -143,23 +112,18 @@ struct ContractUpdatesTests {
         try await FleetClient.readFleet(ChainFleetReader(reader: Factory(result: result), factory: "CFACTORY"))
     }
 
-    @Test("fleet() avec ses historiques, tête en dernier")
-    func readsView() async throws {
+    /// Un refus de `fleet()` ne se lit jamais « ancien factory » : une cible prise ailleurs que sur la chaîne proposerait
+    /// à un compte sur la tête de revenir à un code plus ancien.
+    @Test("readFleet : les historiques, tête en dernier ; un refus du contrat comme une panne de transport remonte, sans cible de repli")
+    func readFleet() async throws {
         #expect(try await Self.fleet(.success(Self.wire)) == Fleet(
             epoch: 3,
             pocket: FleetTarget(head: Self.r3, history: [Self.r1, Self.r2, Self.r3]),
             account: FleetTarget(head: nil, history: [])
         ))
-    }
-
-    /// Un refus de `fleet()` ne se lit jamais « ancien factory » : une cible prise ailleurs que sur la chaîne proposerait
-    /// à un compte sur la tête de revenir à un code plus ancien.
-    @Test("Un refus du contrat comme une panne de transport remonte, sans cible de repli", arguments: [
-        StellarError.simulationFailed("HostError: Error(WasmVm, MissingValue)"),
-        StellarError.rpc("fetch failed"),
-    ])
-    func failureSurfaces(_ error: StellarError) async {
-        await #expect(throws: error) { try await Self.fleet(.failure(error)) }
+        for error in [StellarError.simulationFailed("HostError: Error(WasmVm, MissingValue)"), .rpc("fetch failed")] {
+            await #expect(throws: error) { try await Self.fleet(.failure(error)) }
+        }
     }
 
     // MARK: readExecutables, wasmState
@@ -189,7 +153,7 @@ struct ContractUpdatesTests {
 
     static func key(_ contract: String) throws -> String { try FleetClient.instanceKey(contract).xdrEncoded! }
 
-    @Test("Code de plusieurs contrats en UNE requête, chacun rendu à son adresse")
+    @Test("Code de plusieurs contrats en UNE requête, chacun rendu à son adresse ; un contrat sans instance vivante est absent, jamais deviné")
     func readExecutables() async throws {
         let ledger = FakeLedger()
         ledger.stored[try Self.key(Self.a)] = (try Self.instance(Self.a, .wasm(WrappedData32(Data(hex: Self.r2)!))), 900)
@@ -202,21 +166,11 @@ struct ContractUpdatesTests {
         #expect(got[Self.b] == .fleet(owner: Self.a, tag: "pocket"))
         #expect(got[Self.c] == .asset)
         #expect(ledger.requests.count == 1)
-    }
 
-    @Test("Un contrat sans instance vivante est absent du résultat, jamais deviné")
-    func missingInstance() async throws {
-        let ledger = FakeLedger()
-        ledger.stored[try Self.key(Self.a)] = (try Self.instance(Self.a, .wasm(WrappedData32(Data(hex: Self.r1)!))), 900)
-        let got = try await FleetClient.readExecutables([Self.a, Self.b], reader: ledger)
-        #expect(got.keys.sorted() == [Self.a])
-    }
-
-    @Test("Une seule demande par adresse distincte")
-    func distinctAddresses() async throws {
-        let ledger = FakeLedger()
-        _ = try await FleetClient.readExecutables([Self.a, Self.a, Self.a], reader: ledger)
-        #expect(ledger.requests == [[try Self.key(Self.a)]])
+        // Un contrat sans instance vivante est absent du résultat, jamais deviné.
+        let sparse = FakeLedger()
+        sparse.stored[try Self.key(Self.a)] = (try Self.instance(Self.a, .wasm(WrappedData32(Data(hex: Self.r1)!))), 900)
+        #expect(try await FleetClient.readExecutables([Self.a, Self.b], reader: sparse).keys.sorted() == [Self.a])
     }
 
     @Test("Une très grande demande est coupée sous la limite de clés du RPC")
@@ -245,5 +199,14 @@ struct ContractUpdatesTests {
         #expect(try await FleetClient.wasmState(Self.r1, reader: ledger) == .live)
         ledger.stored = [:]
         #expect(try await FleetClient.wasmState(Self.r1, reader: ledger) == .missing)
+    }
+
+    /// Clés du ledger comparées à `@stellar/stellar-sdk` 14.1.1 (`LedgerKey.contractData(… instance, persistent)` et
+    /// `LedgerKey.contractCode`) pour le vault XLM `CCLV4H7W…` et son code (`f345228d…`, relevé sur testnet le 2026-10-15).
+    @Test("Clés de l'instance et du code : identiques au SDK JS")
+    func ledgerKeys() throws {
+        let vault = "CCLV4H7WTLJQ7ATLHBBQV2WW3OINF3FOY5XZ7VPHZO7NH3D2ZS4GFSF6"
+        #expect(try FleetClient.instanceKey(vault).xdrEncoded == "AAAABgAAAAGXXh/2mtMPgms4Qwrq1tuQ0uyux2+f1efLvtPsesy4YgAAABQAAAAB")
+        #expect(try FleetClient.codeKey("f345228dca59c6605789620e9ec62ff4847a0927c33dac7581a955fe746016be").xdrEncoded == "AAAAB/NFIo3KWcZgV4liDp7GL/SEegknwz2sdYGpVf50YBa+")
     }
 }

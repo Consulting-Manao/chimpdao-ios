@@ -6,7 +6,7 @@ import stellarsdk
 /// Mises à jour du code, étape 2 : la logique de `update-run.ts` (lire, s'arrêter si c'est déjà là, refuser ce qui ne
 /// peut pas se faire, envoyer, relire) et les appels de chaque route (`accountHopCalls`, `update`, `upgrade`).
 struct ContractUpdateRunTests {
-    static let account = "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"
+    static let account = Fixture.account
     static let pocket = "CDGFNWFN7ZKU4XDPNXOGDQ4JZ7SZCMXLL3PYFESOCCA2L5DM3ZBCPEKC"
     static let factory = "CDWPHF7DRJ37GLFZGQDSO6RTX4QR75WTNKJUMFJRETQLIOAHFBU6RGYR"
     static let router = "CAOL3K7VQTDZELQMKTAJB3WUQGL5JLXJKZ2Y44F77NH4CZNLW5I755XI"
@@ -36,30 +36,19 @@ struct ContractUpdateRunTests {
 
     // MARK: Avant le tap
 
-    @Test("Déjà sur la version : rien à signer")
-    func current() async throws {
-        #expect(try await UpdateRun.preflight(target, chain: FakeChain([.success(.wasm(hash: Self.head.uppercased()))])) == .current)
-    }
-
-    @Test("Version plus ancienne, code de la nouvelle vivant : à faire")
-    func needed() async throws {
-        #expect(try await UpdateRun.preflight(target, chain: FakeChain([.success(.wasm(hash: Self.old))])) == .needed)
-    }
-
-    @Test("Un contrat qui suit la flotte n'a pas de code à lui : refus avant tout tap")
-    func followsFleet() async {
-        await #expect(throws: UpdateError.followsFleet) {
-            try await UpdateRun.preflight(target, chain: FakeChain([.success(.fleet(owner: Self.factory, tag: "pocket"))]))
-        }
-    }
-
-    @Test("Code de la version absent ou archivé : refus avant tout tap (sinon échec après le tap)")
-    func wasmNotLive() async {
-        await #expect(throws: UpdateError.wasmMissing(hash: Self.head)) {
-            try await UpdateRun.preflight(target, chain: FakeChain([.success(.wasm(hash: Self.old))], wasm: .missing))
-        }
-        await #expect(throws: UpdateError.wasmArchived(hash: Self.head)) {
-            try await UpdateRun.preflight(target, chain: FakeChain([.success(.wasm(hash: Self.old))], wasm: .archived))
+    @Test("Avant le tap : déjà sur la version, rien à signer ; plus ancienne, à faire ; suit la flotte ou code de la version absent ou archivé, refus (sinon échec après le tap)")
+    func preflight() async throws {
+        let rows: [(String, FakeChain, Result<UpdateRun.Preflight, UpdateError>)] = [
+            ("déjà sur la version", FakeChain([.success(.wasm(hash: Self.head.uppercased()))]), .success(.current)),
+            ("version plus ancienne, code vivant", FakeChain([.success(.wasm(hash: Self.old))]), .success(.needed)),
+            ("suit la flotte : pas de code à lui", FakeChain([.success(.fleet(owner: Self.factory, tag: "pocket"))]), .failure(.followsFleet)),
+            ("code absent", FakeChain([.success(.wasm(hash: Self.old))], wasm: .missing), .failure(.wasmMissing(hash: Self.head))),
+            ("code archivé", FakeChain([.success(.wasm(hash: Self.old))], wasm: .archived), .failure(.wasmArchived(hash: Self.head))),
+        ]
+        for (label, chain, expected) in rows {
+            let got: Result<UpdateRun.Preflight, UpdateError>
+            do { got = .success(try await UpdateRun.preflight(target, chain: chain)) } catch let error as UpdateError { got = .failure(error) }
+            #expect(got == expected, Comment(rawValue: label))
         }
     }
 
@@ -69,52 +58,37 @@ struct ContractUpdateRunTests {
         try await UpdateRun.sendAndConfirm(target, chain: chain, send: send, sleep: { _ in })
     }
 
-    @Test("Envoyée, relue sur la version : mise à jour, avec le hash")
-    func updated() async throws {
-        let chain = FakeChain([.success(.wasm(hash: Self.head))])
-        #expect(try await run(chain) { "abc" } == .updated(transactionHash: "abc"))
-        #expect(chain.reads == 1)
-    }
+    @Test("Après le tap : envoyée et relue, mise à jour ; jamais relue, « pas vérifiée », jamais « réussie » ; un refus remonte ; une erreur ambiguë est relue plus longtemps")
+    func sendAndConfirm() async throws {
+        let updated = FakeChain([.success(.wasm(hash: Self.head))])
+        #expect(try await run(updated) { "abc" } == .updated(transactionHash: "abc"))
+        #expect(updated.reads == 1)
 
-    @Test("La relecture attend que le ledger soit lisible (3 essais)")
-    func readbackRetries() async throws {
-        let chain = FakeChain([.success(.wasm(hash: Self.old)), .failure(StellarError.rpc("hiccup")), .success(.wasm(hash: Self.head))])
-        #expect(try await run(chain) { "abc" } == .updated(transactionHash: "abc"))
-        #expect(chain.reads == 3)
-    }
+        let hiccup = FakeChain([.success(.wasm(hash: Self.old)), .failure(StellarError.rpc("hiccup")), .success(.wasm(hash: Self.head))])
+        #expect(try await run(hiccup) { "abc" } == .updated(transactionHash: "abc"))
+        #expect(hiccup.reads == 3)
 
-    @Test("Envoyée mais jamais relue sur la version : « pas vérifiée », jamais « réussie »")
-    func unverified() async {
-        let chain = FakeChain([.success(.wasm(hash: Self.old))])
+        let unverified = FakeChain([.success(.wasm(hash: Self.old))])
         await #expect(throws: UpdateError.unverified(hash: Self.head, transactionHash: "abc")) {
-            try await self.run(chain) { "abc" }
+            try await self.run(unverified) { "abc" }
         }
-        #expect(chain.reads == UpdateRun.readbackTries)
-    }
+        #expect(unverified.reads == UpdateRun.readbackTries)
 
-    @Test("Refus du réseau, contrat inchangé : l'erreur remonte après une seule relecture")
-    func refusal() async {
-        let chain = FakeChain([.success(.wasm(hash: Self.old))])
+        let refused = FakeChain([.success(.wasm(hash: Self.old))])
         await #expect(throws: StellarError.transactionFailed(hash: "abc", detail: "no")) {
-            try await self.run(chain) { throw StellarError.transactionFailed(hash: "abc", detail: "no") }
+            try await self.run(refused) { throw StellarError.transactionFailed(hash: "abc", detail: "no") }
         }
-        #expect(chain.reads == 1)
-    }
+        #expect(refused.reads == 1)
 
-    @Test("Erreur ambiguë mais arrivée : relue plus longtemps, réussite sans hash")
-    func ambiguousLanded() async throws {
-        let chain = FakeChain([.success(.wasm(hash: Self.old)), .success(.wasm(hash: Self.old)), .success(.wasm(hash: Self.head))])
-        #expect(try await run(chain) { throw StellarError.notConfirmed(hash: "abc") } == .updated(transactionHash: nil))
-        #expect(chain.reads == 3)
-    }
+        let landed = FakeChain([.success(.wasm(hash: Self.old)), .success(.wasm(hash: Self.old)), .success(.wasm(hash: Self.head))])
+        #expect(try await run(landed) { throw StellarError.notConfirmed(hash: "abc") } == .updated(transactionHash: nil))
+        #expect(landed.reads == 3)
 
-    @Test("Erreur ambiguë jamais arrivée : quatre relectures, puis l'erreur")
-    func ambiguousNotLanded() async {
-        let chain = FakeChain([.success(.wasm(hash: Self.old))])
+        let neverLanded = FakeChain([.success(.wasm(hash: Self.old))])
         await #expect(throws: StellarError.sendUnanswered(hash: "abc", detail: "timeout")) {
-            try await self.run(chain) { throw StellarError.sendUnanswered(hash: "abc", detail: "timeout") }
+            try await self.run(neverLanded) { throw StellarError.sendUnanswered(hash: "abc", detail: "timeout") }
         }
-        #expect(chain.reads == UpdateRun.ambiguousTries)
+        #expect(neverLanded.reads == UpdateRun.ambiguousTries)
         #expect(UpdateRun.isAmbiguous(StellarError.notConfirmed(hash: "x")))
         #expect(!UpdateRun.isAmbiguous(StellarError.transactionFailed(hash: "x", detail: "no")))
     }
@@ -159,14 +133,10 @@ struct ContractUpdateRunTests {
         #expect(try XDREncoder.encode(tree) == XDREncoder.encode(expected))
     }
 
-    @Test("Compte v2 sans factory : set_factory puis update(), un seul lot")
-    func setFactoryThenUpdateCalls() throws {
+    @Test("Compte v2 : set_factory puis update() en un lot si le compte n'a pas de factory, sinon update() sans argument ; wallet d'une carte : upgrade(hash) sur la Pocket")
+    func otherRoutes() throws {
         let (_, legs) = try Self.calls(.accountSetFactoryThenUpdate)
         #expect(legs?.map(\.function) == ["set_factory", "update"])
-    }
-
-    @Test("Compte v2 : update() sans argument ; wallet d'une carte : upgrade(hash) sur la Pocket")
-    func singleCalls() throws {
         let update = try Self.calls(.accountUpdate)
         #expect(update.root == ContractCall(contract: Self.account, function: "update", arguments: []))
         #expect(update.legs == nil)

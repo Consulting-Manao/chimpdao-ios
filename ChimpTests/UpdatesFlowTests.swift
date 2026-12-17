@@ -7,11 +7,11 @@ import Testing
 /// vérification avant tout, PIN, un tap, relecture, « Check again ».
 @MainActor
 struct UpdatesFlowTests {
-    static let account = "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"
+    static let account = Fixture.account
     static let bananaPocket = "CDGFNWFN7ZKU4XDPNXOGDQ4JZ7SZCMXLL3PYFESOCCA2L5DM3ZBCPEKC"
     static let leafPocket = "CAOL3K7VQTDZELQMKTAJB3WUQGL5JLXJKZ2Y44F77NH4CZNLW5I755XI"
-    let k1 = MockChipReader.secp256k1Key.hex
-    let r1 = MockChipReader.p256Key.hex
+    let k1 = Fixture.infineonKey.hex
+    let r1 = Fixture.duoxKey.hex
 
     private func session(pending: Bool = false, preferences: AppPreferences? = nil) -> AppSession {
         var wallet = LocalWallet(firstName: "Barth", tourSeen: true, account: SavedAccount(address: Self.account, cards: [
@@ -57,8 +57,8 @@ struct UpdatesFlowTests {
         #expect(model.isReady(Self.account) && !model.isReady(Self.bananaPocket), "Seule la page de Main propose la mise à jour")
     }
 
-    @Test("Tout à jour : aucune page ne propose de mise à jour ; une carte Manual en retard s'ouvre (cible pocket)")
-    func upToDateAndManual() async {
+    @Test("Autres états de la liste : tout à jour, rien n'est proposé ; une carte Manual en retard s'ouvre (cible pocket) ; Stellar injoignable, la lecture le dit")
+    func otherListStates() async {
         let upToDate = UpdatesModel(session: session(), service: MockUpdatesService(scenario: .upToDate, delay: .zero))
         await upToDate.refresh(cards: cards)
         #expect(upToDate.readyCount == 0)
@@ -68,20 +68,17 @@ struct UpdatesFlowTests {
         await manual.refresh(cards: cards)
         #expect(manual.readyCount == 2)
         #expect(manual.rows[1].target?.kind == .pocket)
-    }
 
-    @Test("Stellar injoignable : la lecture le dit, aucune mise à jour proposée")
-    func readFailure() async {
-        let model = UpdatesModel(session: session(), service: MockUpdatesService(scenario: .networkWhileReading, delay: .zero))
-        await model.refresh(cards: cards)
-        guard case .failed = model.phase else { Issue.record("expected failed, got \(model.phase)"); return }
-        #expect(!model.isReady(Self.account), "Rien de proposé sur une lecture ratée")
+        let unreachable = UpdatesModel(session: session(), service: MockUpdatesService(scenario: .networkWhileReading, delay: .zero))
+        await unreachable.refresh(cards: cards)
+        guard case .failed = unreachable.phase else { Issue.record("expected failed, got \(unreachable.phase)"); return }
+        #expect(!unreachable.isReady(Self.account), "Rien de proposé sur une lecture ratée")
     }
 
     // MARK: Pop-up du Wallet
 
-    @Test("Pop-up : annoncée une fois par version de ChimpDAO, plus jamais pour la même")
-    func announceOncePerVersion() async {
+    @Test("Pop-up : annoncée une fois par version de ChimpDAO ; « Later » la tait sans masquer la mise à jour ; rien si tout est à jour ou si un paiement attend")
+    func announcement() async {
         let preferences = AppPreferences(store: InMemoryPreferencesStore())
         let model = UpdatesModel(session: session(preferences: preferences), service: MockUpdatesService(scenario: .accountUpdate, delay: .zero))
         await model.refresh(cards: cards)
@@ -94,20 +91,14 @@ struct UpdatesFlowTests {
         let again = UpdatesModel(session: session(preferences: preferences), service: MockUpdatesService(scenario: .accountUpdate, delay: .zero))
         await again.refresh(cards: cards)
         #expect(!again.shouldAnnounce)
-    }
 
-    @Test("Pop-up : « Later » la tait jusqu'au prochain lancement, sans masquer la mise à jour")
-    func postpone() async {
-        let model = UpdatesModel(session: session(), service: MockUpdatesService(scenario: .accountUpdate, delay: .zero))
-        await model.refresh(cards: cards)
-        model.announced()
-        model.postpone()
-        #expect(!model.shouldAnnounce)
-        #expect(model.readyCount == 1, "la ligne des Réglages reste proposée")
-    }
+        let postponed = UpdatesModel(session: session(), service: MockUpdatesService(scenario: .accountUpdate, delay: .zero))
+        await postponed.refresh(cards: cards)
+        postponed.announced()
+        postponed.postpone()
+        #expect(!postponed.shouldAnnounce)
+        #expect(postponed.readyCount == 1, "la ligne des Réglages reste proposée")
 
-    @Test("Pop-up : rien à annoncer si tout est à jour, ou pendant une opération en attente")
-    func noAnnounce() async {
         let upToDate = UpdatesModel(session: session(), service: MockUpdatesService(scenario: .upToDate, delay: .zero))
         await upToDate.refresh(cards: cards)
         #expect(!upToDate.shouldAnnounce)
@@ -133,7 +124,7 @@ struct UpdatesFlowTests {
 
     @Test("Main account : n'importe quelle carte du compte signe ; PIN demandé (une Infineon) ; un tap ; envoyée une fois")
     func accountUpdate() async throws {
-        let service = MockUpdatesService(scenario: .accountUpdate, delay: .milliseconds(10))
+        let service = MockUpdatesService(scenario: .accountUpdate, delay: .zero)
         let model = try #require(await flow(service))
         #expect(model.pocketCard == nil)
         #expect(model.usesPIN)
@@ -142,7 +133,7 @@ struct UpdatesFlowTests {
         #expect(model.isShowingPINSheet)
         #expect(model.prepared?.route == .accountHop)
         model.pinEntered("1234")
-        await eventually { if case .done = model.screen { true } else { false } }
+        await model.scan()
         #expect(model.screen == .done(.updated(transactionHash: String(repeating: "e", count: 64))))
         #expect(service.sendCount == 1)
         #expect(model.signerName == "Banana")
@@ -153,7 +144,7 @@ struct UpdatesFlowTests {
         let passkeys = SoftwarePasskeys()
         let passkey = passkeys.signer()
         let service = MockUpdatesService(
-            scenario: .accountUpdate, mainApprovers: Approvers(cards: [MockChipReader.secp256k1Key], passkeys: [passkey]), delay: .zero
+            scenario: .accountUpdate, mainApprovers: Approvers(cards: [Fixture.infineonKey], passkeys: [passkey]), delay: .zero
         )
         let model = try #require(await flow(service, authenticator: passkeys))
         await model.start()
@@ -201,7 +192,8 @@ struct UpdatesFlowTests {
         let model = try #require(await flow(service))
         await model.start()
         model.pinEntered("1234")
-        await eventually { model.isFailed }
+        await model.scan()
+        #expect(model.isFailed)
         #expect(model.screen == .updating)
         await model.checkAgain()
         #expect(model.screen == .review)
@@ -235,7 +227,8 @@ struct UpdatesFlowTests {
         let update = UpdateFlowModel(row: banana, target: try #require(banana.target), session: list.session, signer: MockChipSigner(delay: .zero), service: service)
         await update.start()
         update.pinEntered("1234")
-        await eventually { if case .done = update.screen { true } else { false } }
+        await update.scan()
+        guard case .done = update.screen else { Issue.record("expected done, got \(update.screen)"); return }
         await list.refresh(cards: cards)
 
         for managed in [true, false] {
@@ -247,7 +240,8 @@ struct UpdatesFlowTests {
             #expect(flow.prepared?.route == .setPolicy(managed: managed))
             #expect(flow.prepared?.call.approvers.cards.map(\.hex) == [k1])
             flow.pinEntered("1234")
-            await eventually { if case .done = flow.screen { true } else { false } }
+            await flow.scan()
+            guard case .done = flow.screen else { Issue.record("expected done, got \(flow.screen)"); return }
             await list.refresh(cards: cards)
             #expect(list.rows.first { $0.address == Self.bananaPocket }?.isManaged == managed)
         }
