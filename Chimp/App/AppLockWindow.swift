@@ -102,7 +102,9 @@ struct AppLockView: View {
                 .foregroundStyle(.chimpOnHeaderPrimary)
                 .padding(.top, ChimpSpacing.xxl)
                 .accessibilityAddTraits(.isHeader)
-            Text("Your bananas are safe on your cards.")
+            Text(kind == .unavailable
+                 ? "Turn on Face ID or a passcode in your iPhone's Settings to open ChimpDAO."
+                 : "Your bananas are safe on your cards.")
                 .chimpFont(.bodyL)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.chimpOnHeaderSecondary)
@@ -123,7 +125,7 @@ struct AppLockView: View {
                 .padding(.top, ChimpSpacing.m)
                 .padding(.bottom, ChimpSpacing.xxl)
             } else {
-                // Pas de biométrie enregistrée : le code de l'iPhone seul (ou plus de code : l'app s'ouvre).
+                // Pas de biométrie enregistrée : le code de l'iPhone seul (ou plus de code : « Unlock » revérifie).
                 ChimpButton(kind == .passcode ? "Use iPhone passcode" : "Unlock", size: .large, isLoading: lock.isAuthenticating) {
                     Task { await lock.unlockWithPasscode() }
                 }

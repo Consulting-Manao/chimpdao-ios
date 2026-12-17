@@ -97,7 +97,7 @@ struct LocalDeviceAuthenticator: DeviceAuthenticator {
 ///   le centre de contrôle rendent l'app inactive sans la quitter ; une signature en cours n'est jamais recouverte.
 /// - Toujours deux moyens d'ouvrir : Face ID (avec repli sur le code) et « Use iPhone passcode » (le code, directement).
 ///   Pas de code propre à l'app.
-/// - Sans code sur l'iPhone, rien ne peut le protéger : l'app s'ouvre, et les graines restent en clair (`FeeKeyStore`).
+/// - Sans code sur l'iPhone (donc sans Face ID), rien ne prouve qui ouvre l'app : elle reste verrouillée et le dit.
 /// Le verrou recouvre l'écran ; il n'interrompt rien de ce qui tourne dessous.
 @Observable
 final class AppLock {
@@ -117,8 +117,7 @@ final class AppLock {
     private(set) var lastFailure: String?
 
     /// Chimp Admin (`CHIMP_ADMIN_APP`, décision de Barth du 2026-10-20) : verrouillée à **chaque ouverture**, avec ou
-    /// sans compte (la clé admin testnet est dans le trousseau de ce téléphone). Sans code sur l'iPhone, elle reste
-    /// verrouillée.
+    /// sans compte (la clé admin testnet est dans le trousseau de ce téléphone).
     let alwaysLocked: Bool
 
     /// `unlocked` : un nouveau verrou pour une session déjà ouverte (changement de réseau), sans redemander Face ID.
@@ -194,17 +193,8 @@ final class AppLock {
             vault.setLocked(false)
             return
         }
-        if authenticator.kind() == .unavailable, alwaysLocked {
-            lastFailure = "This iPhone has no passcode, so Chimp Admin stays locked. Set a passcode in Settings."
-            return
-        }
-        if authenticator.kind() == .unavailable {
-            // Plus de code sur l'iPhone : impossible de vérifier qui ouvre l'app. Celui qui l'a retiré avait l'iPhone
-            // déverrouillé ; l'app s'ouvre, les graines gardées en clair aussi.
-            isLocked = false
-            await vault.open(context: nil)
-            return
-        }
+        // Sans code sur l'iPhone, l'écran de verrouillage demande d'en mettre un.
+        guard authenticator.kind() != .unavailable else { return }
         isAuthenticating = true
         let context = LAContext()
         let result = await authenticate(context)
@@ -215,12 +205,7 @@ final class AppLock {
             isLocked = false
             await vault.open(context: context)
             context.invalidate()
-        case .unavailable where alwaysLocked:
-            lastFailure = "This iPhone has no passcode, so Chimp Admin stays locked. Set a passcode in Settings."
-        case .unavailable:
-            isLocked = false
-            await vault.open(context: nil)
-        case .cancelled:
+        case .cancelled, .unavailable:
             lastFailure = nil
         case .failed(let detail):
             lastFailure = detail

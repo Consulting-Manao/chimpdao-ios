@@ -20,7 +20,6 @@ struct SettingsView: View {
     @State private var isShowingBananaMode = false
     @State private var isSigningRaw = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(AppLock.self) private var lock
     @Environment(\.chimpSwitchNetwork) private var chimpSwitchNetwork
 
     var body: some View {
@@ -34,14 +33,6 @@ struct SettingsView: View {
                         ChimpSettingsRow(title: "Switch account", value: model.accountName) {
                             model.isShowingAccounts = true
                         }
-                    }
-                    .padding(.top, ChimpSpacing.s)
-
-                    // Maquette : « SAFETY » (paranoid mode masqué, session dédiée).
-                    ChimpSectionLabel("Safety")
-                        .padding(.top, ChimpSpacing.sectionGap)
-                    ChimpGroupedBox {
-                        lockRow
                     }
                     .padding(.top, ChimpSpacing.s)
 
@@ -234,28 +225,6 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: Verrou
-
-    /// Le verrou n'est plus un réglage (2026-12-16) : il ouvre aussi la clé du compte de frais. La ligne dit ce qu'il fait.
-    private var lockRow: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(verbatim: Self.lockTitle(lock.kind))
-                .chimpFont(.rowTitle)
-                .foregroundStyle(.chimpTextPrimary)
-            Text(lock.kind == .unavailable
-                 ? "Set a passcode on your iPhone: without one, nothing locks ChimpDAO or your fee account's key."
-                 : "Always on. It also unlocks your fee account's key, kept in this iPhone's Secure Enclave.")
-                .chimpFont(.captionS)
-                .foregroundStyle(.chimpTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, ChimpSpacing.s)
-        .padding(.horizontal, 15)
-        .frame(minHeight: ChimpSize.minimumTouchTarget)
-        .accessibilityElement(children: .combine)
-    }
-
     /// « Sounds » : la tête de Chimpy, à gauche, fait office d'interrupteur (singe joyeux : activés ; singe « chut » : coupés). Toute
     /// la ligne se touche. Pour VoiceOver, c'est un interrupteur : « Sounds, activé ». Le bouton silencieux de l'iPhone
     /// coupe aussi les sons.
@@ -288,16 +257,6 @@ struct SettingsView: View {
         .accessibilityValue(model.soundsEnabled ? Text("On") : Text("Off"))
         .accessibilityHint(Text("Muted when your iPhone is on silent"))
         .accessibilityAddTraits(.isToggle)
-    }
-
-    /// Libellé selon l'iPhone.
-    static func lockTitle(_ kind: DeviceLockKind) -> String {
-        switch kind {
-        case .faceID, .unavailable: String(localized: "Face ID opens the app")
-        case .touchID: String(localized: "Touch ID opens the app")
-        case .opticID: String(localized: "Optic ID opens the app")
-        case .passcode: String(localized: "Your passcode opens the app")
-        }
     }
 
     // MARK: Network

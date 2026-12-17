@@ -64,17 +64,6 @@ struct AppLockTests {
         #expect(!lock.isLocked && face.faceIDRequests == 2)
     }
 
-    @Test("Chimp Admin sans code sur l'iPhone : reste verrouillée")
-    func adminAppNoPasscodeStaysLocked() async {
-        let face = FakeAuthenticator()
-        face.lockKind = .unavailable
-        let session = AppSession(store: InMemoryLocalWalletStore(LocalWallet()), config: .testnet)
-        let lock = AppLock(session: session, authenticator: face, alwaysLocked: true, vault: FeeKeyVault())
-        await lock.didBecomeActive()
-        #expect(lock.isLocked)
-        #expect(lock.lastFailure?.contains("no passcode") == true)
-    }
-
     // MARK: Une session
 
     /// L'histoire d'une session : lancement verrouillé (une demande de graine attend, sans rien montrer), un Face ID ouvre
@@ -120,7 +109,7 @@ struct AppLockTests {
 
         // Revue : retour à l'écran d'accueil pendant que les graines s'ouvrent ; l'ouverture finie après est jetée.
         lock.didEnterBackground()
-        let opening = Task { await vault.open(context: nil) }
+        let opening = Task { await vault.open(context: LAContext()) }
         await Task.yield()
         vault.close(locked: true)
         await opening.value
@@ -226,14 +215,20 @@ struct AppLockTests {
         #expect(lock.isLocked && lock.lastFailure == "-8: Biometry lockout")
     }
 
-    @Test("Plus de code sur l'iPhone : rien ne peut verrouiller, le compte s'ouvre")
+    @Test("Plus de code sur l'iPhone : rien ne prouve qui ouvre l'app, elle reste verrouillée, Chimp Admin comme ChimpDAO")
     func passcodeRemoved() async {
-        let face = FakeAuthenticator()
-        face.lockKind = .unavailable
-        let (lock, _, vault) = make(wallet(), face)
-        await lock.didBecomeActive()
-        #expect(!lock.isLocked && !vault.isLocked)
-        #expect(face.faceIDRequests == 0 && face.passcodeRequests == 0)
+        for alwaysLocked in [false, true] {
+            let face = FakeAuthenticator()
+            face.lockKind = .unavailable
+            let session = AppSession(store: InMemoryLocalWalletStore(wallet()), config: .testnet)
+            let vault = FeeKeyVault()
+            let lock = AppLock(session: session, authenticator: face, alwaysLocked: alwaysLocked, vault: vault)
+            await lock.didBecomeActive()
+            await lock.unlock()
+            await lock.unlockWithPasscode()
+            #expect(lock.isLocked && vault.isLocked && !vault.isOpen)
+            #expect(face.faceIDRequests == 0 && face.passcodeRequests == 0)
+        }
     }
 
     @Test("Écran de verrouillage : bouton biométrique selon l'iPhone, code seul sans biométrie")

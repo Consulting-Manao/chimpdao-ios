@@ -16,8 +16,8 @@ import stellarsdk
 /// Ce qui reste exposé : la graine en mémoire pendant que l'app est ouverte, comme dans tout portefeuille ; et une page
 /// de `chimpdao.xyz` à qui la personne présente sa passkey (voir `FeeKey`). Le solde reste petit par construction.
 ///
-/// **Sans code sur l'iPhone**, l'enclave ne crée pas de clé : la graine est gardée comme avant (en clair dans le
-/// trousseau, `WhenUnlockedThisDeviceOnly`), et scellée au premier déverrouillage une fois un code mis.
+/// Une graine n'est jamais gardée en clair : sans code sur l'iPhone, il n'y a ni passkey ni app ouverte (`AppLock`).
+/// Seules celles d'une version d'avant le sont, scellées au premier déverrouillage.
 /// **Code retiré** : iOS efface la clé de l'enclave ; les chiffrés ne s'ouvrent plus, ils sont oubliés, et la passkey
 /// redonne la graine. Une graine dont la passkey a été retirée du Main est alors perdue avec ce qu'elle tient (au plus
 /// `FeeAccount.keep`).
@@ -35,7 +35,7 @@ nonisolated enum FeeKeyStore {
     struct KeyGone: Error {}
 
     /// Une entrée du trousseau. `address` : celle d'une graine scellée ; `nil` pour une graine en clair (gardée par une
-    /// version d'avant, ou sur un iPhone sans code).
+    /// version d'avant).
     struct Item {
         let main: String
         let data: Data
@@ -80,13 +80,11 @@ nonisolated enum FeeKeyStore {
         return item.address ?? (try? FeeKey.keyPair(seed: item.data).accountId)
     }
 
-    /// Garde la graine, scellée si l'iPhone a un code, en clair sinon. Remplace en place : un ajout raté après un
-    /// effacement laisserait le téléphone sans graine.
+    /// Garde la graine, scellée. Remplace en place : un ajout raté après un effacement laisserait le téléphone sans graine.
     static func save(seed: Data, credential: Data, for main: String) throws {
-        let sealed = try? seal(seed)
         try write(main, values: [
             kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly, kSecAttrGeneric: credential,
-            kSecValueData: sealed ?? seed, kSecAttrLabel: sealed == nil ? "" : try FeeKey.keyPair(seed: seed).accountId,
+            kSecValueData: try seal(seed), kSecAttrLabel: try FeeKey.keyPair(seed: seed).accountId,
         ])
     }
 
@@ -225,9 +223,9 @@ final class FeeKeyVault {
         if !locked { resumeWaiting() }
     }
 
-    /// Déverrouillé par Face ID (ou le code) : `context` est celui qui vient de réussir ; `nil` sans code sur l'iPhone.
+    /// Déverrouillé par Face ID (ou le code) : `context` est celui qui vient de réussir.
     /// Hors du fil principal : si iOS devait redemander Face ID, l'écran ne gèlerait pas.
-    func open(context: LAContext?) async {
+    func open(context: LAContext) async {
         nonisolated(unsafe) let context = context
         let closing = closings
         let opened = await Task.detached { FeeKeyStore.openAll(context: context) }.value

@@ -3456,9 +3456,6 @@
     "Safe" : {
 
     },
-    "Safety" : {
-
-    },
     "Safety net: should never happen." : {
       "comment" : "Catalogue du design system (Debug et Testing uniquement).",
       "extractionState" : "manual"
