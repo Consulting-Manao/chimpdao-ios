@@ -562,7 +562,7 @@ struct MainTabView: View {
 
     private func refillFees(_ state: FeeAccountState) {
         walletPath.append(.prefilledSend(SendPrefill(
-            address: state.address, asset: SendAsset(code: "XLM"), amount: Decimal(state.refill) / 10_000_000, origin: .feeRefill
+            address: state.address, asset: SendAsset(code: "XLM"), amount: Decimal(state.refill) / 10_000_000
         )))
     }
 

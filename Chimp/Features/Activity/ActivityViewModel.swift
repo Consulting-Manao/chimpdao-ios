@@ -693,10 +693,10 @@ final class ActivityViewModel {
         let asset = record.assetCode.flatMap({ SendAsset(code: $0) }).flatMap { $0.isSendable ? $0 : nil }
         switch kind {
         case .sent:
-            return SendPrefill(address: record.to, asset: asset, amount: asset == nil ? nil : record.amount, origin: .payAgain)
+            return SendPrefill(address: record.to, asset: asset, amount: asset == nil ? nil : record.amount)
         case .received:
             guard asset != nil else { return nil }
-            return SendPrefill(address: record.from, asset: asset, amount: record.amount, origin: .sendBack)
+            return SendPrefill(address: record.from, asset: asset, amount: record.amount, isSendBack: true)
         // Une arrivée d'une autre blockchain ne se « renvoie » pas : l'expéditeur est un contrat de Circle.
         case .moved, .cardAdded, .swapped, .deposited, .withdrawn, .takenBack, .arrived:
             return nil
@@ -835,7 +835,7 @@ struct ActivityReceipt: Identifiable, Equatable {
         if let position { return .seePosition(drawerAddress: position) }
         if let swap { return .swapAgain(swap) }
         guard let send else { return nil }
-        return send.origin == .sendBack ? .sendBack(send) : .payAgain(send)
+        return send.isSendBack ? .sendBack(send) : .payAgain(send)
     }
 
     struct Counterparty: Equatable {

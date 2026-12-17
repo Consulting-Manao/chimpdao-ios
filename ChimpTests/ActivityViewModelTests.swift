@@ -278,7 +278,7 @@ extension ActivityViewModelTests {
         #expect(receipt.shortHash == "7b3e…a91f")
         #expect(receipt.total == "\u{2212}$25.00")
         #expect(receipt.stamp == .paid)
-        #expect(receipt.send == SendPrefill(address: Self.maya, asset: .usdc, amount: 25, origin: .payAgain), "Pay again : adresse, actif et montant")
+        #expect(receipt.send == SendPrefill(address: Self.maya, asset: .usdc, amount: 25), "Pay again : adresse, actif et montant")
         #expect(receipt.counterparty == ActivityReceipt.Counterparty(lineID: "to", address: Self.maya))
         #expect(receipt.explorerURL?.absoluteString.hasSuffix(Self.hash) == true)
         #expect(receipt.shareText.hasPrefix("🍌 Swoosh! I just sent 25.00 USDC to GCQF…GXPO with ChimpDAO."))
@@ -306,7 +306,7 @@ extension ActivityViewModelTests {
         let fromActivity = try #require(await receiptModel().receipt(for: record, locale: Self.us))
         #expect(printed == fromActivity)
         #expect(printed.stamp == .paid)
-        #expect(printed.send == SendPrefill(address: Self.maya, asset: .usdc, amount: 25, origin: .payAgain))
+        #expect(printed.send == SendPrefill(address: Self.maya, asset: .usdc, amount: 25))
 
         // La ligne gardée par le téléphone fait foi : elle a son N° une fois la chaîne relue.
         var stored = record
@@ -335,7 +335,7 @@ extension ActivityViewModelTests {
         #expect(receipt.total == "+1,757.5 XLM")
         #expect(receipt.totalTone == .positive)
         #expect(receipt.stamp == .gotIt)
-        #expect(receipt.send == SendPrefill(address: Self.maya, asset: .xlm, amount: Decimal(string: "1757.5")!, origin: .sendBack),
+        #expect(receipt.send == SendPrefill(address: Self.maya, asset: .xlm, amount: Decimal(string: "1757.5")!, isSendBack: true),
                 "Send back : renvoyer à l'expéditeur, même actif et même montant")
         #expect(receipt.counterparty == ActivityReceipt.Counterparty(lineID: "from", address: Self.maya))
         #expect(receipt.number == nil, "Ledger encore inconnu : pas de N°")
@@ -381,7 +381,7 @@ extension ActivityViewModelTests {
         let received = try #require(model.receipt(for: Self.transfer("e", Self.maya, Self.main, "EURC", "3", Self.at(0, 9)), locale: Self.us))
         #expect(received.send == nil)
         let sent = try #require(model.receipt(for: Self.transfer("f", Self.main, Self.maya, "EURC", "3", Self.at(0, 9)), locale: Self.us))
-        #expect(sent.send == SendPrefill(address: Self.maya, origin: .payAgain))
+        #expect(sent.send == SendPrefill(address: Self.maya))
     }
 }
 

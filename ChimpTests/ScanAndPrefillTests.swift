@@ -13,7 +13,7 @@ struct ScanAndPrefillTests {
 
     @Test("Adresse seule : G, M (memo ID dedans) ou C ; espaces autour ignorés")
     func plainAddresses() throws {
-        #expect(try ScannedCodeParser.parse(" \(maya)\n", rules: rules).get() == SendPrefill(address: maya, origin: .scan))
+        #expect(try ScannedCodeParser.parse(" \(maya)\n", rules: rules).get() == SendPrefill(address: maya))
         let muxed = try ScannedCodeParser.parse(MockSendService.exchangeMuxedAddress, rules: rules).get()
         #expect(muxed.address == MockSendService.exchangeMuxedAddress)
         let contract = try ScannedCodeParser.parse(MockReceiveDataSource.mainAddress, rules: rules).get()
@@ -35,7 +35,7 @@ struct ScanAndPrefillTests {
     func payLinkXLM() throws {
         let link = "web+stellar:pay?destination=\(maya)&amount=12.5&\(testnet)"
         #expect(try ScannedCodeParser.parse(link, rules: rules).get()
-            == SendPrefill(address: maya, asset: .xlm, amount: Decimal(string: "12.5")!, origin: .scan))
+            == SendPrefill(address: maya, asset: .xlm, amount: Decimal(string: "12.5")!))
         // Schéma en majuscules, sans montant.
         let noAmount = try ScannedCodeParser.parse("WEB+STELLAR:pay?destination=\(maya)&\(testnet)", rules: rules).get()
         #expect(noAmount.amount == nil)
@@ -47,7 +47,7 @@ struct ScanAndPrefillTests {
         let issuer = ChimpNetworkConfig.testnet.usdcIssuer
         let link = "web+stellar:pay?destination=\(maya)&amount=5&asset_code=USDC&asset_issuer=\(issuer)&memo=1234567890&memo_type=MEMO_ID&\(testnet)"
         #expect(try ScannedCodeParser.parse(link, rules: rules).get()
-            == SendPrefill(address: maya, memoID: 1_234_567_890, asset: .usdc, amount: 5, origin: .scan))
+            == SendPrefill(address: maya, memoID: 1_234_567_890, asset: .usdc, amount: 5))
         let otherIssuer = "web+stellar:pay?destination=\(maya)&asset_code=USDC&asset_issuer=\(maya)&\(testnet)"
         #expect(ScannedCodeParser.parse(otherIssuer, rules: rules) == .failure(.unsupportedAsset("USDC")))
         let eurc = "web+stellar:pay?destination=\(maya)&asset_code=EURC&asset_issuer=\(issuer)&\(testnet)"
@@ -73,14 +73,14 @@ struct ScanAndPrefillTests {
     @Test("Prérempli : adresse en C1, actif et montant pour C2 ; un montant que le pavé ne sait pas taper est ignoré")
     func applyPrefill() {
         let model = SendFlowModel(service: MockSendService(delay: .zero))
-        model.apply(SendPrefill(address: maya, asset: .xlm, amount: Decimal(string: "1757.5")!, origin: .payAgain))
+        model.apply(SendPrefill(address: maya, asset: .xlm, amount: Decimal(string: "1757.5")!))
         #expect(model.addressText == maya)
         #expect(model.asset == .xlm)
         #expect(model.amount.value == Decimal(string: "1757.5")!)
         #expect(!model.isSendingBack)
 
         let tooPrecise = SendFlowModel(service: MockSendService(delay: .zero))
-        tooPrecise.apply(SendPrefill(address: maya, asset: .usdc, amount: Decimal(string: "0.1234567")!, origin: .payAgain))
+        tooPrecise.apply(SendPrefill(address: maya, asset: .usdc, amount: Decimal(string: "0.1234567")!))
         #expect(tooPrecise.asset == .usdc)
         #expect(tooPrecise.amount.isEmpty, "Jamais arrondi : à taper en C2")
     }
@@ -88,7 +88,7 @@ struct ScanAndPrefillTests {
     @Test("Send back : Chimpy prévient tant que l'adresse n'a pas changé")
     func sendBackWarning() {
         let model = SendFlowModel(service: MockSendService(delay: .zero))
-        model.apply(SendPrefill(address: maya, asset: .usdc, amount: 25, origin: .sendBack))
+        model.apply(SendPrefill(address: maya, asset: .usdc, amount: 25, isSendBack: true))
         #expect(model.isSendingBack)
         model.addressText = MockSendService.tomAddress
         #expect(!model.isSendingBack)
@@ -132,7 +132,7 @@ struct ScanAndPrefillTests {
         for _ in 0..<300 where model.sendAgainPrefill == nil {
             try? await Task.sleep(for: .milliseconds(10))
         }
-        #expect(model.sendAgainPrefill == SendPrefill(address: maya, asset: .usdc, amount: 25, origin: .payAgain))
+        #expect(model.sendAgainPrefill == SendPrefill(address: maya, asset: .usdc, amount: 25))
         if case .finished(.sent(let receipt)) = model.signingStage {
             #expect(receipt.activityRecord.from == MockReceiveDataSource.mainAddress, "Reçu de C9 : parti de Main")
             #expect(receipt.activityRecord.to == maya)

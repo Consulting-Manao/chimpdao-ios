@@ -22,9 +22,9 @@ struct ReceiptAgainTests {
         }
 
         guard case .payAgain(let pay)? = try again(.paid) else { Issue.record("envoi : pas « Pay again »"); return }
-        #expect(pay.origin == .payAgain)
+        #expect(!pay.isSendBack)
         guard case .sendBack(let back)? = try again(.gotIt) else { Issue.record("reçu : pas « Send back »"); return }
-        #expect(back.origin == .sendBack)
+        #expect(back.isSendBack)
         guard case .swapAgain? = try again(.swapped) else { Issue.record("swap : pas « Swap again »"); return }
         #expect(try again(.moved) == nil)
         if receipts.contains(where: { $0.stamp == .newCard }) { #expect(try again(.newCard) == nil) }
@@ -32,8 +32,8 @@ struct ReceiptAgainTests {
 
     @Test("Activity : Pay again et Send back ouvrent Envoyer (jamais Swap), Swap again ouvre Swap (jamais Envoyer)")
     func activityRouting() {
-        let send = SendPrefill(address: MockSendService.mayaAddress, asset: .xlm, amount: 5, origin: .payAgain)
-        let back = SendPrefill(address: MockSendService.mayaAddress, asset: .usdc, amount: 2, origin: .sendBack)
+        let send = SendPrefill(address: MockSendService.mayaAddress, asset: .xlm, amount: 5)
+        let back = SendPrefill(address: MockSendService.mayaAddress, asset: .usdc, amount: 2, isSendBack: true)
         let swap = SwapPrefill(drawerAddress: MockReceiveDataSource.mainAddress, given: .xlm, received: .usdc, amount: 400)
         #expect(ReceiptAgain.payAgain(send).sendPrefill == send)
         #expect(ReceiptAgain.payAgain(send).swapPrefill == nil)
@@ -59,13 +59,13 @@ struct ReceiptAgainTests {
         model.onSendAgain = { relaunched.append($0) }
 
         model.receiptAgain(.swapAgain(SwapPrefill(drawerAddress: MockReceiveDataSource.mainAddress, given: .xlm, received: .usdc, amount: 1)))
-        model.receiptAgain(.sendBack(SendPrefill(address: MockSendService.mayaAddress, asset: .xlm, amount: 1, origin: .sendBack)))
+        model.receiptAgain(.sendBack(SendPrefill(address: MockSendService.mayaAddress, asset: .xlm, amount: 1, isSendBack: true)))
         try? await Task.sleep(for: .milliseconds(500))
         #expect(relaunched.isEmpty, "Un reçu d'envoi ne lance ni un swap ni un renvoi")
 
-        model.receiptAgain(.payAgain(SendPrefill(address: MockSendService.mayaAddress, asset: .usdc, amount: 25, origin: .payAgain)))
+        model.receiptAgain(.payAgain(SendPrefill(address: MockSendService.mayaAddress, asset: .usdc, amount: 25)))
         await waitUntil { !relaunched.isEmpty }
-        #expect(relaunched == [SendPrefill(address: MockSendService.mayaAddress, asset: .usdc, amount: 25, origin: .payAgain)])
+        #expect(relaunched == [SendPrefill(address: MockSendService.mayaAddress, asset: .usdc, amount: 25)])
     }
 
     @Test("Reçu de E5 (après un swap) : seul Swap again relance le swap, avec le swap du reçu")
@@ -75,8 +75,8 @@ struct ReceiptAgainTests {
         model.onSwapAgain = { relaunched.append($0) }
         let swap = SwapPrefill(drawerAddress: MockReceiveDataSource.mainAddress, given: .xlm, received: .usdc, amount: 400)
 
-        model.receiptAgain(.payAgain(SendPrefill(address: MockSendService.mayaAddress, asset: .xlm, amount: 1, origin: .payAgain)))
-        model.receiptAgain(.sendBack(SendPrefill(address: MockSendService.mayaAddress, asset: .xlm, amount: 1, origin: .sendBack)))
+        model.receiptAgain(.payAgain(SendPrefill(address: MockSendService.mayaAddress, asset: .xlm, amount: 1)))
+        model.receiptAgain(.sendBack(SendPrefill(address: MockSendService.mayaAddress, asset: .xlm, amount: 1, isSendBack: true)))
         #expect(relaunched.isEmpty, "Un reçu de swap ne lance pas Envoyer")
 
         model.receiptAgain(.swapAgain(swap))

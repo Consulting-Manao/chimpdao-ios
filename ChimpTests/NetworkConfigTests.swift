@@ -104,7 +104,7 @@ struct NetworkConfigTests {
         #expect(swapAgain.isOffered(.all) && !swapAgain.isOffered(.none))
         #expect(ReceiptAgain.seePosition(drawerAddress: "C").isOffered(.all))
         #expect(!ReceiptAgain.seePosition(drawerAddress: "C").isOffered(.none))
-        let payAgain = ReceiptAgain.payAgain(SendPrefill(address: MockSendService.mayaAddress, asset: .xlm, amount: 1, origin: .payAgain))
+        let payAgain = ReceiptAgain.payAgain(SendPrefill(address: MockSendService.mayaAddress, asset: .xlm, amount: 1))
         #expect(payAgain.isOffered(.none), "Envoyer existe sur tous les réseaux")
     }
 

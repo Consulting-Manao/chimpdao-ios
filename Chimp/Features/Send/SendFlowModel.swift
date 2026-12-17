@@ -230,16 +230,15 @@ final class SendFlowModel {
         if let value = prefill.amount, value > 0, value == value.truncated(to: asset.maxFractionDigits) {
             setAmount(value)
         }
-        prefillOrigin = prefill.origin
+        prefillSendsBack = prefill.isSendBack
         prefilledAddress = addressText
     }
 
-    /// D'où vient le préremplissage, tant que l'adresse n'a pas été changée.
-    private var prefillOrigin: SendPrefill.Origin?
+    private var prefillSendsBack = false
     private var prefilledAddress: String?
 
     /// « Send back » d'un paiement reçu, adresse inchangée : Chimpy prévient en C1 qu'un exchange peut ne pas le reconnaître.
-    var isSendingBack: Bool { prefillOrigin == .sendBack && addressText == prefilledAddress }
+    var isSendingBack: Bool { prefillSendsBack && addressText == prefilledAddress }
 
     // MARK: C1 · Code QR
 
@@ -831,7 +830,7 @@ final class SendFlowModel {
     var sendAgainPrefill: SendPrefill? {
         guard !isMove, case .finished(.sent(let receipt)) = signingStage else { return nil }
         let summary = receipt.summary
-        return SendPrefill(address: summary.recipientAddress, asset: summary.asset, amount: summary.amount, origin: .payAgain)
+        return SendPrefill(address: summary.recipientAddress, asset: summary.asset, amount: summary.amount)
     }
 
     /// Le bouton du reçu de C9 : seul « Pay again » relance Envoyer ; toute autre action est ignorée ici.

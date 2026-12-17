@@ -53,7 +53,7 @@ enum ScannedCodeParser {
         }
         switch StellarAddressParser.parse(trimmed) {
         case .success(let recipient)?:
-            return .success(SendPrefill(address: recipient.address, origin: .scan))
+            return .success(SendPrefill(address: recipient.address))
         case .failure(.notStellar)?, nil:
             return .failure(.notAPaymentCode)
         case .failure(let issue)?:
@@ -115,6 +115,6 @@ enum ScannedCodeParser {
             amount = value
         }
 
-        return .success(SendPrefill(address: recipient.address, memoID: memoID, asset: asset, amount: amount, origin: .scan))
+        return .success(SendPrefill(address: recipient.address, memoID: memoID, asset: asset, amount: amount))
     }
 }
