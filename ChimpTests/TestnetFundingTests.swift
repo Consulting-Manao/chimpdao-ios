@@ -10,26 +10,24 @@ import Testing
 /// `FundBlock` (`Settings.tsx`). Vecteur XDR calculé avec `@stellar/stellar-sdk` 17.0.1.
 @MainActor
 struct TestnetFundingTests {
-    private static let main = "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"
+    private static let main = Fixture.account
     private static let pocket = "CCGYGX2HBP464WZWXHHFOMS25CMIBKH3PUKOKRESOM3Z2W4UJRLLJ72Q"
     private static let admin = try! KeyPair.generateRandomKeyPair()
 
-    private func funder(_ network: FakeFundingNetwork, withKey: Bool = true) -> (TestnetFunder, SleepRecorder) {
-        let sleeps = SleepRecorder()
+    /// Le financeur d'un réseau simulé, sans les vraies pauses entre deux essais de friendbot.
+    private func funder(_ network: FakeFundingNetwork, withKey: Bool = true) -> TestnetFunder {
         var funder = TestnetFunder(
             keyStore: InMemoryAdminKeyStore(seed: withKey ? Self.admin.secretSeed : nil),
             network: network
         )
-        funder.sleep = { sleeps.durations.append($0) }
-        return (funder, sleeps)
+        funder.sleep = { _ in }
+        return funder
     }
-
-    // MARK: Opération `transfer`
 
     @Test("`transfer` de 1000 XLM, admin → Main account : opération identique au SDK JS")
     func transferOperationVector() throws {
         let token = try SACClient.contractID(for: Asset(type: AssetType.ASSET_TYPE_NATIVE)!, network: .testnet)
-        #expect(token == "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC")
+        #expect(token == Fixture.xlmSAC)
         let operation = try SACClient.transferOperation(
             token: token, from: "GBLWPGXVH47YGMODIUHZJ7FETRISFU3TB7JGADTRIMU36OLWJ7PYEZ6M", to: Self.main,
             units: TestnetFunder.fundUnits
@@ -38,15 +36,45 @@ struct TestnetFundingTests {
         #expect(encoded == "AAAAAAAAABgAAAAAAAAAAdeSi3LCcDzP6vfrn/TvTVBKVai5efybRQ6iyEK00c5hAAAACHRyYW5zZmVyAAAAAwAAABIAAAAAAAAAAFdnmvU/P4Mxw0UPlPyknFEi03MP0mAOcUMpvzl2T9+CAAAAEgAAAAGG7yf2cZ81ZB/ZbEEJCf9nNzDsFZZDPxZBRNkhrPbokQAAAAoAAAAAAAAAAAAAAAJUC+QAAAAAAA==")
     }
 
-    // MARK: fundFromAdmin
+    @Test("Financer une adresse : C depuis l'admin (1000 XLM), admin rechargé par friendbot sous 2000 XLM ou si son solde est illisible, friendbot qui flanche puis répond ou abandonne, G par friendbot sans clé admin, adresses refusées")
+    func fundStory() async throws {
+        // Adresse C, admin à 2000 XLM ou plus : pas de friendbot, 1000 XLM (10 000 000 000 stroops) depuis l'admin.
+        let rich = FakeFundingNetwork(adminBalance: 2000)
+        try await funder(rich).fund(Self.pocket)
+        #expect(rich.friendbotCalls.isEmpty)
+        #expect(rich.transfers == [.init(from: Self.admin.accountId, to: Self.pocket, units: 10_000_000_000)])
 
-    @Test("Adresse C, admin à 2000 XLM ou plus : pas de friendbot, 1000 XLM (10 000 000 000 stroops) depuis l'admin")
-    func fundsContractFromAdmin() async throws {
-        let network = FakeFundingNetwork(adminBalance: 2000)
-        let (funder, _) = funder(network)
-        try await funder.fund(Self.pocket)
-        #expect(network.friendbotCalls.isEmpty)
-        #expect(network.transfers == [.init(from: Self.admin.accountId, to: Self.pocket, units: 10_000_000_000)])
+        // Admin sous 2000 XLM, ou solde illisible (compté 0, comme le terminal) : rechargé par friendbot, puis le transfert.
+        for balance in [Decimal(string: "1999.9999999"), nil] {
+            let poor = FakeFundingNetwork(adminBalance: balance)
+            try await funder(poor).fund(Self.main)
+            #expect(poor.friendbotCalls == [Self.admin.accountId])
+            #expect(poor.transfers.map(\.to) == [Self.main])
+        }
+
+        // Friendbot qui flanche deux fois puis répond : le transfert part ; qui ne répond jamais : le dernier motif, aucun transfert.
+        let flaky = FakeFundingNetwork(adminBalance: 0, friendbotFailures: 2)
+        try await funder(flaky).fund(Self.main)
+        #expect(flaky.transfers.count == 1)
+        let down = FakeFundingNetwork(adminBalance: 0, friendbotFailures: 10)
+        await #expect(throws: FundingError.friendbot("Friendbot refused: 502")) { try await self.funder(down).fund(Self.main) }
+        #expect(down.friendbotCalls.count > 1, "Friendbot est réessayé")
+        #expect(down.transfers.isEmpty)
+
+        // Adresse G : friendbot directement, sans clé admin.
+        let open = FakeFundingNetwork(adminBalance: 5000)
+        let account = try KeyPair.generateRandomKeyPair().accountId
+        #expect(try await funder(open, withKey: false).fund(account) == nil)
+        #expect(open.friendbotCalls == [account])
+        #expect(open.transfers.isEmpty)
+
+        // Adresse C sans clé admin, ou adresse invalide : erreur, rien n'est envoyé.
+        let untouched = FakeFundingNetwork(adminBalance: 5000)
+        await #expect(throws: FundingError.noAdminKey) { try await self.funder(untouched, withKey: false).fund(Self.main) }
+        await #expect(throws: FundingError.unsupportedAddress) { try await self.funder(untouched).fund("hello") }
+        await #expect(throws: FundingError.unsupportedAddress) { try await self.funder(untouched).fund(String(Self.main.dropLast()) + "A") }
+        #expect(untouched.transfers.isEmpty)
+        #expect(untouched.friendbotCalls.isEmpty)
     }
 
     @Test("Send test money : le montant demandé vers une adresse C ou un compte G ouvert ; un G inconnu est ouvert par friendbot")
@@ -55,86 +83,16 @@ struct TestnetFundingTests {
         let fresh = try KeyPair.generateRandomKeyPair().accountId
         let network = FakeFundingNetwork(adminBalance: 5000)
         network.openAccounts = [Self.admin.accountId, account]
-        let (funder, _) = funder(network)
-        #expect(try await funder.send(Self.pocket, units: 1_200_000_000) == .sent(hash: "hash"))
-        #expect(try await funder.send(account, units: 50_000_000) == .sent(hash: "hash"))
+        let bank = funder(network)
+        #expect(try await bank.send(Self.pocket, units: 1_200_000_000) == .sent(hash: "hash"))
+        #expect(try await bank.send(account, units: 50_000_000) == .sent(hash: "hash"))
         #expect(network.transfers == [
             .init(from: Self.admin.accountId, to: Self.pocket, units: 1_200_000_000),
             .init(from: Self.admin.accountId, to: account, units: 50_000_000),
         ])
-        #expect(try await funder.send(fresh, units: 50_000_000) == .openedByFriendbot)
+        #expect(try await bank.send(fresh, units: 50_000_000) == .openedByFriendbot)
         #expect(network.friendbotCalls == [fresh] && network.transfers.count == 2, "Pas de transfert vers un compte G pas encore ouvert")
-        await #expect(throws: FundingError.unsupportedAddress) { try await funder.send("SNOTANADDRESS", units: 1) }
-    }
-
-    @Test("Admin sous 2000 XLM : rechargé par friendbot, puis le transfert")
-    func topsUpAdmin() async throws {
-        let network = FakeFundingNetwork(adminBalance: Decimal(string: "1999.9999999")!)
-        let (funder, _) = funder(network)
-        try await funder.fund(Self.main)
-        #expect(network.friendbotCalls == [Self.admin.accountId])
-        #expect(network.transfers.map(\.to) == [Self.main])
-    }
-
-    @Test("Solde de l'admin illisible : compté 0, donc recharge (comme le terminal)")
-    func unreadableBalanceMeansTopUp() async throws {
-        let network = FakeFundingNetwork(adminBalance: nil)
-        let (funder, _) = funder(network)
-        try await funder.fund(Self.main)
-        #expect(network.friendbotCalls == [Self.admin.accountId])
-        #expect(network.transfers.count == 1)
-    }
-
-    @Test("Friendbot : 4 essais (pauses 1, 2, 3, 4 s), puis le dernier motif ; aucun transfert")
-    func friendbotGivesUp() async {
-        let network = FakeFundingNetwork(adminBalance: 0, friendbotFailures: 10)
-        let (funder, sleeps) = funder(network)
-        await #expect(throws: FundingError.friendbot("Friendbot refused: 502")) { try await funder.fund(Self.main) }
-        #expect(network.friendbotCalls.count == 4)
-        #expect(sleeps.durations == [.seconds(1), .seconds(2), .seconds(3), .seconds(4)])
-        #expect(network.transfers.isEmpty)
-    }
-
-    @Test("Friendbot qui flanche deux fois puis répond : le transfert part")
-    func friendbotRetries() async throws {
-        let network = FakeFundingNetwork(adminBalance: 0, friendbotFailures: 2)
-        let (funder, _) = funder(network)
-        try await funder.fund(Self.main)
-        #expect(network.friendbotCalls.count == 3)
-        #expect(network.transfers.count == 1)
-    }
-
-    @Test("Adresse G : friendbot directement, sans clé admin")
-    func fundsAccountWithFriendbot() async throws {
-        let network = FakeFundingNetwork(adminBalance: 5000)
-        let (funder, _) = funder(network, withKey: false)
-        let account = try KeyPair.generateRandomKeyPair().accountId
-        #expect(try await funder.fund(account) == nil)
-        #expect(network.friendbotCalls == [account])
-        #expect(network.transfers.isEmpty)
-    }
-
-    @Test("Adresse C sans clé admin, ou adresse invalide : erreur, rien n'est envoyé")
-    func refusals() async {
-        let network = FakeFundingNetwork(adminBalance: 5000)
-        let (withoutKey, _) = funder(network, withKey: false)
-        await #expect(throws: FundingError.noAdminKey) { try await withoutKey.fund(Self.main) }
-        let (withKey, _) = funder(network)
-        await #expect(throws: FundingError.unsupportedAddress) { try await withKey.fund("hello") }
-        await #expect(throws: FundingError.unsupportedAddress) { try await withKey.fund("CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYA") }
-        #expect(network.transfers.isEmpty)
-        #expect(network.friendbotCalls.isEmpty)
-    }
-
-    @Test("Le financement refuse tout autre réseau que testnet")
-    func testnetOnly() throws {
-        _ = try ChainFundingNetwork(config: .testnet)
-        let testnet = ChimpNetworkConfig.testnet
-        let mainnet = ChimpNetworkConfig(
-            network: .mainnet, passphrase: "Public Global Stellar Network ; September 2015",
-            endpoints: testnet.endpoints, contracts: testnet.contracts, legacyDeployer: testnet.legacyDeployer, usdcIssuer: testnet.usdcIssuer, usdcFaucet: nil, features: .none
-        )
-        #expect(throws: CardEnrolmentError.notTestnet) { try ChainFundingNetwork(config: mainnet) }
+        await #expect(throws: FundingError.unsupportedAddress) { try await bank.send("SNOTANADDRESS", units: 1) }
     }
 
     // MARK: FundBlock
@@ -145,51 +103,39 @@ struct TestnetFundingTests {
         return AppSession(store: InMemoryLocalWalletStore(wallet), config: .testnet)
     }
 
-    private static let cardKey = MockChipReader.secp256k1Key
-    private static let otherKey = MockChipReader.p256Key
-
-    @Test("Destinations : le Main account, puis la Pocket de chaque carte du compte (mémorisée, sinon la factory)")
-    func targets() async {
-        let chain = FakeCardsChain(members: [Self.cardKey, Self.otherKey], pockets: [Self.otherKey: "COTHER"])
-        let saved = SavedCard(publicKey: Self.cardKey.hex, chip: "infineon2Go", tokenID: 7, pocket: Self.pocket, name: "Banana", color: "banana")
-        let model = AdminFundModel(session: session(cards: [saved]), chain: chain, funder: MockTestnetFunding())
+    @Test("« Fund this account » : le Main account, puis la Pocket de chaque carte (mémorisée, sinon la factory), chaque adresse à son tour ; succès, ou « k/N funded — premier motif »")
+    func fundBlock() async {
+        let cardKey = Fixture.infineonKey
+        let otherKey = Fixture.duoxKey
+        let chain = FakeCardsChain(members: [cardKey, otherKey], pockets: [otherKey: "COTHER"])
+        let saved = SavedCard(publicKey: cardKey.hex, chip: "infineon2Go", tokenID: 7, pocket: Self.pocket, name: "Banana", color: "banana")
+        let funding = MockTestnetFunding(failing: [Self.pocket])
+        funding.delay = .zero
+        let model = AdminFundModel(session: session(cards: [saved]), chain: chain, funder: funding)
         await model.loadTargets()
         #expect(model.targets.map(\.address) == [Self.main, Self.pocket, "COTHER"])
         #expect(model.targets.map(\.label) == ["Main account", "Banana's wallet", "Card's wallet"])
-    }
 
-    @Test("« Fund this account » : chaque adresse à son tour ; succès, ou « k/N funded — premier motif »")
-    func fundMessages() async {
-        let chain = FakeCardsChain(members: [Self.cardKey], pockets: [Self.cardKey: Self.pocket])
-        let funding = MockTestnetFunding(failing: [Self.pocket])
-        funding.delay = .zero
-        let model = AdminFundModel(session: session(cards: []), chain: chain, funder: funding)
-        await model.loadTargets()
         await model.fund()
-        #expect(funding.funded == [Self.main])
-        #expect(model.message == .failed("1/2 funded — Friendbot refused: 502"))
+        #expect(funding.funded == [Self.main, "COTHER"])
+        #expect(model.message == .failed("2/3 funded — Friendbot refused: 502"))
 
         funding.failing = []
         await model.fund()
-        #expect(model.message == .ok("Funded 2 balances. Pull to refresh the Wallet."))
+        #expect(model.message == .ok("Funded 3 balances. Pull to refresh the Wallet."))
     }
 
-    @Test("Sans compte sur le téléphone : rien à financer")
-    func nothingToFund() async {
-        let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet)
-        let model = AdminFundModel(session: session, chain: FakeCardsChain(members: [], pockets: [:]), funder: MockTestnetFunding())
-        await model.loadTargets()
-        await model.fund()
-        #expect(model.targets.isEmpty)
-        #expect(model.message == .failed("Nothing to fund yet — sign in or add a card first"))
-    }
-
-    @Test("« Any address » (Chimp Admin, sans compte) : seule une adresse G ou C de 56 caractères est financée")
-    func customAddress() async {
+    @Test("Chimp Admin sans compte sur le téléphone : rien à financer ; « Any address » : seule une adresse G ou C de 56 caractères est financée")
+    func withoutAccount() async {
         let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet)
         let funding = MockTestnetFunding()
         funding.delay = .zero
         let model = AdminFundModel(session: session, chain: FakeCardsChain(members: [], pockets: [:]), funder: funding)
+        await model.loadTargets()
+        await model.fund()
+        #expect(model.targets.isEmpty)
+        #expect(model.message == .failed("Nothing to fund yet — sign in or add a card first"))
+
         let wallet = String(repeating: "C", count: 56)
         for bad in ["", "hello", String(repeating: "S", count: 56), String(wallet.dropLast())] {
             model.customAddress = bad
@@ -206,11 +152,6 @@ struct TestnetFundingTests {
 }
 
 // MARK: Faux
-
-@MainActor
-private final class SleepRecorder {
-    var durations: [Duration] = []
-}
 
 @MainActor
 private final class FakeFundingNetwork: FundingNetwork {

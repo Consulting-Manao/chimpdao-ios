@@ -45,7 +45,7 @@ struct AdminAppTests {
         #expect(AdminSession.xlmText(Decimal(string: "12.567")!, locale: Locale(identifier: "en_US")) == "12.56")
     }
 
-    @Test("Money : adresse G ou C de 56 caractères, montant de 1 à 1000 XLM ; envoi exact, solde relu ensuite")
+    @Test("Money : adresse G ou C de 56 caractères, montant de 1 à 1000 XLM ; envoi exact, solde relu ensuite ; sans testnet, jamais de faux envoi")
     func sendTestMoney() async {
         let funder = MockTestnetFunding()
         funder.delay = .zero
@@ -71,14 +71,13 @@ struct AdminAppTests {
         await model.send()
         guard case .failed = model.message else { Issue.record("expected failure"); return }
         #expect(refreshed == 1)
-    }
 
-    @Test("Money : sans testnet joignable, jamais de faux envoi")
-    func noFunder() async {
-        let model = AdminMoneyModel(funder: nil)
-        model.address = String(repeating: "G", count: 56)
-        await model.send()
-        #expect(model.message == .failed("Stellar testnet isn't available in this build."))
+        // Sans testnet joignable, jamais de faux envoi.
+        let offline = AdminMoneyModel(funder: nil)
+        offline.address = String(repeating: "G", count: 56)
+        offline.amountText = "1"
+        await offline.send()
+        #expect(offline.message == .failed("Stellar testnet isn't available in this build."))
     }
 
     private func entry(until ledger: UInt32) -> ContractLifetime.Entry {

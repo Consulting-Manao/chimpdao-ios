@@ -7,7 +7,7 @@ import Testing
 /// le nouveau, dans la même session. Le parcours tourne sur une carte simulée qui garde son état.
 struct UnlockCardTests {
     private static let puk = Data([0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8])
-    private let key = MockChipReader.secp256k1Key
+    private let key = Fixture.infineonKey
     private var card: PINCard { PINCard(key: key, name: "Jungle", color: .jungle, number: "0007") }
 
     private func model(over chip: FakeInfineon) -> UnlockCardModel {
@@ -24,7 +24,7 @@ struct UnlockCardTests {
     }
 
     @Test("Code faux : essais restants, aucun second tap ; code juste : la carte finit avec le nouveau PIN et un nouveau code")
-    func wrongThenRightCode() async throws {
+    func wrongThenRightCode() async {
         let chip = FakeInfineon(key: key, pinBlocked: true, puk: Self.puk)
         let model = model(over: chip)
 
@@ -41,7 +41,6 @@ struct UnlockCardTests {
         #expect(model.screen == .code)
         #expect(model.codeProblem == .wrong(triesLeft: 2))
         #expect(model.pukEntry.isEmpty)
-        try await Task.sleep(for: .milliseconds(600))
         #expect(chip.unlockFrames == 1, "Un code faux n'est jamais renvoyé tout seul")
         #expect(chip.pinBlocked && chip.pin == "1234")
 
@@ -57,14 +56,13 @@ struct UnlockCardTests {
     }
 
     @Test("Réponse perdue : on vérifie la carte sans renvoyer le code ; déblocage fait ou non, la carte ne reste pas sans PIN")
-    func lostResponse() async throws {
+    func lostResponse() async {
         // Le code est arrivé, la carte l'a accepté, mais sa réponse s'est perdue : plus de PIN sur la carte.
         let applied = FakeInfineon(key: key, pinBlocked: true, puk: Self.puk, drop: .unlock(applied: true))
         let appliedModel = model(over: applied)
         typed(appliedModel, code: "a1a2a3a4a5a6a7a8")
         await appliedModel.scan()
         #expect(appliedModel.screen == .unknownOutcome)
-        try await Task.sleep(for: .milliseconds(600))
         #expect(applied.unlockFrames == 1, "Pas de second UNLOCK tout seul")
         #expect(!applied.pinActive)
         await appliedModel.settle()

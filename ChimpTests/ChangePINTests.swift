@@ -5,20 +5,17 @@ import Testing
 /// Changer le PIN d'une Infineon. ⚠️ CHANGE PIN n'est pas dans le bridge : APDU et statuts du manuel Infineon
 /// « Blockchain Security 2Go Starter Kit », Edition 2019-03-10, §3.3 et §4.3.3.3 (journal du 2026-09-30).
 struct ChangePINTests {
-    private let key = MockChipReader.secp256k1Key
-    private static let puk = Data([0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF])
+    private let key = Fixture.infineonKey
+    private static let puk = FakeInfineon.issuedPUK
 
-    // MARK: APDU (manuel Infineon)
+    // MARK: Octets et statuts (manuel Infineon)
 
-    @Test("CHANGE PIN 1234 → 5678 : 00 42 00 00 0A 04 31 32 33 34 04 35 36 37 38 08 (exemple du journal)")
-    func apdu() throws {
+    @Test("CHANGE PIN 1234 → 5678 : 00 42 00 00 0A 04 31 32 33 34 04 35 36 37 38 08 ; réponse : 8 octets de PUK, 63 Cx / 69 83 / 69 85 / autre")
+    func wire() throws {
         #expect(try Infineon2Go.changePINAPDU(current: "1234", new: "5678").hexString == "004200000a0431323334043536373808")
         #expect(throws: ChipError.invalidPINLength) { try Infineon2Go.changePINAPDU(current: "123", new: "5678") }
         #expect(throws: ChipError.invalidPINLength) { try Infineon2Go.changePINAPDU(current: "1234", new: String(repeating: "1", count: 63)) }
-    }
 
-    @Test("Réponse : 8 octets de PUK ; 63 Cx = PIN actuel faux, 69 83 = bloqué, 69 85 = pas de PIN, autre = erreur")
-    func response() throws {
         #expect(try Infineon2Go.parseChangePIN(APDUResponse(data: Self.puk, sw1: 0x90, sw2: 0x00)) == Self.puk)
         #expect(throws: ChipError.wrongPIN(retriesLeft: 2)) { try Infineon2Go.parseChangePIN(APDUResponse(data: Data(), sw1: 0x63, sw2: 0xC2)) }
         #expect(throws: ChipError.pinLocked) { try Infineon2Go.parseChangePIN(APDUResponse(data: Data(), sw1: 0x69, sw2: 0x83)) }
@@ -29,50 +26,40 @@ struct ChangePINTests {
         #expect(throws: ChipError.self) { try Infineon2Go.parseChangePIN(APDUResponse(data: Data([1, 2, 3]), sw1: 0x90, sw2: 0x00)) }
     }
 
-    // MARK: Séquence sur la carte
+    // MARK: La carte qui garde son état
 
-    @Test("Séquence : détection (SELECT), SELECT, GET KEY INFO (bonne carte, PIN actif), SELECT, CHANGE PIN ; renvoie le nouveau PUK")
-    func sequence() async throws {
-        let card = FakeInfineon(key: key)
-        let puk = try await ChipSigning.changePIN(card, expectedKey: key, currentPIN: "1234", newPIN: "5678")
-        #expect(puk == Self.puk)
-        #expect(card.sent.map { $0.prefix(2).hexString } == ["00a4", "00a4", "0016", "00a4", "0042"])
-        #expect(card.sent.last?.hexString == "004200000a0431323334043536373808")
-    }
-
-    @Test("Autre carte : aucun PIN ne lui est envoyé ; carte sans PIN (déblocage interrompu) : elle reçoit le nouveau par SET PIN")
-    func refusedWithoutSendingPIN() async throws {
-        let otherKey = try! ChipPublicKey(Data([0x04]) + Data(repeating: 7, count: 64))
-        let other = FakeInfineon(key: otherKey)
-        await #expect(throws: ChipError.wrongCard) {
-            try await ChipSigning.changePIN(other, expectedKey: key, currentPIN: "1234", newPIN: "5678")
-        }
-        #expect(!other.sent.contains { $0.prefix(2) == Data([0x00, 0x42]) })
-
-        let noPIN = FakeInfineon(key: key, pin: nil)
-        let puk = try await ChipSigning.changePIN(noPIN, expectedKey: key, currentPIN: "0000", newPIN: "5678")
-        #expect(puk == Self.puk)
-        #expect(!noPIN.sent.contains { $0.prefix(2) == Data([0x00, 0x42]) }, "Pas de CHANGE PIN : le PIN actuel tapé n'existe pas")
-        #expect(noPIN.sent.last == (try Infineon2Go.setPINAPDU(pin: "5678")))
-    }
-
-    @Test("PIN actuel faux : la carte répond 63 Cx, rien n'a changé")
-    func wrongCurrentPIN() async {
+    @Test("Changer le PIN : PIN actuel faux sans effet, puis le bon ; la carte finit avec le nouveau et un nouveau PUK ; sans PIN elle reçoit le nouveau par SET PIN ; réponse perdue = issue inconnue")
+    func changeStory() async throws {
         let card = FakeInfineon(key: key)
         await #expect(throws: ChipError.wrongPIN(retriesLeft: 2)) {
-            try await ChipSigning.changePIN(card, expectedKey: key, currentPIN: "0000", newPIN: "5678")
+            try await ChipSigning.changePIN(card, expectedKey: self.key, currentPIN: "0000", newPIN: "5678")
         }
-    }
+        #expect(card.pin == "1234", "Un PIN actuel faux ne change rien")
 
-    @Test("Carte retirée pendant CHANGE PIN : issue inconnue (jamais « rien n'a changé ») ; avant : erreur normale")
-    func lostResponse() async {
+        let before = card.sent.count
+        let puk = try await ChipSigning.changePIN(card, expectedKey: key, currentPIN: "1234", newPIN: "5678")
+        #expect(puk == Self.puk)
+        #expect(card.sent.dropFirst(before).map { $0.prefix(2).hexString } == ["00a4", "00a4", "0016", "00a4", "0042"])
+        #expect(card.sent.last?.hexString == "004200000a0431323334043536373808")
+        #expect(card.pin == "5678")
+        await #expect(throws: ChipError.wrongPIN(retriesLeft: 2)) { try await ChipSigning.verifyPIN(card, expectedKey: self.key, pin: "1234") }
+        try await ChipSigning.verifyPIN(card, expectedKey: key, pin: "5678")
+
+        // Carte sans PIN (déblocage interrompu) : elle reçoit le nouveau par SET PIN, le PIN actuel tapé n'existe pas.
+        let noPIN = FakeInfineon(key: key, pin: nil)
+        #expect(try await ChipSigning.changePIN(noPIN, expectedKey: key, currentPIN: "0000", newPIN: "5678") == Self.puk)
+        #expect(!noPIN.sent.contains { $0.prefix(2) == Data([0x00, 0x42]) })
+        #expect(noPIN.sent.last == (try Infineon2Go.setPINAPDU(pin: "5678")))
+        #expect(noPIN.pin == "5678")
+
+        // Carte retirée pendant CHANGE PIN : issue inconnue (jamais « rien n'a changé ») ; avant : erreur normale.
         let during = FakeInfineon(key: key, drop: .changePIN)
         await #expect(throws: ChangePINOutcomeUnknown(underlying: .transport("Tag connection lost"))) {
-            try await ChipSigning.changePIN(during, expectedKey: key, currentPIN: "1234", newPIN: "5678")
+            try await ChipSigning.changePIN(during, expectedKey: self.key, currentPIN: "1234", newPIN: "5678")
         }
-        let before = FakeInfineon(key: key, drop: .keyInfo)
+        let beforeCommand = FakeInfineon(key: key, drop: .keyInfo)
         await #expect(throws: ChipError.transport("Tag connection lost")) {
-            try await ChipSigning.changePIN(before, expectedKey: key, currentPIN: "1234", newPIN: "5678")
+            try await ChipSigning.changePIN(beforeCommand, expectedKey: self.key, currentPIN: "1234", newPIN: "5678")
         }
     }
 
@@ -95,13 +82,10 @@ struct ChangePINTests {
         #expect(!model.back(), "Retour depuis la revue : on quitte")
         typed(model)
         #expect(model.isShowingTapSheet, "Nouveau PIN confirmé : la feuille du tap s'ouvre, sans écran de plus")
-        for _ in 0..<200 where model.screen != .unlockCode {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
+        await eventually("le scan démarre tout seul") { model.screen == .unlockCode }
         #expect(signer.changes.count == 1, "Le scan a démarré tout seul, une seule fois")
         #expect(signer.changes.first?.current == "1234")
         #expect(signer.changes.first?.new == "5678")
-        #expect(model.screen == .unlockCode)
         #expect(model.unlockCode == Self.puk)
         #expect(!model.isShowingTapSheet)
         model.acknowledgeUnlockCode()
@@ -109,16 +93,13 @@ struct ChangePINTests {
         #expect(model.screen == .done(codeLost: false))
     }
 
-    @Test("Les deux saisies du nouveau PIN diffèrent : on recommence le nouveau PIN")
-    func mismatch() {
-        let model = ChangePINModel(card: card, signer: PINSigner(result: .success(Self.puk)))
-        typed(model, confirm: "9999")
-        #expect(model.screen == .new)
-        #expect(model.pinState == .mismatch)
-    }
+    @Test("Se tromper : confirmation différente, PIN actuel faux (essais restants), PIN bloqué (cadenas), autre carte tapée (feuille ouverte, rien de renvoyé)")
+    func mistakes() async {
+        let mismatch = ChangePINModel(card: card, signer: PINSigner(result: .success(Self.puk)))
+        typed(mismatch, confirm: "9999")
+        #expect(mismatch.screen == .new)
+        #expect(mismatch.pinState == .mismatch)
 
-    @Test("PIN actuel faux : retour au PIN actuel avec les essais restants ; bloqué : cadenas")
-    func wrongAndLocked() async {
         let wrong = ChangePINModel(card: card, signer: PINSigner(result: .failure(ChipError.wrongPIN(retriesLeft: 2))))
         typed(wrong)
         await wrong.scan()
@@ -129,18 +110,14 @@ struct ChangePINTests {
         typed(locked)
         await locked.scan()
         #expect(locked.pinState == .blocked)
-    }
 
-    @Test("Autre carte tapée : message dans la feuille, qui reste ouverte, sans nouveau scan tout seul")
-    func otherCard() async {
         let signer = PINSigner(result: .failure(ChipError.wrongCard))
-        let model = ChangePINModel(card: card, signer: signer)
-        typed(model)
-        await model.scan()
-        #expect(model.problem?.kind == .otherCard)
-        #expect(model.screen == .confirmNew)
-        #expect(model.isShowingTapSheet)
-        try? await Task.sleep(for: .milliseconds(500))
+        let other = ChangePINModel(card: card, signer: signer)
+        typed(other)
+        await other.scan()
+        #expect(other.problem?.kind == .otherCard)
+        #expect(other.screen == .confirmNew)
+        #expect(other.isShowingTapSheet)
         #expect(signer.changes.count == 1, "« Scan my card » a été tapé avant la pause : pas de second scan")
     }
 

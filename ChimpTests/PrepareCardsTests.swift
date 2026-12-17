@@ -8,7 +8,7 @@ import Testing
 struct PrepareCardsTests {
     /// Une clé de carte différente par numéro (même format que la vraie : 65 octets, `04…`).
     private func key(_ n: UInt8) -> ChipPublicKey {
-        var bytes = MockChipReader.secp256k1Key.bytes
+        var bytes = Fixture.infineonKey.bytes
         bytes[bytes.count - 1] = n
         return try! ChipPublicKey(bytes)
     }
@@ -45,7 +45,7 @@ struct PrepareCardsTests {
             case .blank: throw ChipError.noKey(statusWord: 0x6A88)
             case .keyed: return ChipKeyInfo(kind: .infineon2Go, publicKey: key, pinActive: false)
             case .keyedWithPIN: return ChipKeyInfo(kind: .infineon2Go, publicKey: key, pinActive: true)
-            case .duox: return ChipKeyInfo(kind: .duox, publicKey: MockChipReader.p256Key, pinActive: false)
+            case .duox: return ChipKeyInfo(kind: .duox, publicKey: Fixture.duoxKey, pinActive: false)
             }
         }
     }
@@ -129,8 +129,17 @@ struct PrepareCardsTests {
         #expect(model.nextNumber == 2 && model.readyCount == 1)
     }
 
-    @Test("Argent de départ : « None » n'envoie rien ; un autre montant est envoyé tel quel et proposé à la carte suivante")
+    @Test("Argent de départ : de 1 à 1000 XLM, sinon on reste à l'étape 3 ; « None » n'envoie rien ; un autre montant est envoyé tel quel et proposé à la carte suivante")
     func startingMoney() async throws {
+        let bounds = model(card: FakeCard(.blank, key: key(22)), chain: FakeChain())
+        await bounds.startCard()
+        guard case .identify(let draft) = bounds.step else { Issue.record("expected identify"); return }
+        bounds.confirmIdentity(number: draft.entry.number, note: "")
+        #expect(bounds.amountProblem(0) != nil && bounds.amountProblem(1001) != nil && bounds.amountProblem(nil) != nil)
+        #expect(bounds.amountProblem(1) == nil && bounds.amountProblem(1000) == nil)
+        bounds.chooseStartingMoney(1001)
+        guard case .startingMoney = bounds.step else { Issue.record("expected startingMoney, got \(bounds.step)"); return }
+
         let chain = FakeChain()
         let store = MemoryPreparedCardsStore()
         let funder = MockTestnetFunding()
@@ -150,88 +159,69 @@ struct PrepareCardsTests {
         #expect(second.lastStartingXLM == 120, "Proposé à la carte suivante")
     }
 
-    @Test("Montant hors de 1 à 1000 XLM : refusé, on reste à l'étape 3")
-    func amountLimits() async {
-        let model = model(card: FakeCard(.blank, key: key(22)), chain: FakeChain())
-        await model.startCard()
-        guard case .identify(let draft) = model.step else { Issue.record("expected identify"); return }
-        model.confirmIdentity(number: draft.entry.number, note: "")
-        #expect(model.amountProblem(0) != nil && model.amountProblem(1001) != nil && model.amountProblem(nil) != nil)
-        #expect(model.amountProblem(1) == nil && model.amountProblem(1000) == nil)
-        model.chooseStartingMoney(1001)
-        guard case .startingMoney = model.step else { Issue.record("expected startingMoney, got \(model.step)"); return }
-    }
-
-    @Test("Argent raté : la carte reste enregistrée ; « Send the test money again » ne renvoie que l'argent, sans tap")
-    func moneyRetry() async throws {
-        let card = FakeCard(.blank, key: key(11))
+    @Test("Tap 2 qui échoue : argent raté (renvoyé sans tap), réponse perdue (relue sur la chaîne, pas de second mint), signature refusée, session fermée ; chaque échec laisse la carte reprenable")
+    func step4Failures() async throws {
+        // Argent raté : la carte reste enregistrée ; « Send the test money again » ne renvoie que l'argent, sans tap.
         let chain = FakeChain()
         let signer = RecordingSigner()
         let funder = MockTestnetFunding()
-        let model = model(card: card, chain: chain, signer: signer, funder: funder)
-        await goToFinishing(model)
-        guard case .finishing(let draft, _) = model.step else { Issue.record("expected finishing"); return }
+        let money = model(card: FakeCard(.blank, key: key(11)), chain: chain, signer: signer, funder: funder)
+        await goToFinishing(money)
+        guard case .finishing(let draft, _) = money.step else { Issue.record("expected finishing"); return }
         funder.failing = [draft.entry.wallet]
-        await model.signAndRegister()
-        guard case .finishing(let failed, .moneyFailed) = model.step else { Issue.record("expected moneyFailed, got \(model.step)"); return }
+        await money.signAndRegister()
+        guard case .finishing(let failed, .moneyFailed) = money.step else { Issue.record("expected moneyFailed, got \(money.step)"); return }
         #expect(failed.entry.status == .prepared && !failed.entry.isFunded)
-        #expect(model.cards.first?.status == .prepared, "Notée enregistrée au journal")
+        #expect(money.cards.first?.status == .prepared, "Notée enregistrée au journal")
         funder.failing = []
-        await model.retryMoney()
-        let done = try #require(finishedEntry(model))
-        #expect(done.isFunded && chain.mints == 1 && signer.calls.count == 1)
+        await money.retryMoney()
+        let moneyDone = try #require(finishedEntry(money))
+        #expect(moneyDone.isFunded && chain.mints == 1 && signer.calls.count == 1)
+
+        // Enregistrement raté (réponse perdue) : « Tap the card again » relit la chaîne, pas de second mint, puis l'argent.
+        let lostChain = FakeChain()
+        lostChain.failNextEnrol = true
+        let lostSigner = RecordingSigner()
+        let lost = model(card: FakeCard(.blank, key: key(12)), chain: lostChain, signer: lostSigner)
+        await goToFinishing(lost)
+        await lost.signAndRegister()
+        guard case .finishing(_, .registerFailed) = lost.step else { Issue.record("expected registerFailed, got \(lost.step)"); return }
+        #expect(lostChain.mints == 1, "Le mint est parti, mais l'app n'a pas eu la réponse")
+        await lost.retryRegistration()
+        let recovered = try #require(finishedEntry(lost))
+        #expect(recovered.status == .alreadyReady && recovered.isFunded)
+        #expect(lostChain.mints == 1 && lostSigner.calls.count == 1, "Ni second mint ni second tap")
+
+        // Signature refusée par la carte (rien d'envoyé) : « Tap the card again » relit la chaîne, puis la carte resigne.
+        let refusedChain = FakeChain()
+        let refusedSigner = RecordingSigner()
+        refusedSigner.failNext = ChipError.transport("tag lost")
+        let refused = model(card: FakeCard(.blank, key: key(13)), chain: refusedChain, signer: refusedSigner)
+        await goToFinishing(refused)
+        await refused.signAndRegister()
+        guard case .finishing(_, .registerFailed) = refused.step else { Issue.record("expected registerFailed, got \(refused.step)"); return }
+        #expect(refusedChain.mints == 0 && refused.cards.isEmpty, "Rien n'est parti, rien n'est noté")
+        await refused.retryRegistration()
+        let resigned = try #require(finishedEntry(refused))
+        #expect(resigned.status == .prepared && refusedChain.mints == 1)
+
+        // Session NFC fermée au tap 2 : retour à « Tap the card », rien n'est écrit.
+        let cancelSigner = RecordingSigner()
+        cancelSigner.failNext = ChipError.cancelled
+        let cancelled = model(card: FakeCard(.blank, key: key(14)), chain: FakeChain(), signer: cancelSigner)
+        await goToFinishing(cancelled)
+        await cancelled.signAndRegister()
+        guard case .finishing(_, .waitingForTap) = cancelled.step else { Issue.record("expected waitingForTap, got \(cancelled.step)"); return }
+        #expect(cancelled.cards.isEmpty)
     }
 
-    @Test("Enregistrement raté (réponse perdue) : « Tap the card again » relit la chaîne, pas de second mint, puis l'argent")
-    func registerRetry() async throws {
-        let chain = FakeChain()
-        chain.failNextEnrol = true
-        let signer = RecordingSigner()
-        let funder = MockTestnetFunding()
-        let model = model(card: FakeCard(.blank, key: key(12)), chain: chain, signer: signer, funder: funder)
-        await goToFinishing(model)
-        await model.signAndRegister()
-        guard case .finishing(_, .registerFailed) = model.step else { Issue.record("expected registerFailed, got \(model.step)"); return }
-        #expect(chain.mints == 1, "Le mint est parti, mais l'app n'a pas eu la réponse")
-        await model.retryRegistration()
-        let done = try #require(finishedEntry(model))
-        #expect(done.status == .alreadyReady && done.isFunded)
-        #expect(chain.mints == 1 && signer.calls.count == 1, "Ni second mint ni second tap")
-    }
-
-    @Test("Signature refusée par la carte (rien d'envoyé) : « Tap the card again » relit la chaîne, puis la carte resigne")
-    func signRetry() async throws {
-        let chain = FakeChain()
-        let signer = RecordingSigner()
-        signer.failNext = ChipError.transport("tag lost")
-        let model = model(card: FakeCard(.blank, key: key(13)), chain: chain, signer: signer)
-        await goToFinishing(model)
-        await model.signAndRegister()
-        guard case .finishing(_, .registerFailed) = model.step else { Issue.record("expected registerFailed, got \(model.step)"); return }
-        #expect(chain.mints == 0 && model.cards.isEmpty, "Rien n'est parti, rien n'est noté")
-        await model.retryRegistration()
-        let done = try #require(finishedEntry(model))
-        #expect(done.status == .prepared && chain.mints == 1)
-    }
-
-    @Test("Session NFC fermée au tap 2 : retour à « Tap the card », rien n'est écrit")
-    func cancelAtSign() async {
-        let signer = RecordingSigner()
-        signer.failNext = ChipError.cancelled
-        let model = model(card: FakeCard(.blank, key: key(14)), chain: FakeChain(), signer: signer)
-        await goToFinishing(model)
-        await model.signAndRegister()
-        guard case .finishing(_, .waitingForTap) = model.step else { Issue.record("expected waitingForTap, got \(model.step)"); return }
-        #expect(model.cards.isEmpty)
-    }
-
-    @Test("Carte déjà dans le journal : sa fiche, rien de signé ; l'argent manquant part depuis la fiche")
-    func rescanFromJournal() async throws {
-        let card = FakeCard(.blank, key: key(3))
+    @Test("Carte déjà connue : dans le journal (sa fiche, l'argent manquant part une seule fois), enregistrée ailleurs (étape 2 puis sa fiche), reprise après une coupure (relue sur la chaîne, jamais deux mints) ; rien n'est signé")
+    func alreadyKnownCards() async throws {
+        // Dans le journal : sa fiche, rien de signé ; l'argent manquant part depuis la fiche.
         let chain = FakeChain()
         let signer = RecordingSigner()
         let funder = MockTestnetFunding()
-        let model = model(card: card, chain: chain, signer: signer, funder: funder)
+        let model = model(card: FakeCard(.blank, key: key(3)), chain: chain, signer: signer, funder: funder)
         await goToFinishing(model)
         guard case .finishing(let draft, _) = model.step else { Issue.record("expected finishing"); return }
         funder.failing = [draft.entry.wallet]
@@ -248,42 +238,36 @@ struct PrepareCardsTests {
         #expect(chain.mints == 1 && signer.calls.count == 1)
         await model.loadBalance(of: funded.wallet)
         #expect(model.balances[funded.wallet] == .xlm(50))
-    }
 
-    @Test("Carte enregistrée ailleurs : étape 2 pour son numéro, puis sa fiche ; rien n'est signé")
-    func alreadyOnChain() async {
-        let chain = FakeChain()
-        chain.enrolled = [key(2)]
-        let signer = RecordingSigner()
-        let model = model(card: FakeCard(.keyed, key: key(2)), chain: chain, signer: signer)
-        await model.startCard()
-        guard case .identify(let draft) = model.step else { Issue.record("expected identify, got \(model.step)"); return }
-        #expect(draft.plan == nil)
-        model.confirmIdentity(number: 7, note: "From the terminal")
-        guard case .alreadyReady(let entry) = model.step else { Issue.record("expected alreadyReady"); return }
+        // Enregistrée ailleurs : étape 2 pour son numéro, puis sa fiche ; rien n'est signé.
+        let elsewhere = FakeChain()
+        elsewhere.enrolled = [key(2)]
+        let elsewhereSigner = RecordingSigner()
+        let terminal = self.model(card: FakeCard(.keyed, key: key(2)), chain: elsewhere, signer: elsewhereSigner)
+        await terminal.startCard()
+        guard case .identify(let terminalDraft) = terminal.step else { Issue.record("expected identify, got \(terminal.step)"); return }
+        #expect(terminalDraft.plan == nil)
+        terminal.confirmIdentity(number: 7, note: "From the terminal")
+        guard case .alreadyReady(let entry) = terminal.step else { Issue.record("expected alreadyReady"); return }
         #expect(entry.status == .alreadyReady && entry.number == 7 && entry.note == "From the terminal")
-        #expect(signer.calls.isEmpty && chain.mints == 0 && model.cards.count == 1)
-    }
+        #expect(elsewhereSigner.calls.isEmpty && elsewhere.mints == 0 && terminal.cards.count == 1)
 
-    @Test("Reprise après une coupure pendant l'envoi : relue sur la chaîne, même numéro et même note, jamais deux mints")
-    func resumeAfterInterruption() async throws {
+        // Coupure pendant l'envoi puis app rouverte : relue sur la chaîne, même numéro et même note, jamais deux mints.
         let card = FakeCard(.blank, key: key(4))
-        let chain = FakeChain()
-        chain.failNextEnrol = true
+        let cutChain = FakeChain()
+        cutChain.failNextEnrol = true
         let store = MemoryPreparedCardsStore()
-        let first = model(card: card, chain: chain, store: store)
+        let first = self.model(card: card, chain: cutChain, store: store)
         await goToFinishing(first, note: "Booth")
         await first.signAndRegister()
-        let entry = try #require(store.cards.first)
-        #expect(entry.number == 1 && !entry.isDone)
-
-        // L'app est rouverte : le journal est relu, la carte retapée.
-        let reopened = model(card: card, chain: chain, store: store)
+        let cut = try #require(store.cards.first)
+        #expect(cut.number == 1 && !cut.isDone)
+        let reopened = self.model(card: card, chain: cutChain, store: store)
         #expect(reopened.nextNumber == 2)
         await reopened.startCard()
         guard case .alreadyReady(let done) = reopened.step else { Issue.record("expected alreadyReady, got \(reopened.step)"); return }
         #expect(done.number == 1 && done.note == "Booth" && done.status == .alreadyReady && done.needsFunding)
-        #expect(chain.mints == 1, "Aucun second enregistrement")
+        #expect(cutChain.mints == 1, "Aucun second enregistrement")
     }
 
     @Test("Enregistrement raté puis app rouverte : la carte retapée reprend à l'étape 2 (numéro et note gardés), puis s'enregistre une fois")
@@ -312,24 +296,17 @@ struct PrepareCardsTests {
         #expect(PreparedCardsListView.status(done) == "Ready · 50 XLM sent")
     }
 
-    @Test("Carte qui a déjà un PIN : « can't be prepared », rien n'est signé ni noté")
-    func cardWithPIN() async {
-        let signer = RecordingSigner()
-        let chain = FakeChain()
-        let model = model(card: FakeCard(.keyedWithPIN, key: key(5)), chain: chain, signer: signer)
-        await model.startCard()
-        guard case .cannotPrepare(let reason) = model.step else { Issue.record("expected cannotPrepare, got \(model.step)"); return }
-        #expect(reason.contains("PIN"))
-        #expect(signer.calls.isEmpty && chain.mints == 0 && model.cards.isEmpty)
-    }
-
-    @Test("DUOX : « can't be prepared » (Infineon seulement), rien n'est noté")
-    func duox() async {
-        let model = model(card: FakeCard(.duox, key: key(6)), chain: FakeChain())
-        await model.startCard()
-        guard case .cannotPrepare(let reason) = model.step else { Issue.record("expected cannotPrepare"); return }
-        #expect(reason.contains("Infineon"))
-        #expect(model.cards.isEmpty)
+    @Test("Carte à refuser : avec un PIN, ou une DUOX (Infineon seulement) : « can't be prepared », rien n'est signé ni noté")
+    func refusedCards() async {
+        for (kind, reason) in [(FakeCard.Kind.keyedWithPIN, "PIN"), (.duox, "Infineon")] {
+            let signer = RecordingSigner()
+            let chain = FakeChain()
+            let model = model(card: FakeCard(kind, key: key(5)), chain: chain, signer: signer)
+            await model.startCard()
+            guard case .cannotPrepare(let message) = model.step else { Issue.record("expected cannotPrepare, got \(model.step)"); return }
+            #expect(message.contains(reason))
+            #expect(signer.calls.isEmpty && chain.mints == 0 && model.cards.isEmpty)
+        }
     }
 
     @Test("Numéro déjà pris par une autre carte : refusé à l'étape 2 avec le numéro, rien n'est écrit")
@@ -363,28 +340,25 @@ struct PrepareCardsTests {
         #expect(PrepareCardsModel.csvField("failed: a, b") == "\"failed: a, b\"")
     }
 
-    @Test("Check a card : carte prête de la liste → numéro, note, solde ; « Send test money » 50 XLM, noté ; rien d'écrit sur la carte")
-    func checkReadyCard() async throws {
+    @Test("Check a card : carte prête de la liste → numéro, note, solde, « Send test money » 50 XLM noté, rien d'écrit sur la carte ; vierge, pas préparée, avec PIN, DUOX : pas d'argent possible")
+    func checkACard() async throws {
         let card = FakeCard(.blank, key: key(30))
         let chain = FakeChain()
         let funder = MockTestnetFunding()
-        let model = model(card: card, chain: chain, funder: funder)
-        await goToFinishing(model, note: "Demo", xlm: nil)
-        await model.signAndRegister()
-        await model.checkCard()
-        guard case .result(let result) = model.check else { Issue.record("expected result, got \(model.check)"); return }
+        let ready = model(card: card, chain: chain, funder: funder)
+        await goToFinishing(ready, note: "Demo", xlm: nil)
+        await ready.signAndRegister()
+        await ready.checkCard()
+        guard case .result(let result) = ready.check else { Issue.record("expected result, got \(ready.check)"); return }
         #expect(result.readiness == .ready && result.entry?.numberText == "#001" && result.entry?.note == "Demo")
         #expect(result.canReceiveMoney)
-        #expect(model.balances[result.wallet ?? ""] == .xlm(50))
-        await model.sendTestMoneyToCheckedCard()
-        guard case .result(let after) = model.check else { Issue.record("expected result"); return }
+        #expect(ready.balances[result.wallet ?? ""] == .xlm(50))
+        await ready.sendTestMoneyToCheckedCard()
+        guard case .result(let after) = ready.check else { Issue.record("expected result"); return }
         #expect(after.sent == .sent(xlm: 50) && funder.funded == [result.wallet!])
-        #expect(model.cards.first?.isFunded == true && model.cards.first?.fundingText == "50 XLM")
+        #expect(ready.cards.first?.isFunded == true && ready.cards.first?.fundingText == "50 XLM")
         #expect(card.generated == 1 && chain.mints == 1, "Check ne crée ni clé ni enregistrement")
-    }
 
-    @Test("Check a card : vierge (jamais de clé créée), pas encore préparée, avec PIN, DUOX ; pas d'argent possible")
-    func checkOtherCards() async {
         let blank = FakeCard(.blank, key: key(31))
         let blankModel = model(card: blank, chain: FakeChain())
         await blankModel.checkCard()

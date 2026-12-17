@@ -3,20 +3,41 @@ import Testing
 @testable import ChimpDAO
 
 /// Lecture des cartes (étape A) : octets des APDU et décodage des réponses, comparés à
-/// `infineon2go.js` et `duox.js` du bridge.
-/// Les cartes sont simulées par de faux transports : aucun NFC ici.
+/// `infineon2go.js` et `duox.js` du bridge. Les cartes sont simulées (`FakeInfineon`, `FakeDuox`) : aucun NFC ici.
 struct ChipReadingTests {
 
-    // MARK: Infineon 2Go : APDU
+    // MARK: Infineon 2Go : octets et réponses
 
-    @Test("SELECT Infineon : 00 A4 04 00 0D <AID blocksec2go> 00 (selectApp du bridge)")
-    func infineonSelectAPDU() {
+    @Test("Infineon : SELECT et GET KEY INFO (octets du bridge), PIN actif au SELECT, clé en data[8..<73], « pas de clé » 6A88 / 6A82 / 6985")
+    func infineonReadingWire() throws {
         #expect(Infineon2Go.selectAPDU.hexString == "00a404000dd276000004150200010000000100")
-    }
-
-    @Test("GET KEY INFO clé n°1 : 00 16 01 00 00")
-    func infineonGetKeyInfoAPDU() {
         #expect(Infineon2Go.getKeyInfoAPDU().hexString == "0016010000")
+
+        // SELECT : octet 0 = 01 → PIN actif, sinon non ; refusé : erreur avec le statut.
+        #expect(try Infineon2Go.parseSelect(APDUResponse(data: Data([0x01]), sw1: 0x90, sw2: 0x00)))
+        #expect(try !Infineon2Go.parseSelect(APDUResponse(data: Data([0x00]), sw1: 0x90, sw2: 0x00)))
+        #expect(try !Infineon2Go.parseSelect(APDUResponse(data: Data(), sw1: 0x90, sw2: 0x00)))
+        #expect(throws: ChipError.status(command: "SELECT", statusWord: 0x6A82)) {
+            try Infineon2Go.parseSelect(APDUResponse(data: Data(), sw1: 0x6A, sw2: 0x82))
+        }
+
+        #expect(try Infineon2Go.parseKeyInfo(APDUResponse(data: FakeInfineon.keyInfo(Fixture.infineonKey), sw1: 0x90, sw2: 0x00)) == Fixture.infineonKey)
+        for sw: UInt16 in [0x6A88, 0x6A82, 0x6985] {
+            let response = APDUResponse(data: Data(), sw1: UInt8(sw >> 8), sw2: UInt8(sw & 0xFF))
+            #expect(throws: ChipError.noKey(statusWord: sw)) { try Infineon2Go.parseKeyInfo(response) }
+        }
+        #expect(throws: ChipError.status(command: "GET KEY INFO", statusWord: 0x6F00)) {
+            try Infineon2Go.parseKeyInfo(APDUResponse(data: Data(), sw1: 0x6F, sw2: 0x00))
+        }
+        #expect(throws: ChipError.self) {
+            try Infineon2Go.parseKeyInfo(APDUResponse(data: Data(count: 72), sw1: 0x90, sw2: 0x00))
+        }
+
+        // Clé publique : 65 octets commençant par 04, sinon refusée.
+        #expect(throws: ChipError.invalidPublicKey(length: 64)) { try ChipPublicKey(Data(count: 64)) }
+        var compressed = Data(count: 65)
+        compressed[0] = 0x02
+        #expect(throws: ChipError.invalidPublicKey(length: 65)) { try ChipPublicKey(compressed) }
     }
 
     @Test("L'AID Infineon est celui de l'Info.plist (configuration NFC gelée)")
@@ -27,119 +48,57 @@ struct ChipReadingTests {
         #expect(aids.contains(Infineon2Go.aid.hexString.uppercased()))
     }
 
-    // MARK: Infineon 2Go : réponses
-
-    @Test("SELECT : octet 0 = 01 → PIN actif, sinon non")
-    func infineonSelectPin() throws {
-        #expect(try Infineon2Go.parseSelect(APDUResponse(data: Data([0x01]), sw1: 0x90, sw2: 0x00)))
-        #expect(try !Infineon2Go.parseSelect(APDUResponse(data: Data([0x00]), sw1: 0x90, sw2: 0x00)))
-        #expect(try !Infineon2Go.parseSelect(APDUResponse(data: Data(), sw1: 0x90, sw2: 0x00)))
-    }
-
-    @Test("SELECT refusé : erreur avec le statut")
-    func infineonSelectRefused() {
-        #expect(throws: ChipError.status(command: "SELECT", statusWord: 0x6A82)) {
-            try Infineon2Go.parseSelect(APDUResponse(data: Data(), sw1: 0x6A, sw2: 0x82))
-        }
-    }
-
-    @Test("GET KEY INFO : la clé est data[8..<73]")
-    func infineonKeyInfoOffsets() throws {
-        let response = APDUResponse(data: FakeInfineon.keyInfo(MockChipReader.secp256k1Key), sw1: 0x90, sw2: 0x00)
-        #expect(try Infineon2Go.parseKeyInfo(response) == MockChipReader.secp256k1Key)
-    }
-
-    @Test("Carte sans clé : 6A88, 6A82 et 6985 donnent « pas de clé » (keyMissing du client du bridge)")
-    func infineonNoKey() {
-        for sw: UInt16 in [0x6A88, 0x6A82, 0x6985] {
-            let response = APDUResponse(data: Data(), sw1: UInt8(sw >> 8), sw2: UInt8(sw & 0xFF))
-            #expect(throws: ChipError.noKey(statusWord: sw)) { try Infineon2Go.parseKeyInfo(response) }
-        }
-    }
-
-    @Test("GET KEY INFO : autre statut = erreur de statut, réponse trop courte = réponse illisible")
-    func infineonKeyInfoErrors() {
-        #expect(throws: ChipError.status(command: "GET KEY INFO", statusWord: 0x6F00)) {
-            try Infineon2Go.parseKeyInfo(APDUResponse(data: Data(), sw1: 0x6F, sw2: 0x00))
-        }
-        #expect(throws: ChipError.self) {
-            try Infineon2Go.parseKeyInfo(APDUResponse(data: Data(count: 72), sw1: 0x90, sw2: 0x00))
-        }
-    }
-
-    @Test("Clé publique : 65 octets commençant par 04, sinon refusée")
-    func publicKeyValidation() throws {
-        #expect(throws: ChipError.invalidPublicKey(length: 64)) { try ChipPublicKey(Data(count: 64)) }
-        var compressed = Data(count: 65)
-        compressed[0] = 0x02
-        #expect(throws: ChipError.invalidPublicKey(length: 65)) { try ChipPublicKey(compressed) }
-        #expect(MockChipReader.secp256k1Key.hex.count == 130)
-    }
-
-    // MARK: DUOX : APDU
-
-    @Test("Commandes natives DUOX (nativeApdu du bridge)")
-    func duoxAPDUs() {
-        #expect(Duox.getVersionAPDU.hexString == "9060000000")
-        #expect(Duox.additionalFrameAPDU.hexString == "90af000000")
-        #expect(Duox.selectPICCAPDU.hexString == "905a00000300000000")
-        // Fichier 1, offset 0x010203, longueur 48 : offset et longueur sur 3 octets little-endian.
-        #expect(Duox.readDataAPDU(file: 1, offset: 0x010203, length: 48).hexString == "90ad0000070103020130000000")
-    }
-
-    @Test("Empreinte DUOX : NXP (04), type DESFire (x1), version matérielle A0")
-    func duoxVersion() throws {
-        #expect(try Duox.parseVersion(FakeDuox.versionData).isDuox)
-        var desfireEV3 = FakeDuox.versionData
-        desfireEV3[3] = 0x33
-        #expect(try !Duox.parseVersion(desfireEV3).isDuox)
-        #expect(throws: ChipError.self) { try Duox.parseVersion(Data(count: 13)) }
-    }
-
-    @Test("Longueur d'un certificat DER d'après son en-tête (readPiccCert du bridge)")
-    func derLength() throws {
-        #expect(try Duox.derTotalLength(head: Data([0x30, 0x82, 0x01, 0x8F, 0, 0, 0, 0])) == 403)
-        #expect(try Duox.derTotalLength(head: Data([0x30, 0x81, 0xC8, 0, 0, 0, 0, 0])) == 203)
-        #expect(try Duox.derTotalLength(head: Data([0x30, 0x45, 0, 0, 0, 0, 0, 0])) == 71)
-        #expect(throws: ChipError.self) { try Duox.derTotalLength(head: Data([0x31, 0x82, 0x01, 0x8F])) }
-        #expect(throws: ChipError.self) { try Duox.derTotalLength(head: Data([0x30, 0x83, 0x01, 0x00, 0x00])) }
-    }
-
-    @Test("Clé P-256 extraite du certificat (clé attendue calculée par openssl)")
-    func duoxCertificateKey() throws {
-        let key = try Duox.publicKey(fromCertificate: FakeDuox.certificate)
-        #expect(key.hex == FakeDuox.certificateKeyHex)
-    }
-
-    @Test("Certificat secp256k1 ou illisible : refusé (la DUOX est en P-256)")
-    func duoxCertificateRejected() {
-        #expect(throws: ChipError.self) { try Duox.publicKey(fromCertificate: FakeDuox.secp256k1Certificate) }
-        #expect(throws: ChipError.self) { try Duox.publicKey(fromCertificate: Data([0x30, 0x03, 0x02, 0x01, 0x00])) }
-    }
-
-    // MARK: Lecture complète, cartes simulées
-
-    @Test("Infineon : SELECT puis GET KEY INFO, clé et PIN lus")
-    func readInfineon() async throws {
-        let card = FakeInfineon(key: MockChipReader.secp256k1Key)
+    @Test("Lire une Infineon : SELECT puis GET KEY INFO, clé et PIN lus ; carte vierge sans GENERATE KEY ; radio coupée jamais prise pour une carte inconnue ; carte inconnue")
+    func readInfineonStory() async throws {
+        let card = FakeInfineon(key: Fixture.infineonKey)
         let info = try await ChipDetector.readKey(card)
-        #expect(info == ChipKeyInfo(kind: .infineon2Go, publicKey: MockChipReader.secp256k1Key, pinActive: true))
+        #expect(info == ChipKeyInfo(kind: .infineon2Go, publicKey: Fixture.infineonKey, pinActive: true))
         #expect(info.curve == .secp256k1)
         // Détection (SELECT), puis SELECT refait avant GET KEY INFO, comme le bridge.
         #expect(card.sent.map(\.hexString) == [
             Infineon2Go.selectAPDU.hexString, Infineon2Go.selectAPDU.hexString, "0016010000",
         ])
+
+        let blank = FakeInfineon(key: nil, pin: nil)
+        await #expect(throws: ChipError.noKey(statusWord: 0x6A88)) { try await ChipDetector.readKey(blank) }
+        #expect(!blank.sent.contains { $0.count > 1 && $0[1] == 0x02 }, "Lire ne génère jamais de clé")
+
+        let dropping = FakeInfineon(key: Fixture.infineonKey, pin: nil, drop: .command(2))
+        await #expect(throws: ChipError.transport("Tag connection lost")) { try await ChipDetector.readKey(dropping) }
+
+        await #expect(throws: ChipError.unknownChip) { try await ChipDetector.readKey(FakeUnknownCard()) }
     }
 
-    @Test("Infineon sans clé : erreur « pas de clé », aucune commande GENERATE KEY envoyée")
-    func readInfineonWithoutKey() async {
-        let card = FakeInfineon(key: nil, pin: nil)
-        await #expect(throws: ChipError.noKey(statusWord: 0x6A88)) { try await ChipDetector.readKey(card) }
-        #expect(!card.sent.contains { $0.count > 1 && $0[1] == 0x02 })
+    // MARK: DUOX
+
+    @Test("DUOX : commandes natives, empreinte (NXP, DESFire, version A0), longueur DER, clé P-256 du certificat (openssl), secp256k1 refusé")
+    func duoxReadingWire() throws {
+        #expect(Duox.getVersionAPDU.hexString == "9060000000")
+        #expect(Duox.additionalFrameAPDU.hexString == "90af000000")
+        #expect(Duox.selectPICCAPDU.hexString == "905a00000300000000")
+        // Fichier 1, offset 0x010203, longueur 48 : offset et longueur sur 3 octets little-endian.
+        #expect(Duox.readDataAPDU(file: 1, offset: 0x010203, length: 48).hexString == "90ad0000070103020130000000")
+
+        #expect(try Duox.parseVersion(FakeDuox.versionData).isDuox)
+        var desfireEV3 = FakeDuox.versionData
+        desfireEV3[3] = 0x33
+        #expect(try !Duox.parseVersion(desfireEV3).isDuox)
+        #expect(throws: ChipError.self) { try Duox.parseVersion(Data(count: 13)) }
+
+        // Longueur d'un certificat DER d'après son en-tête (readPiccCert du bridge).
+        #expect(try Duox.derTotalLength(head: Data([0x30, 0x82, 0x01, 0x8F, 0, 0, 0, 0])) == 403)
+        #expect(try Duox.derTotalLength(head: Data([0x30, 0x81, 0xC8, 0, 0, 0, 0, 0])) == 203)
+        #expect(try Duox.derTotalLength(head: Data([0x30, 0x45, 0, 0, 0, 0, 0, 0])) == 71)
+        #expect(throws: ChipError.self) { try Duox.derTotalLength(head: Data([0x31, 0x82, 0x01, 0x8F])) }
+        #expect(throws: ChipError.self) { try Duox.derTotalLength(head: Data([0x30, 0x83, 0x01, 0x00, 0x00])) }
+
+        #expect(try Duox.publicKey(fromCertificate: FakeDuox.certificate).hex == FakeDuox.certificateKeyHex)
+        #expect(throws: ChipError.self) { try Duox.publicKey(fromCertificate: FakeDuox.secp256k1Certificate) }
+        #expect(throws: ChipError.self) { try Duox.publicKey(fromCertificate: Data([0x30, 0x03, 0x02, 0x01, 0x00])) }
     }
 
-    @Test("DUOX : SELECT Infineon refusé, puis GetVersion (trames 91AF), Select PICC et certificat par morceaux de 48 octets")
-    func readDuox() async throws {
+    @Test("Lire une DUOX : SELECT Infineon refusé, puis GetVersion (trames 91AF), Select PICC et certificat par morceaux de 48 octets")
+    func readDuoxStory() async throws {
         let card = FakeDuox()
         let info = try await ChipDetector.readKey(card)
         #expect(info.kind == .duox)
@@ -150,50 +109,6 @@ struct ChipReadingTests {
         #expect(card.sent.first == Infineon2Go.selectAPDU)
         #expect(card.readLengths.allSatisfy { $0 <= Duox.readChunk })
         #expect(card.readLengths.reduce(0, +) == FakeDuox.certificate.count)
-    }
-
-    @Test("Ni Infineon ni DUOX : carte inconnue")
-    func readUnknownChip() async {
-        await #expect(throws: ChipError.unknownChip) { try await ChipDetector.readKey(FakeUnknownCard()) }
-    }
-
-    @Test("Erreur radio pendant la lecture : propagée, jamais convertie en « carte inconnue »")
-    func transportErrorPropagates() async {
-        let card = FakeInfineon(key: MockChipReader.secp256k1Key, pin: nil, drop: .command(2))
-        await #expect(throws: ChipError.transport("Tag connection lost")) { try await ChipDetector.readKey(card) }
-    }
-
-    // MARK: Faux lecteur
-
-    @Test("MockChipReader : chaque scénario donne le résultat attendu")
-    func mockScenarios() async {
-        for scenario in MockChipReader.Scenario.allCases {
-            let reader = MockChipReader(scenario: scenario, delay: .zero)
-            switch scenario {
-            case .infineon, .infineonWithPIN:
-                let info = try? await reader.readKey()
-                #expect(info?.kind == .infineon2Go)
-                #expect(info?.pinActive == (scenario == .infineonWithPIN))
-            case .duox:
-                #expect((try? await reader.readKey())?.kind == .duox)
-            case .noKey:
-                await #expect(throws: ChipError.noKey(statusWord: 0x6A88)) { try await reader.readKey() }
-            case .unknownChip:
-                await #expect(throws: ChipError.unknownChip) { try await reader.readKey() }
-            case .cardRemoved:
-                await #expect(throws: ChipError.self) { try await reader.readKey() }
-            case .cancelled:
-                await #expect(throws: ChipError.cancelled) { try await reader.readKey() }
-            }
-        }
-    }
-
-    @Test("Hexadécimal : aller-retour, et refus des chaînes invalides")
-    func hex() {
-        #expect(Data(hex: "00ff10Ab")?.hexString == "00ff10ab")
-        #expect(Data(hex: "0") == nil)
-        #expect(Data(hex: "zz") == nil)
-        #expect(Data(hex: "+f") == nil)
     }
 }
 

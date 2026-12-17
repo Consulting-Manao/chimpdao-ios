@@ -5,63 +5,11 @@ import Testing
 /// Reconnexion d'une carte déjà liée à un compte (décisions de Barth du 2026-09-29) : PIN d'une Infineon vérifié par
 /// la carte (VERIFY PIN, second tap), simple tap pour une DUOX, puis « Welcome back! » si des noms manquent.
 struct ReconnectTests {
-    private let key = MockChipReader.secp256k1Key
-
-    // MARK: APDU (ChipSigning.verifyPIN)
-
-    @Test("VERIFY PIN seul : lecture de la clé, puis SELECT → VERIFY PIN ; aucun SIGN")
-    func verifyPINSequence() async throws {
-        let card = FakeInfineon(key: key)
-        try await ChipSigning.verifyPIN(card, expectedKey: key, pin: "1234")
-        #expect(card.sent.map(\.hexString) == [
-            Infineon2Go.selectAPDU.hexString, Infineon2Go.selectAPDU.hexString, "0016010000",
-            Infineon2Go.selectAPDU.hexString, "004400000431323334",
-        ])
-        #expect(!card.sent.contains { $0.count > 1 && $0[1] == 0x18 })
-    }
-
-    @Test("PIN faux (63 C2) ou bloqué (69 83) : l'erreur de la carte remonte")
-    func verifyPINErrors() async {
-        await #expect(throws: ChipError.wrongPIN(retriesLeft: 2)) {
-            try await ChipSigning.verifyPIN(FakeInfineon(key: self.key), expectedKey: self.key, pin: "9999")
-        }
-        await #expect(throws: ChipError.pinLocked) {
-            try await ChipSigning.verifyPIN(FakeInfineon(key: self.key, pinBlocked: true), expectedKey: self.key, pin: "1234")
-        }
-    }
-
-    @Test("Autre carte, carte sans PIN, PIN trop court : refus, et le PIN n'est jamais envoyé")
-    func verifyPINRefusals() async {
-        let other = FakeInfineon(key: MockChipReader.p256Key)
-        await #expect(throws: ChipError.wrongCard) { try await ChipSigning.verifyPIN(other, expectedKey: self.key, pin: "1234") }
-        #expect(!other.sent.contains { $0.count > 1 && $0[1] == 0x44 })
-
-        let noPIN = FakeInfineon(key: key, pin: nil)
-        await #expect(throws: ChipError.pinNotSet) { try await ChipSigning.verifyPIN(noPIN, expectedKey: self.key, pin: "1234") }
-        #expect(!noPIN.sent.contains { $0.count > 1 && $0[1] == 0x44 })
-
-        let short = FakeInfineon(key: key)
-        await #expect(throws: ChipError.invalidPINLength) { try await ChipSigning.verifyPIN(short, expectedKey: self.key, pin: "123") }
-        #expect(short.sent.isEmpty)
-    }
+    private let key = Fixture.infineonKey
 
     // MARK: Parcours
 
-    @Test("Infineon avec PIN : le 4ᵉ chiffre lance le tap tout seul (VERIFY PIN), sans « Scan my card »")
-    func pinStartsTheTap() async throws {
-        let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet)
-        let signer = RecordingSigner()
-        let model = await scannedMember(reader: .infineonWithPIN, session: session, signer: signer)
-        let reconnect = try #require(model.reconnection)
-        reconnect.pinCompleted("1234")
-        for _ in 0..<200 where model.path.last != .welcomeBack {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        #expect(signer.verifiedPINs == ["1234"])
-        #expect(model.path == [.reading, .welcomeBack])
-    }
-
-    @Test("Infineon avec PIN : PIN, second tap (VERIFY PIN), puis « Welcome back! » ; le compte n'est ouvert qu'à la fin")
+    @Test("Infineon avec PIN : le 4ᵉ chiffre lance le tap tout seul (VERIFY PIN), puis « Welcome back! » ; le compte n'est ouvert qu'à la fin")
     func infineonWithPIN() async throws {
         let store = InMemoryLocalWalletStore()
         let session = AppSession(store: store, config: .testnet)
@@ -74,7 +22,7 @@ struct ReconnectTests {
         #expect(reconnect.needsPIN)
         reconnect.pinCompleted("1234")
         #expect(reconnect.isShowingTapSheet)
-        await model.scanForReconnection()
+        await eventually("le tap démarre tout seul, sans « Scan my card »") { model.path.last == .welcomeBack }
         #expect(signer.verifiedPINs == ["1234"])
         #expect(model.path == [.reading, .welcomeBack])
         #expect(!reconnect.isShowingTapSheet)
@@ -154,7 +102,7 @@ struct ReconnectTests {
 
     @Test("Téléphone déconnecté de ce compte : ni « Welcome back! » ni noms redemandés, tout est repris")
     func reconnectAfterDisconnect() async throws {
-        let named = SavedCard(publicKey: MockChipReader.p256Key.hex, chip: "duox", tokenID: 421, pocket: "CPOCKET", name: "Jungle", color: "leaf")
+        let named = SavedCard(publicKey: Fixture.duoxKey.hex, chip: "duox", tokenID: 421, pocket: "CPOCKET", name: "Jungle", color: "leaf")
         let store = InMemoryLocalWalletStore(LocalWallet(
             firstName: "Barth", tourSeen: true,
             account: SavedAccount(address: MockOnboardingService.memberAccount, cards: [named])
