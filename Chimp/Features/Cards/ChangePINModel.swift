@@ -263,7 +263,7 @@ final class ChangePINModel {
 }
 
 extension ChangePINModel {
-    /// La vraie carte (Core NFC). Sur un appareil sans NFC (simulateur), les builds Debug et Testing prennent une carte
+    /// La vraie carte (Core NFC). Sur un appareil sans NFC (simulateur), les builds Debug et Admin prennent une carte
     /// factice (PIN accepté, code de déblocage factice).
     static func live(card: PINCard) -> ChangePINModel {
         #if DESIGN_CATALOG

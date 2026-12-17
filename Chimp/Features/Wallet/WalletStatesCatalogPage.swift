@@ -1,7 +1,7 @@
 #if DESIGN_CATALOG
 import SwiftUI
 
-/// Catalogue (Debug et Testing) : le vrai écran Wallet dans chaque état, avec les données factices.
+/// Catalogue (Debug et Admin) : le vrai écran Wallet dans chaque état, avec les données factices.
 struct WalletStatesCatalogPage: View {
     let settings: CatalogSettings
 

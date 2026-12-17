@@ -23,8 +23,8 @@ struct VaultInfo: Equatable {
     /// « DeFindex → Blend ».
     var protocolChain: String { protocols.joined(separator: " → ") }
 
-    /// Un vault DeFindex, ou un marché de prêt XOXNO (phase 7 : dépôt seulement, sans parts, montant exact), ou un vault
-    /// Sentora (montant exact aussi : le même parcours que le prêt).
+    /// Un vault DeFindex, ou un marché de prêt XOXNO (sans parts, montant exact), ou un vault Sentora (montant exact aussi :
+    /// le même parcours que le prêt).
     var kind: VaultKind = .vault
     /// Le pot de ce lieu (logo, nom).
     var mark: ChimpPotProtocol = .defindex

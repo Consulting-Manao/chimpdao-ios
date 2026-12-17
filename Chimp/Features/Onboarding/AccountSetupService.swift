@@ -37,7 +37,7 @@ struct RehearsalReport: Equatable {
     let rejectionSamples: [String]
 }
 
-/// Répétition à blanc (Debug et Testing seulement, décision du 2026-09-29) : après le tap, vérifie la preuve de
+/// Répétition à blanc (Debug et Admin seulement, décision du 2026-09-29) : après le tap, vérifie la preuve de
 /// possession et simule `set_owner`, les deux signatures de la carte. **N'envoie rien** : jamais `sendTransaction`.
 /// Le déploiement n'est pas répété : une vraie naissance est déployée par le compte de frais de sa passkey, que la
 /// répétition n'a pas.

@@ -676,7 +676,7 @@ struct MainTabView: View {
         { walletPath.append(.settings) }
     }
 
-    /// Réglages, section « Developer » (Debug et Testing seulement) : le catalogue et le mode admin.
+    /// Réglages, section « Developer » (Debug et Admin seulement) : le catalogue et le mode admin.
     private var developerAction: (() -> Void)? {
         #if DESIGN_CATALOG
         return { isShowingCatalog = true }
@@ -900,7 +900,7 @@ private func zip2<A, B>(_ a: A?, _ b: B?) -> (A, B)? {
 }
 
 /// Ajouter une carte (G1 → G3) : un ViewModel neuf à chaque ouverture, sur la vraie carte et le testnet. Sur un appareil
-/// sans NFC (simulateur), les builds Debug et Testing prennent une carte et une chaîne factices.
+/// sans NFC (simulateur), les builds Debug et Admin prennent une carte et une chaîne factices.
 /// Ajouter ou retirer une passkey de Main : un ViewModel neuf à chaque ouverture.
 private struct PasskeyChangeDestination: View {
     @State private var model: PasskeyChangeModel?

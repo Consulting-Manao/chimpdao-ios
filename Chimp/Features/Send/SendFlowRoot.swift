@@ -57,7 +57,7 @@ struct SendFlowRoot: View {
     }
 }
 
-/// Réglages du parcours, choisis dans le catalogue (page « Send », Debug et Testing) : l'ordre PIN / tap vaut aussi pour
+/// Réglages du parcours, choisis dans le catalogue (page « Send », Debug et Admin) : l'ordre PIN / tap vaut aussi pour
 /// le vrai envoi ; les données, les cartes et l'issue seulement pour le parcours factice du catalogue.
 enum SendMockSettings {
     static let dataScenarioKey = "sendMockDataScenario"

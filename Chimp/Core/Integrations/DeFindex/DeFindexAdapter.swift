@@ -14,15 +14,9 @@ import stellarsdk
 ///
 /// Ajouts à l'iPhone : chaque valeur lue est confrontée aux fonds du vault (vraisemblance, comme le swap) ; montants en
 /// `TokenAmount` à travers les fonctions `async` ; refus du vault traduits en `YieldError`.
-final class DeFindexAdapter: YieldAdapter {
+final class DeFindexAdapter {
     let id = "defindex"
     let name = "DeFindex"
-    let category = "Vaults"
-    let openActions = [YieldAction(id: "deposit", label: "Deposit", maxFrom: .balance)]
-    let manageActions = [
-        YieldAction(id: "deposit", label: "Deposit", maxFrom: .balance),
-        YieldAction(id: "withdraw", label: "Withdraw", maxFrom: .position),
-    ]
 
     /// 0,5 % (`VAULT_SLIPPAGE_BPS`) : la liquidation côté stratégie (Blend) peut rogner un peu.
     static let withdrawSlippageBasisPoints = 50

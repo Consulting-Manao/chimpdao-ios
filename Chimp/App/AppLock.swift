@@ -6,7 +6,6 @@ import Observation
 enum DeviceLockKind: Equatable, Sendable {
     case faceID
     case touchID
-    case opticID
     /// Pas de biométrie enregistrée, mais un code : l'iPhone demande son code.
     case passcode
     /// Pas de code sur l'iPhone : impossible de protéger l'app.
@@ -44,7 +43,6 @@ struct LocalDeviceAuthenticator: DeviceAuthenticator {
             switch context.biometryType {
             case .faceID: return .faceID
             case .touchID: return .touchID
-            case .opticID: return .opticID
             default: return .passcode
             }
         }

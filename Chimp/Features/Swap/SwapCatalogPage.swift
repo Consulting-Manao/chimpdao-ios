@@ -1,7 +1,7 @@
 #if DESIGN_CATALOG
 import SwiftUI
 
-/// Catalogue (Debug et Testing) : le parcours Swap factice, avec chaque état des maquettes (E3a à E3f, E4i, E4p, E5,
+/// Catalogue (Debug et Admin) : le parcours Swap factice, avec chaque état des maquettes (E3a à E3f, E4i, E4p, E5,
 /// E6, attente, rien n'est parti). Les cartes, le tap et l'ordre PIN / tap sont ceux de la page « Send ».
 struct SwapCatalogPage: View {
     let settings: CatalogSettings
@@ -83,7 +83,7 @@ struct SwapCatalogPage: View {
     }
 }
 
-/// Lancement direct du swap factice (Debug et Testing), pour les captures et les essais :
+/// Lancement direct du swap factice (Debug et Admin), pour les captures et les essais :
 /// `xcrun simctl launch <appareil> com.consulting-manao.chimp -swapDemo bigImpact` (un scénario de devis, ou `pending`
 /// pour E3f). Sans l'argument : rien.
 struct SwapDemoLaunch: ViewModifier {

@@ -135,7 +135,7 @@ struct OnboardingFlow: View {
         }
     }
 
-    /// Roue dentée d'A1 : catalogue et mode admin (Debug et Testing), pour enregistrer une carte avant l'onboarding.
+    /// Roue dentée d'A1 : catalogue et mode admin (Debug et Admin), pour enregistrer une carte avant l'onboarding.
     private var developerAction: (() -> Void)? {
         #if DESIGN_CATALOG
         return { isShowingCatalog = true }
@@ -147,7 +147,7 @@ struct OnboardingFlow: View {
 
 extension OnboardingModel {
     /// Onboarding branché sur la vraie carte (Core NFC) et le testnet. Sur un appareil sans NFC (simulateur), les
-    /// builds Debug et Testing prennent une carte et un réseau factices ; en Release, l'erreur « pas de NFC » s'affiche.
+    /// builds Debug et Admin prennent une carte et un réseau factices ; ailleurs, l'erreur « pas de NFC » s'affiche.
     /// `mode` : `.addAccount` pour « + Add an account » (I6).
     static func live(session: AppSession, mode: Mode = .onboarding) -> OnboardingModel {
         #if DESIGN_CATALOG
@@ -171,7 +171,7 @@ extension OnboardingModel {
         )
     }
 
-    /// Cérémonie réelle : NFC, réseau de la session, passkey et compte de frais. En Debug et Testing, la répétition à blanc est proposée en plus.
+    /// Cérémonie réelle : NFC, réseau de la session, passkey et compte de frais. En Debug et Admin, la répétition à blanc est proposée en plus.
     private static func liveSetup(choice: CardChoice, session: AppSession) throws -> AccountSetupModel {
         let service = ChainAccountSetupService(config: session.config)
         let creator = AccountCreator(chain: ChainAccountCreation(config: session.config))

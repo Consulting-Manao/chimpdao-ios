@@ -191,7 +191,7 @@ struct UnlockCodeView: View {
 }
 
 #if CHIMP_ADMIN
-/// Vérifications de la **répétition à blanc** (Debug et Testing) : tout est simulé, rien n'est envoyé.
+/// Vérifications de la **répétition à blanc** (Debug et Admin) : tout est simulé, rien n'est envoyé.
 struct SetupCheckView: View {
     let model: AccountSetupModel
     let onContinue: () -> Void

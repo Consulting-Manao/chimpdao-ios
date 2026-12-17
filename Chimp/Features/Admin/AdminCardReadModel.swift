@@ -4,7 +4,7 @@ import Observation
 
 /// Mode admin : lire une carte (type de puce, courbe, clé publique, PIN) et, pour une Infineon vierge
 /// (slot 1 vide, `6A88`), générer sa clé. Rien n'est envoyé au réseau.
-/// Compilé uniquement en Debug et Testing (drapeau `CHIMP_ADMIN`), jamais en Release.
+/// Compilé uniquement en Debug et Admin (drapeau `CHIMP_ADMIN`), jamais en Release.
 @Observable
 final class AdminCardReadModel {
     enum State: Equatable {

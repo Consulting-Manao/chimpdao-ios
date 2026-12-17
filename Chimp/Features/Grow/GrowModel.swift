@@ -20,7 +20,6 @@ final class GrowModel {
     private(set) var savingsPhase: Phase = .loading
     /// Un contexte par actif dont le prix pousse, dans l'ordre du service (CETES, USDY).
     private(set) var savings: [SavingsContext] = []
-    private(set) var savingsDetails: String?
 
     let service: VaultService
     let savingsService: SavingsService?
@@ -251,11 +250,9 @@ final class GrowModel {
         if savings.isEmpty { savingsPhase = .loading }
         do {
             savings = try await savingsService.fetchSavings()
-            savingsDetails = nil
             savingsPhase = .loaded
         } catch is CancellationError {
         } catch {
-            savingsDetails = error.technicalDetails
             savingsPhase = .unavailable
         }
     }

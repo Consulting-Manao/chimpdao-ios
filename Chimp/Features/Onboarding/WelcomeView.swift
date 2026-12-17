@@ -11,7 +11,7 @@ struct WelcomeView: View {
     var onWithoutCard: (() -> Void)?
     /// Ce qui a été trouvé des cartes connues d'un autre réseau, `nil` pour l'accueil normal.
     var note: CrossNetworkNote?
-    /// Roue dentée du catalogue et du mode admin (Debug et Testing) ; `nil` en Release.
+    /// Roue dentée du catalogue et du mode admin (Debug et Admin) ; `nil` en Release.
     var onDeveloper: (() -> Void)?
 
     var body: some View {

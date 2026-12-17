@@ -1,7 +1,7 @@
 #if DESIGN_CATALOG
 import SwiftUI
 
-/// Catalogue (Debug et Testing) : les mises à jour du code sur une fausse chaîne, avec chaque état choisi d'avance.
+/// Catalogue (Debug et Admin) : les mises à jour du code sur une fausse chaîne, avec chaque état choisi d'avance.
 /// Rien ne part : le compte et les wallets « changent de code » en mémoire seulement.
 struct UpdatesCatalogPage: View {
     let settings: CatalogSettings

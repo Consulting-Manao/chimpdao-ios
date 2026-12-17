@@ -49,8 +49,7 @@ final class ChainSwapService: SwapService {
         // Actif pivot d'Aquarius : l'USDC de Circle (un saut au plus, décision du 2026-10-14).
         let usdc = (try? SACClient.stellarAssets(config: config))?.first { $0.code == SendAsset.usdc.code }?.contract
         let registry = IntegrationRegistry(
-            swapAdapters: swapAdapters(for: config.integrations, hub: usdc, reader: reader),
-            yieldAdapters: []
+            swapAdapters: swapAdapters(for: config.integrations, hub: usdc, reader: reader)
         )
         registries[config.passphrase] = registry
         return registry
@@ -144,7 +143,7 @@ final class ChainSwapService: SwapService {
         #if DEBUG
         // Réglage caché du catalogue (Debug) : le devis d'un seul protocole (`SwapProtocolOverride`).
         let forced = SwapProtocolOverride.current.protocolID
-        if let forced { comparing = IntegrationRegistry(swapAdapters: registry.swapAdapters.filter { $0.id == forced }, yieldAdapters: []) }
+        if let forced { comparing = IntegrationRegistry(swapAdapters: registry.swapAdapters.filter { $0.id == forced }) }
         #endif
         let comparison = await comparing.bestQuote(try request(given: given, received: received, amount: amount))
         let unavailable = comparison.failures.map { name(of: $0.protocolID) }

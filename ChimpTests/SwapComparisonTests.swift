@@ -58,7 +58,7 @@ struct SwapComparisonTests {
         IntegrationRegistry(swapAdapters: [
             SoroswapAdapter(contracts: config.soroswap!, reader: reader),
             AquariusAdapter(contracts: config.aquarius!, hub: usdc.contract, reader: reader),
-        ], yieldAdapters: [])
+        ])
     }
 
     private var request: SwapRequest { SwapRequest(assetIn: xlm, assetOut: usdc, amountIn: 100_000_000) }

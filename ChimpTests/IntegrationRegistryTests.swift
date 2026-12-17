@@ -20,7 +20,7 @@ struct IntegrationRegistryTests {
         let registry = IntegrationRegistry(swapAdapters: [
             MockSwapAdapter(id: "first", name: "First", numerator: 106, denominator: 1000),
             MockSwapAdapter(id: "second", name: "Second", numerator: 446, denominator: 1000),
-        ], yieldAdapters: [])
+        ])
         let comparison = await registry.bestQuote(request)
         #expect(comparison.best?.protocolID == "second")
         #expect(comparison.best?.amountOut == 44_600_000)
@@ -33,7 +33,7 @@ struct IntegrationRegistryTests {
         let registry = IntegrationRegistry(swapAdapters: [
             MockSwapAdapter(id: "first", name: "First", numerator: 1, denominator: 2),
             MockSwapAdapter(id: "second", name: "Second", numerator: 1, denominator: 2),
-        ], yieldAdapters: [])
+        ])
         #expect(await registry.bestQuote(request).best?.protocolID == "first")
     }
 
@@ -43,48 +43,29 @@ struct IntegrationRegistryTests {
         down.failure = Unavailable()
         var empty = MockSwapAdapter(id: "empty", name: "Empty", numerator: 9, denominator: 1)
         empty.noRoute = true
-        let registry = IntegrationRegistry(swapAdapters: [down, empty, MockSwapAdapter(id: "up", name: "Up", numerator: 1, denominator: 10)], yieldAdapters: [])
+        let registry = IntegrationRegistry(swapAdapters: [down, empty, MockSwapAdapter(id: "up", name: "Up", numerator: 1, denominator: 10)])
         let comparison = await registry.bestQuote(request)
         #expect(comparison.best?.protocolID == "up")
         #expect(comparison.failures.map(\.protocolID) == ["down"])
         #expect(comparison.failures.first?.error is Unavailable)
         #expect(comparison.answered == ["empty", "up"])
 
-        let none = await IntegrationRegistry(swapAdapters: [down, empty], yieldAdapters: []).bestQuote(request)
+        let none = await IntegrationRegistry(swapAdapters: [down, empty]).bestQuote(request)
         #expect(none.best == nil)
         #expect(none.failures.count == 1)
     }
 
     @Test("Devis à 0 ignoré")
     func zeroQuoteIgnored() async {
-        let registry = IntegrationRegistry(swapAdapters: [MockSwapAdapter(id: "zero", name: "Zero", numerator: 0, denominator: 1)], yieldAdapters: [])
+        let registry = IntegrationRegistry(swapAdapters: [MockSwapAdapter(id: "zero", name: "Zero", numerator: 0, denominator: 1)])
         #expect(await registry.bestQuote(request).best == nil)
     }
 
     @Test("Recherche par identifiant")
     func lookup() {
-        let registry = IntegrationRegistry(
-            swapAdapters: [MockSwapAdapter(id: "a", name: "A", numerator: 1, denominator: 1)],
-            yieldAdapters: [MockYieldAdapter(asset: xlm)]
-        )
+        let registry = IntegrationRegistry(swapAdapters: [MockSwapAdapter(id: "a", name: "A", numerator: 1, denominator: 1)])
         #expect(registry.swapAdapter(id: "a")?.name == "A")
         #expect(registry.swapAdapter(id: "b") == nil)
-        #expect(registry.yieldAdapter(id: "mock-vaults")?.category == "Vaults")
-    }
-
-    @Test("Positions : celles de chaque protocole pour ce détenteur, et les protocoles en panne")
-    func positions() async {
-        var vaults = MockYieldAdapter(asset: xlm)
-        vaults.positions = [
-            YieldPosition(protocolID: vaults.id, venueID: vaults.vault, holder: account, shares: 599, value: 10_000_000),
-            YieldPosition(protocolID: vaults.id, venueID: vaults.vault, holder: pocket, shares: 1, value: 1),
-        ]
-        var down = MockYieldAdapter(asset: usdc)
-        down.failure = Unavailable()
-        let discovery = await IntegrationRegistry(swapAdapters: [], yieldAdapters: [vaults, down]).positions(holder: account)
-        #expect(discovery.positions.count == 1)
-        #expect(discovery.positions.first?.holder == account)
-        #expect(discovery.failures.map(\.protocolID) == ["mock-vaults"])
     }
 
     @Test("Swap factice de bout en bout : devis → appel → bornes = écran → arbre déclaré pour une Pocket")
@@ -100,24 +81,6 @@ struct IntegrationRegistryTests {
         try BoundsCheck.verify(shown: shown, signed: try adapter.terms(of: call), quotedOut: quote.amountOut, now: now)
         let invocation = try IntegrationCallClient.declaredInvocation(call: call, authorizer: .pocket(pocket), shape: adapter.authShape(for: quote))
         #expect(invocation.subInvocations.count == 1)
-    }
-
-    @Test("Vault factice : dépôt et retrait au prorata, minimum − 0,5 %, bornes décodées")
-    func mockVault() async throws {
-        let adapter = MockYieldAdapter(asset: xlm)
-        let venue = try #require(adapter.venues().first)
-        #expect(venue.underlyingProtocols == ["Blend"])
-        let deposit = try await adapter.depositCall(venue: venue, amount: 10_000_000, authorizer: account)
-        #expect(try adapter.terms(of: deposit).amountIn == 10_000_000)
-        _ = try IntegrationCallClient.declaredInvocation(call: deposit, authorizer: .account(account), shape: adapter.authShape())
-
-        let position = YieldPosition(protocolID: adapter.id, venueID: adapter.vault, holder: account, shares: 600, value: 10_000_000)
-        let half = try adapter.terms(of: try await adapter.withdrawCall(position: position, amount: 5_000_000, all: false))
-        #expect(half.amountIn == 300)
-        #expect(half.minimumOut == 4_975_000)
-        let all = try adapter.terms(of: try await adapter.withdrawCall(position: position, amount: 0, all: true))
-        #expect(all.amountIn == 600)
-        #expect(all.minimumOut == 9_950_000)
     }
 
     @Test("Adresses factices : des adresses C valides, distinctes, qui ne sont pas celles des vrais protocoles")

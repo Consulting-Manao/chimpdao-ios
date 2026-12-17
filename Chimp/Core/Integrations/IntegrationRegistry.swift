@@ -1,14 +1,10 @@
 import Foundation
 
-/// Le registre des adaptateurs : `STRATEGY_PROTOCOLS`, `protocolById` et `discoverHost` du terminal
-/// (`registry/protocols.ts`), plus le choix de la meilleure route entre protocoles d'échange (D2).
-///
-/// Écart avec le terminal : `discoverHost` avale l'erreur d'un protocole (« a summary is a summary ») ; ici chaque panne
-/// est rendue avec le résultat, pour que l'écran puisse dire « protocole indisponible » au lieu de montrer une liste
-/// incomplète comme si elle était entière.
+/// Le registre des protocoles d'échange (`protocolById` du terminal, `registry/protocols.ts`) et le choix de la
+/// meilleure route entre eux (D2). Chaque panne est rendue avec le résultat, pour que l'écran puisse dire « protocole
+/// indisponible » au lieu de montrer une liste incomplète comme si elle était entière.
 struct IntegrationRegistry {
     let swapAdapters: [any SwapAdapter]
-    let yieldAdapters: [any YieldAdapter]
 
     /// Un protocole qui n'a pas répondu.
     struct Failure {
@@ -30,17 +26,8 @@ struct IntegrationRegistry {
         let answered: [String]
     }
 
-    struct PositionDiscovery {
-        let positions: [YieldPosition]
-        let failures: [Failure]
-    }
-
     func swapAdapter(id: String) -> (any SwapAdapter)? {
         swapAdapters.first { $0.id == id }
-    }
-
-    func yieldAdapter(id: String) -> (any YieldAdapter)? {
-        yieldAdapters.first { $0.id == id }
     }
 
     /// Demande un devis à chaque protocole d'échange et garde le meilleur (« meilleure route retenue », D2). Un devis à 0
@@ -66,19 +53,5 @@ struct IntegrationRegistry {
             return quote.amountOut > best.amountOut ? quote : best
         }
         return QuoteComparison(best: best, quotes: quotes, failures: failures, answered: answered)
-    }
-
-    /// Les positions de `holder` chez chaque protocole de rendement, avec les protocoles qui n'ont pas répondu.
-    func positions(holder: String) async -> PositionDiscovery {
-        var positions: [YieldPosition] = []
-        var failures: [Failure] = []
-        for adapter in yieldAdapters {
-            do {
-                positions += try await adapter.discover(holder: holder)
-            } catch {
-                failures.append(Failure(protocolID: adapter.id, error: error))
-            }
-        }
-        return PositionDiscovery(positions: positions, failures: failures)
     }
 }

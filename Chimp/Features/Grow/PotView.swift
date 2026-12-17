@@ -401,3 +401,9 @@ enum PotText {
         String(localized: "\(mark.name) isn't answering right now. Your money stays where it is.")
     }
 }
+
+/// Prêt XOXNO : une position qu'on ne peut pas déplacer d'ici.
+private enum LendingText {
+    static let needsRenewal: LocalizedStringKey = "This position needs to be renewed before you can see or move it. Your money is still there."
+    static let hasDebt: LocalizedStringKey = "This position has a loan on it. ChimpDAO never borrows, so it can't be moved from here."
+}

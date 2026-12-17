@@ -1,7 +1,7 @@
 #if DESIGN_CATALOG
 import SwiftUI
 
-/// Catalogue (Debug et Testing) : réglages du parcours Envoyer factice, et accès direct au parcours.
+/// Catalogue (Debug et Admin) : réglages du parcours Envoyer factice, et accès direct au parcours.
 /// Les réglages s'appliquent aussi à la tuile Send du Wallet.
 struct SendCatalogPage: View {
     let settings: CatalogSettings

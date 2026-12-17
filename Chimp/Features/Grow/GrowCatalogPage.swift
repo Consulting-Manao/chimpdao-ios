@@ -1,7 +1,7 @@
 #if DESIGN_CATALOG
 import SwiftUI
 
-/// Catalogue (Debug et Testing) : Grow factice (F1 à F8), avec chaque état choisi d'avance. Les cartes, le tap et l'ordre
+/// Catalogue (Debug et Admin) : Grow factice (F1 à F8), avec chaque état choisi d'avance. Les cartes, le tap et l'ordre
 /// PIN / tap sont ceux de la page « Send ».
 struct GrowCatalogPage: View {
     let settings: CatalogSettings
@@ -137,7 +137,7 @@ struct GrowDemoRoot: View {
     }
 }
 
-/// Lancement direct de Grow factice (Debug et Testing), pour les captures et les essais :
+/// Lancement direct de Grow factice (Debug et Admin), pour les captures et les essais :
 /// `xcrun simctl launch <appareil> com.consulting-manao.chimp -vaultDemo lentOut` (un scénario du vault ; suffixes
 /// `:deposit`, `:withdraw`, `:position` ou `:savings` pour ouvrir directement cet écran). Les CETES :
 /// `-savingsDemo frozen` (un scénario de `MockSavingsService`). Sans l'argument : rien.

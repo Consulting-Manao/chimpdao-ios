@@ -4,7 +4,7 @@ import SwiftUI
 import UIKit
 
 /// Mode admin (testnet) : outil de développement, sans maquette, construit avec le design system.
-/// Compilé uniquement en Debug et Testing (drapeau `CHIMP_ADMIN`), jamais en Release.
+/// Compilé uniquement en Debug et Admin (drapeau `CHIMP_ADMIN`), jamais en Release.
 /// Étape A : lecture d'une carte, et génération de la clé d'une Infineon vierge (slot 1 vide, avec confirmation).
 /// Étape B : clé admin (trousseau) et enregistrement (mint) de la carte lue sur testnet.
 /// Onboarding, étape 1 : « Resolve this card », diagnostic en lecture seule de la carte lue.

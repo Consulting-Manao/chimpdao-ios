@@ -28,7 +28,7 @@ enum SavingsText {
     }
 }
 
-/// Builds de test seulement (Debug et Testing, testnet) : « Testnet: pool prices don't match real prices » (décision de
+/// Builds de test seulement (Debug et Admin, testnet) : « Testnet: pool prices don't match real prices » (décision de
 /// Barth du 2026-10-15), sur le swap et les écrans du CETES.
 struct ChimpTestnetPriceNote: View {
     let network: StellarNetwork?

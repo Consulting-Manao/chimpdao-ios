@@ -1,7 +1,7 @@
 #if DESIGN_CATALOG
 import SwiftUI
 
-/// Lancement direct de N1 sur des devis factices (Debug et Testing) :
+/// Lancement direct de N1 sur des devis factices (Debug et Admin) :
 /// `xcrun simctl launch <appareil> com.consulting-manao.chimp -crossChainDemo normal` (`pairUnavailable`, `offline`).
 struct CrossChainDemoLaunch: ViewModifier {
     @State private var scenario = UserDefaults.standard.string(forKey: "crossChainDemo").flatMap(MockOneClick.Scenario.init(rawValue:))
@@ -20,7 +20,7 @@ struct CrossChainDemoLaunch: ViewModifier {
     }
 }
 
-/// Lancement direct de N2 sur des commandes factices (Debug et Testing) :
+/// Lancement direct de N2 sur des commandes factices (Debug et Admin) :
 /// `xcrun simctl launch <appareil> com.consulting-manao.chimp -rozoDemo normal` (`bounced`, `expired`, `offline`, `mismatch`).
 /// La commande avance d'un état toutes les deux secondes.
 struct RozoDemoLaunch: ViewModifier {

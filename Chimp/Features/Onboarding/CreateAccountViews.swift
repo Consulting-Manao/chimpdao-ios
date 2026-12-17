@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Confirmation avant le PIN et le vrai tap (demandée le 2026-09-29, placée avant le PIN le 2026-11-04) : « This will
 /// create your account and set your PIN for good. » Ce qui va se passer, puis « Create my account » mène au PIN (dont la
-/// fin lance le tap tout seul), ou directement au tap pour une carte sans PIN. En Debug et Testing, la répétition à blanc
+/// fin lance le tap tout seul), ou directement au tap pour une carte sans PIN. En Debug et Admin, la répétition à blanc
 /// est proposée à côté.
 struct CreateAccountConfirmView: View {
     @Bindable var model: AccountSetupModel

@@ -1,7 +1,7 @@
 #if DESIGN_CATALOG
 import SwiftUI
 
-/// Catalogue (Debug et Testing) : le vrai onglet Activity dans chaque état, avec les données factices.
+/// Catalogue (Debug et Admin) : le vrai onglet Activity dans chaque état, avec les données factices.
 struct ActivityStatesCatalogPage: View {
     let settings: CatalogSettings
 

@@ -542,7 +542,7 @@ final class PasskeyChangeModel {
 }
 
 extension PasskeyChangeModel {
-    /// La chaîne de la session. Sans NFC (simulateur), les builds Debug et Testing prennent une fausse chaîne, la même
+    /// La chaîne de la session. Sans NFC (simulateur), les builds Debug et Admin prennent une fausse chaîne, la même
     /// pour la liste et le parcours, pour qu'une passkey ajoutée apparaisse dans la liste.
     static func liveService(_ session: AppSession) -> PasskeyChangeService {
         #if DESIGN_CATALOG
@@ -552,7 +552,7 @@ extension PasskeyChangeModel {
     }
 
     /// La vraie carte, la vraie feuille des passkeys et le réseau de la session. Sans NFC (simulateur), les builds Debug
-    /// et Testing prennent une carte et une passkey factices, sur une copie en mémoire de la session.
+    /// et Admin prennent une carte et une passkey factices, sur une copie en mémoire de la session.
     static func live(mode: Mode, account: String, session: AppSession) -> PasskeyChangeModel {
         #if DESIGN_CATALOG
         if !NFCTagReaderSession.readingAvailable {

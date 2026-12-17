@@ -1,7 +1,7 @@
 #if DESIGN_CATALOG
 import SwiftUI
 
-/// Catalogue (Debug et Testing) : le vrai écran Recevoir dans chaque état, avec les données factices.
+/// Catalogue (Debug et Admin) : le vrai écran Recevoir dans chaque état, avec les données factices.
 struct ReceiveStatesCatalogPage: View {
     let settings: CatalogSettings
 

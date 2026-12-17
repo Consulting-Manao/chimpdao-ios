@@ -190,11 +190,6 @@ struct CardArtTests {
 
         await store.load(cards: [withArt, without])
         #expect(reader.calls == 2, "déjà demandées : rien de plus")
-
-        // Une relecture du Wallet redonne sa chance à la carte sans dessin, pas à celle qui en a un.
-        store.forgetFailures()
-        await store.load(cards: [withArt, without])
-        #expect(reader.calls == 3)
     }
 
     final class CountingReader: CardArtReading, @unchecked Sendable {

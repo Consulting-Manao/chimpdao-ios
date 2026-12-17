@@ -379,7 +379,7 @@ final class RemoveCardModel {
 }
 
 extension RemoveCardModel {
-    /// La vraie carte (Core NFC) et le réseau de la session. Sur un appareil sans NFC (simulateur), les builds Debug et Testing prennent
+    /// La vraie carte (Core NFC) et le réseau de la session. Sur un appareil sans NFC (simulateur), les builds Debug et Admin prennent
     /// une carte et une chaîne factices, sur une copie en mémoire de la session (rien n'est écrit dans le vrai fichier).
     static func live(mode: Mode, account: String, target: RemovalTarget, members: [ChipPublicKey], session: AppSession) -> RemoveCardModel {
         #if DESIGN_CATALOG

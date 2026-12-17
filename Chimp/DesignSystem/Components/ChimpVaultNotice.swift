@@ -6,8 +6,6 @@ import SwiftUI
 struct ChimpVaultNotice: View {
     /// « This vault lends your XLM on Blend through DeFindex ».
     let sentence: LocalizedStringKey
-    /// Les pastilles seules (sous un texte qui dit déjà où va l'argent).
-    var chipsOnly = false
     /// Sur un fond de couleur (F5, F7s) : texte de cette encre, pastilles blanches translucides.
     var ink: Color?
 
@@ -18,19 +16,12 @@ struct ChimpVaultNotice: View {
         self.ink = ink
     }
 
-    init(chipsOnly: Bool) {
-        sentence = ""
-        self.chipsOnly = chipsOnly
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: ChimpSpacing.xs) {
-            if !chipsOnly {
-                Text(sentence)
-                    .chimpFont(.captionStrong)
-                    .foregroundStyle(ink ?? Color(.chimpTextPrimary))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(sentence)
+                .chimpFont(.captionStrong)
+                .foregroundStyle(ink ?? Color(.chimpTextPrimary))
+                .fixedSize(horizontal: false, vertical: true)
             ChimpFlowLayout(spacing: 5) {
                 chip("Not guaranteed")
                 chip("Not advice")
@@ -103,10 +94,7 @@ struct ChimpFlowLayout: Layout {
 }
 
 #Preview {
-    VStack(spacing: 20) {
-        ChimpVaultNotice(asset: "XLM", protocols: ["DeFindex", "Blend"])
-        ChimpVaultNotice(chipsOnly: true)
-    }
-    .padding()
-    .background(Color(.chimpBackground))
+    ChimpVaultNotice(asset: "XLM", protocols: ["DeFindex", "Blend"])
+        .padding()
+        .background(Color(.chimpBackground))
 }

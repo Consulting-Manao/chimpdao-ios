@@ -51,7 +51,7 @@ struct CreationProblem: Equatable {
 ///
 /// **Étape 4 : le vrai onboarding.** Le tap définit le PIN (SET PIN, le PUK s'affiche une seule fois) et signe ;
 /// la création est payée par le compte de frais d'une passkey créée juste avant (« Create my account ») ; le compte
-/// n'est enregistré sur le téléphone qu'une fois confirmé sur la chaîne. La répétition à blanc ne reste que dans les builds Debug et Testing (décision du 2026-09-29).
+/// n'est enregistré sur le téléphone qu'une fois confirmé sur la chaîne. La répétition à blanc ne reste que dans les builds Debug et Admin (décision du 2026-09-29).
 @Observable
 final class AccountSetupModel {
     enum PINMode: Equatable {
@@ -69,7 +69,7 @@ final class AccountSetupModel {
         case done
     }
 
-    /// Vraie création, ou répétition à blanc (Debug et Testing seulement).
+    /// Vraie création, ou répétition à blanc (Debug et Admin seulement).
     enum RunMode: Equatable {
         case real
         #if CHIMP_ADMIN
@@ -203,7 +203,7 @@ final class AccountSetupModel {
     }
 
     #if CHIMP_ADMIN
-    /// Debug et Testing : la même cérémonie, avec en plus la répétition à blanc.
+    /// Debug et Admin : la même cérémonie, avec en plus la répétition à blanc.
     convenience init(
         choice: CardChoice,
         service: AccountSetupService,
@@ -220,7 +220,7 @@ final class AccountSetupModel {
         self.rehearsal = rehearsal
     }
 
-    /// La répétition à blanc est-elle proposée ? (Debug et Testing, avec un service de répétition.)
+    /// La répétition à blanc est-elle proposée ? (Debug et Admin, avec un service de répétition.)
     var canRehearse: Bool { rehearsal != nil }
     var isRehearsal: Bool { runMode == .rehearsal }
     #else
@@ -306,7 +306,7 @@ final class AccountSetupModel {
 
     // MARK: Confirmation et tap
 
-    /// Écran de confirmation : « Create my account » (ou la répétition, en Debug et Testing) choisit le mode ; le PIN
+    /// Écran de confirmation : « Create my account » (ou la répétition, en Debug et Admin) choisit le mode ; le PIN
     /// vient ensuite (`OnboardingModel.confirmCreate`).
     func choose(_ mode: RunMode) {
         guard !isBusy else { return }
@@ -539,7 +539,7 @@ final class AccountSetupModel {
         return nil
     }
 
-    // MARK: Répétition à blanc (Debug et Testing)
+    // MARK: Répétition à blanc (Debug et Admin)
 
     #if CHIMP_ADMIN
     /// Après le code de déblocage : simulations seulement. Peut être relancé (mêmes signatures, valables ~10 min).

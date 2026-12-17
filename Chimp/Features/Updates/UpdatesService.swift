@@ -201,7 +201,7 @@ final class MockUpdatesService: UpdatesService, @unchecked Sendable {
 #endif
 
 extension UpdatesModel {
-    /// Le service de l'app : la chaîne de la session. Sur un appareil sans NFC (simulateur), les builds Debug et Testing
+    /// Le service de l'app : la chaîne de la session. Sur un appareil sans NFC (simulateur), les builds Debug et Admin
     /// prennent la fausse chaîne (rien ne part), comme le retrait d'une carte.
     static func liveService(_ config: ChimpNetworkConfig, main: String?) -> UpdatesService {
         #if DESIGN_CATALOG

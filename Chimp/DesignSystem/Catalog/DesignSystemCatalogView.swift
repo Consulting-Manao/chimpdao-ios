@@ -3,7 +3,7 @@ import Observation
 import SwiftUI
 
 /// Catalogue du design system : affiche tous les jetons et composants.
-/// Compilé uniquement en Debug et Testing (drapeau `DESIGN_CATALOG`), jamais en Release.
+/// Compilé uniquement en Debug et Admin (drapeau `DESIGN_CATALOG`), jamais en Release.
 struct DesignSystemCatalogView: View {
     @State private var settings = CatalogSettings()
     /// Session de l'app, pour « oublier le compte » et refaire l'onboarding.
@@ -18,7 +18,7 @@ struct DesignSystemCatalogView: View {
         CatalogPage("Design System", settings: settings, scrolls: false) {
             List {
                 #if CHIMP_ADMIN && !CHIMP_ADMIN_APP
-                // Dans Chimp Admin, ces outils sont dans l'onglet Tools. Textes du mode admin hors String Catalog (voir `AdminView`).
+                // Textes du mode admin hors String Catalog (voir `AdminView`).
                 Section {
                     link(untranslated("Admin mode (testnet)"), systemImage: "wrench.and.screwdriver.fill") { AdminView() }
                     if let session, session.hasAccount {

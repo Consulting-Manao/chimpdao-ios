@@ -70,23 +70,6 @@ protocol SwapAdapter {
 
 // MARK: Rendement (D1)
 
-/// Une entrée de menu : `StrategyAction` du terminal (`registry/protocols.ts`).
-struct YieldAction: Equatable, Sendable {
-    /// D'où vient le « Max » de l'étape montant.
-    enum MaxSource: Equatable, Sendable {
-        /// Les fonds disponibles du tiroir (par défaut).
-        case balance
-        /// La position elle-même.
-        case position
-        /// Pas de « Max ».
-        case none
-    }
-
-    let id: String
-    let label: String
-    let maxFrom: MaxSource
-}
-
 /// Un lieu où un protocole peut tenir une position (`StrategyVenue`) : un vault DeFindex, un pool Aquarius.
 struct YieldVenue: Equatable, Sendable {
     /// Adresse du contrat (vault, pool).
@@ -108,29 +91,4 @@ struct YieldPosition: Equatable, Sendable {
     let shares: Int128
     /// Valeur actuelle en actif du lieu, unités on-chain (quantité, jamais de dollars).
     let value: Int128
-}
-
-/// Un protocole de rendement : portage de `StrategyProtocol`,
-/// découpé pour l'iPhone : l'adaptateur rend l'appel et sa forme **avant** le tap au lieu d'exécuter (`execute`) ; la
-/// signature passe par `IntegrationCallClient`. Le déplacement d'une position (`move`) n'est pas repris (cosignataire).
-protocol YieldAdapter {
-    var id: String { get }
-    var name: String { get }
-    /// Un mot pour la tuile : « Vaults », « Liquidity ».
-    var category: String { get }
-    /// Menu d'une nouvelle position (une seule entrée → directement l'étape montant).
-    var openActions: [YieldAction] { get }
-    /// Menu d'une position existante.
-    var manageActions: [YieldAction] { get }
-    /// Les lieux proposés (vide = protocole masqué).
-    func venues() -> [YieldVenue]
-    /// Les positions de `holder` chez ce protocole, lues sur la chaîne. Les pannes réseau remontent.
-    func discover(holder: String) async throws -> [YieldPosition]
-    /// Dépôt de `amount` (unités on-chain de l'actif du lieu) au nom de `authorizer`. `TokenAmount`, jamais `Int128`, en
-    /// paramètre d'une fonction `async` (défaut de Swift 6.3, `TokenAmount`).
-    func depositCall(venue: YieldVenue, amount: TokenAmount, authorizer: String) async throws -> ContractCall
-    /// Retrait de `amount` de l'actif (ou de toute la position si `all`), minimum signé compris.
-    func withdrawCall(position: YieldPosition, amount: TokenAmount, all: Bool) async throws -> ContractCall
-    func authShape() -> any AuthShape
-    func terms(of call: ContractCall) throws -> SignedTerms
 }

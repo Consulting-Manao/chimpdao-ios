@@ -35,7 +35,7 @@ enum OnboardingRoute: Hashable {
     /// Après A7, sur proposition : ajouter une passkey au Main qui vient de naître, signée par sa carte.
     case addPasskey
     #if CHIMP_ADMIN
-    /// Répétition à blanc : vérifications (Debug et Testing).
+    /// Répétition à blanc : vérifications (Debug et Admin).
     case setupCheck
     #endif
 }
@@ -464,7 +464,7 @@ final class OnboardingModel {
         path.append(.confirmCreate)
     }
 
-    /// « Create my account » (ou la répétition, en Debug et Testing) : le PIN, dont la fin lance le tap tout seul. Carte
+    /// « Create my account » (ou la répétition, en Debug et Admin) : le PIN, dont la fin lance le tap tout seul. Carte
     /// sans PIN, ou PIN déjà prêt : le tap, tout de suite.
     func confirmCreate(_ mode: AccountSetupModel.RunMode) {
         guard let setup, !setup.isBusy else { return }

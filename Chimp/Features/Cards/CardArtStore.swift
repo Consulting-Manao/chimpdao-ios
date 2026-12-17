@@ -84,11 +84,6 @@ final class CardArtStore {
             }
         }
     }
-
-    /// Une relecture du Wallet redonne sa chance à une carte dont le dessin n'est pas arrivé.
-    func forgetFailures() {
-        asked = Set(art.keys)
-    }
 }
 
 #if DESIGN_CATALOG || CHIMP_MOCKS

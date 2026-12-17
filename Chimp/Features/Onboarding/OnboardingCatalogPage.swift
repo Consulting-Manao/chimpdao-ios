@@ -1,7 +1,7 @@
 #if DESIGN_CATALOG
 import SwiftUI
 
-/// Catalogue (Debug et Testing) : l'onboarding sur des scénarios factices, et chaque écran dans chaque état.
+/// Catalogue (Debug et Admin) : l'onboarding sur des scénarios factices, et chaque écran dans chaque état.
 /// Tout se passe sur une session en mémoire : le vrai compte du téléphone n'est jamais touché.
 struct OnboardingCatalogPage: View {
     let settings: CatalogSettings

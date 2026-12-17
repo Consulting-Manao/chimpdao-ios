@@ -5,7 +5,7 @@ import SwiftUI
 /// rendu tel quel à `onCode` ; c'est `ScannedCodeParser` qui décide s'il est accepté.
 ///
 /// L'accès à la caméra est demandé ici, la première fois seulement (texte `NSCameraUsageDescription` de l'Info.plist).
-/// Refusé : explication et lien vers les Réglages. Sans caméra (simulateur) : coller l'adresse ; en Debug et Testing,
+/// Refusé : explication et lien vers les Réglages. Sans caméra (simulateur) : coller l'adresse ; en Debug et Admin,
 /// des codes d'exemple permettent d'essayer chaque cas.
 struct QRScannerScreen: View {
     var title: LocalizedStringKey = "Scan their code"
@@ -93,7 +93,7 @@ struct QRScannerScreen: View {
     }
 
     #if DESIGN_CATALOG
-    /// Debug et Testing, sans caméra (simulateur) : des codes d'exemple, un par cas géré.
+    /// Debug et Admin, sans caméra (simulateur) : des codes d'exemple, un par cas géré.
     private var sampleCodes: some View {
         VStack(spacing: ChimpSpacing.xs) {
             ForEach(QRScannerSamples.all, id: \.label) { sample in

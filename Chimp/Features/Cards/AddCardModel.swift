@@ -941,7 +941,7 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
 
 extension AddCardModel {
     /// G1 depuis le Wallet : la vraie carte (Core NFC) et le réseau de la session. Sur un appareil sans NFC (simulateur), les builds
-    /// Debug et Testing prennent une carte et une chaîne factices ; en Release, l'erreur « pas de NFC » s'affiche.
+    /// Debug et Admin prennent une carte et une chaîne factices ; ailleurs, l'erreur « pas de NFC » s'affiche.
     static func live(account: String, session: AppSession) -> AddCardModel {
         #if DESIGN_CATALOG
         if !NFCTagReaderSession.readingAvailable {

@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 /// Mode admin, étape B : clé admin (trousseau) et enregistrement (mint) de la carte lue sur testnet.
-/// Compilé uniquement en Debug et Testing (drapeau `CHIMP_ADMIN`), jamais en Release.
+/// Compilé uniquement en Debug et Admin (drapeau `CHIMP_ADMIN`), jamais en Release.
 @Observable
 final class AdminKeyModel {
     /// Adresse publique (G…) de la clé enregistrée. La clé secrète n'est jamais gardée ici.

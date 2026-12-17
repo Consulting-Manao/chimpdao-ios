@@ -10,7 +10,7 @@ import Testing
 ///
 /// La carte est la carte logicielle n° 1 du terminal (`tests/harness/fakeChipClient.ts` : clé secrète de 32 octets `01`),
 /// enrôlée sur testnet et listée par le Main `mainAccount`. Seul le lecteur est simulé : la signature est vraie, et le
-/// contrat la vérifie. Un transfert d'un stroop du Main au relayer.
+/// contrat la vérifie. Un transfert d'un stroop du Main à `legacyDeployer` (un compte G qui existe).
 @Suite(.serialized)
 struct RawSigningStoryTests {
     private let config = ChimpNetworkConfig.testnet

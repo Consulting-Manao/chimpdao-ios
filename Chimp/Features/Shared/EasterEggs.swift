@@ -53,7 +53,7 @@ enum EasterEggRules {
 #if DESIGN_CATALOG
 import SwiftUI
 
-/// Lancement direct d'un easter egg (Debug et Testing), sans attendre 3 h du matin ni 1 000 $ :
+/// Lancement direct d'un easter egg (Debug et Admin), sans attendre 3 h du matin ni 1 000 $ :
 /// `xcrun simctl launch <appareil> com.consulting-manao.chimp -easterEggDemo bananaMode` (`nightOwl`, `thousandaire`).
 struct EasterEggDemoLaunch: ViewModifier {
     @State private var egg = UserDefaults.standard.string(forKey: "easterEggDemo").flatMap(ChimpEasterEgg.init(rawValue:))

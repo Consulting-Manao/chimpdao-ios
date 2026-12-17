@@ -1,7 +1,7 @@
 #if DESIGN_CATALOG
 import SwiftUI
 
-/// Catalogue (Debug et Testing) : la mise en place du compte de frais, son financement, et Settings › Fee account dans
+/// Catalogue (Debug et Admin) : la mise en place du compte de frais, son financement, et Settings › Fee account dans
 /// chaque état, avec une adresse d'exemple. Les boutons ne font rien.
 struct FeeAccountCatalogPage: View {
     let settings: CatalogSettings

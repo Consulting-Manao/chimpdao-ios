@@ -142,7 +142,6 @@ struct AppLockView: View {
         switch kind {
         case .faceID: "Unlock with Face ID"
         case .touchID: "Unlock with Touch ID"
-        case .opticID: "Unlock with Optic ID"
         case .passcode, .unavailable: nil
         }
     }

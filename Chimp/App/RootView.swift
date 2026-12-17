@@ -29,7 +29,7 @@ struct RootView: View {
         .animation(.easeInOut(duration: 0.3), value: session.showsOnboarding)
         .chimpWindowStyle(session.preferences.look.interfaceStyle)
         .chimpAppLock(lock, style: session.preferences.look.interfaceStyle)
-        // Arrivée sur un autre compte (ou plus de compte) : Face ID si ce compte l'a activé, aucun verrou sinon.
+        // Arrivée sur un autre compte (ou plus de compte) : l'app ouverte le reste ; plus de compte, plus de verrou.
         .onChange(of: session.wallet.account?.address) {
             Task { await lock.accountDidChange() }
         }

@@ -326,7 +326,7 @@ final class UpdateFlowModel {
 
 extension UpdateFlowModel {
     /// La vraie carte (Core NFC) et le réseau de la session. Sur un appareil sans NFC (simulateur), les builds Debug et
-    /// Testing prennent une carte factice, sur le même service (pour la démonstration du catalogue).
+    /// Admin prennent une carte factice, sur le même service (pour la démonstration du catalogue).
     static func live(row: UpdatesModel.Row, target: UpdateTarget, session: AppSession, service: UpdatesService) -> UpdateFlowModel {
         #if DESIGN_CATALOG
         if !NFCTagReaderSession.readingAvailable {
