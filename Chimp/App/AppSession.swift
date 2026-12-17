@@ -6,7 +6,8 @@ import Observation
 @Observable
 final class AppSession {
     private(set) var wallet: LocalWallet
-    /// Le fichier n'a pas pu être lu au lancement (texte technique) : l'app repart de l'onboarding.
+    /// Le fichier n'a pas pu être lu au lancement (texte technique), le plus souvent parce que l'iPhone est verrouillé
+    /// (`NSFileProtectionComplete`) : l'app le dit, sans onboarding, et rien ne s'écrit par-dessus.
     private(set) var loadError: String?
     /// Le réseau, ses contrats et ses URLs : la configuration de ce build (`ChimpNetworkConfig.forThisBuild`), passée à
     /// tous les services. Aucun service ne choisit son réseau lui-même.
@@ -69,8 +70,9 @@ final class AppSession {
     /// jusqu'à « Let's swing ». Pas enregistré : au prochain lancement, le compte ouvre directement le Wallet.
     private(set) var isFinishingOnboarding = false
 
-    /// Écran de départ : l'onboarding tant qu'il n'y a pas de compte, ou tant qu'A7 n'est pas passé.
-    var showsOnboarding: Bool { !hasAccount || isFinishingOnboarding }
+    /// Écran de départ : l'onboarding tant qu'il n'y a pas de compte, ou tant qu'A7 n'est pas passé. Jamais sur un fichier
+    /// illisible : un compte ouvert dessus le remplacerait.
+    var showsOnboarding: Bool { loadError == nil && (!hasAccount || isFinishingOnboarding) }
 
     /// La visite guidée a été vue ou passée. Si l'écriture échoue, elle sera simplement proposée à nouveau.
     func markTourSeen() {
@@ -216,12 +218,15 @@ final class AppSession {
         case pendingPayment
         /// Ce compte n'est pas ouvert sur ce téléphone.
         case unknownAccount
+        /// Le fichier du wallet n'a pas pu être lu au lancement : rien ne s'écrit par-dessus.
+        case walletUnreadable
 
         var errorDescription: String? {
             switch self {
             case .noAccount: "No account is open on this phone."
             case .pendingPayment: "A payment is still being checked."
             case .unknownAccount: "This account isn't open on this phone."
+            case .walletUnreadable: "ChimpDAO can't read your wallet yet."
             }
         }
     }
@@ -370,6 +375,7 @@ final class AppSession {
     }
 
     private func persist(_ next: LocalWallet) throws {
+        guard loadError == nil else { throw SettingsError.walletUnreadable }
         try store.save(next)
         wallet = next
     }

@@ -37,9 +37,14 @@ struct ChimpApp: App {
     private func switchNetwork(to network: StellarNetwork) {
         guard ChimpNetworkChoice.current != network else { return }
         ChimpNetworkChoice.current = network
-        session = AppSession.live(config: ChimpNetworkConfig.forThisBuild())
         // L'app ouverte le reste : la personne vient de choisir le réseau dans Settings.
-        lock = Self.lock(for: session, unlocked: !lock.isLocked)
+        reload(unlocked: !lock.isLocked)
+    }
+
+    /// Relit le wallet du réseau choisi : une session neuve, et son verrou.
+    private func reload(unlocked: Bool = false) {
+        session = AppSession.live(config: ChimpNetworkConfig.forThisBuild())
+        lock = Self.lock(for: session, unlocked: unlocked)
     }
 
     var body: some Scene {
@@ -54,7 +59,7 @@ struct ChimpApp: App {
                 .environment(\.chimpNetwork, session.network)
                 .environment(\.chimpSwitchNetwork, switchNetwork)
             #else
-            RootView(session: session, lock: lock)
+            RootView(session: session, lock: lock, onRetry: { reload() })
                 // Un autre réseau, une autre session : tout ce qui en dépend (le verrou, les dessins des cartes) est reconstruit.
                 .id(ObjectIdentifier(session))
                 .chimpReadsScreenInsets()

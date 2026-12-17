@@ -57,6 +57,30 @@ struct OnboardingFlowTests {
         #expect(FileLocalWalletStore.writingOptions.contains(.atomic))
     }
 
+    @Test("Fichier du wallet illisible au lancement (iPhone verrouillé) : ni onboarding ni écriture par-dessus ; relu une fois lisible, le compte est là")
+    func unreadableWalletAtLaunch() throws {
+        let store = try FileLocalWalletStore(network: .testnet, directory: try temporaryDirectory())
+        try AppSession(store: store, config: .testnet).signIn(account: accountA, card: card, at: Date(timeIntervalSince1970: 5))
+        let saved = try Data(contentsOf: store.fileURL)
+        let path = store.fileURL.path
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path) }
+
+        let locked = AppSession(store: store, config: .testnet)
+        #expect(locked.loadError != nil)
+        #expect(!locked.showsOnboarding, "Un compte ouvert ici remplacerait celui du fichier")
+        #expect(throws: AppSession.SettingsError.walletUnreadable) {
+            try locked.signIn(account: accountB, card: card, at: Date(timeIntervalSince1970: 6))
+        }
+        locked.markTourSeen()
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
+        #expect(try Data(contentsOf: store.fileURL) == saved, "Rien n'a été écrit par-dessus")
+        let unlocked = AppSession(store: store, config: .testnet)
+        #expect(unlocked.loadError == nil && !unlocked.showsOnboarding)
+        #expect(unlocked.wallet.account?.address == accountA)
+    }
+
     @Test("Aucun secret : le fichier ne contient que des champs publics (et prénom, nom de carte) — tout nouveau champ doit être relu")
     func noSecretFields() throws {
         let data = try FileLocalWalletStore.encoder.encode(sampleWallet())

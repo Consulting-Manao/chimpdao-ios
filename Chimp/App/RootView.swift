@@ -4,19 +4,24 @@ import SwiftUI
 struct RootView: View {
     let session: AppSession
     let lock: AppLock
+    /// Fichier du wallet illisible : « Try again » relit le wallet (session neuve).
+    let onRetry: () -> Void
     /// Les dessins imprimés des cartes (NFT). Ici et pas dans les onglets : l'onboarding et la reconnexion nomment des
     /// cartes eux aussi, et changer de compte ne doit pas faire tout relire.
     @State private var cardArt: CardArtStore
 
-    init(session: AppSession, lock: AppLock) {
+    init(session: AppSession, lock: AppLock, onRetry: @escaping () -> Void) {
         self.session = session
         self.lock = lock
+        self.onRetry = onRetry
         _cardArt = State(initialValue: CardArtStore(reader: ChainCardArtReader(config: session.config)))
     }
 
     var body: some View {
         Group {
-            if !session.showsOnboarding {
+            if session.loadError != nil {
+                WalletUnreadableView(onRetry: onRetry)
+            } else if !session.showsOnboarding {
                 // Un écran principal par compte : changer de compte (I6) le reconstruit, avec ses soldes et son historique.
                 MainTabView(session: session, cardArt: cardArt)
                     .id(session.wallet.account?.address)
@@ -46,5 +51,27 @@ struct RootView: View {
         .environment(\.chimpCardArtStore, cardArt)
         .environment(session)
         .environment(lock)
+    }
+}
+
+/// Le fichier du wallet n'a pas pu être lu au lancement (iPhone verrouillé : `NSFileProtectionComplete`) : ni onboarding,
+/// ni écriture par-dessus ; « Try again » le relit une fois l'iPhone déverrouillé.
+private struct WalletUnreadableView: View {
+    let onRetry: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("ChimpDAO can't read your wallet yet. Unlock your iPhone, then try again.")
+                .chimpFont(.bodyL)
+                .lineSpacing(6)
+                .foregroundStyle(.chimpOnHeaderPrimary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 28)
+                .frame(maxHeight: .infinity)
+            ChimpButton("Try again", size: .regular, action: onRetry)
+                .padding(.horizontal, ChimpSpacing.fullScreenMargin)
+                .padding(.bottom, ChimpSpacing.xl)
+        }
+        .chimpFullScreenBackground(patternOpacity: 0.12)
     }
 }
