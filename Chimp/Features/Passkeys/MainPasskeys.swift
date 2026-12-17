@@ -44,7 +44,7 @@ final class MainPasskeysModel {
             }
             state = .ready(try await service.passkeys(of: account))
         } catch {
-            state = .failed(OnboardingModel.details(error))
+            state = .failed(error.technicalDetails)
         }
     }
 }

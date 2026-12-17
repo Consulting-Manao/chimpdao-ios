@@ -7,9 +7,9 @@ import Testing
 /// Étape 5A : le vrai Wallet. Prix (`prices.ts`), cartes du compte (`cards()`), lecture des soldes, affichage, Recevoir.
 /// Vecteurs XDR calculés avec `@stellar/stellar-sdk` 17.0.1 (comme aux étapes précédentes).
 struct WalletTests {
-    private static let cardKey = try! ChipPublicKey(Data(hex:
+    private static let cardKey = try! ChipPublicKey(hex:
         "049c8b29c76710018ed080005d7219800fb5fdc6d60c241a720a019545780def86c60bd495b97fc35aa3b144cf5f3bdda514cf9579eac3b426ee02e17797255beb"
-    )!)
+    )
     private static let otherKey = MockChipReader.secp256k1Key
     private static let account = "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"
     private static let pocket = "CCGYGX2HBP464WZWXHHFOMS25CMIBKH3PUKOKRESOM3Z2W4UJRLLJ72Q"
@@ -508,6 +508,10 @@ struct WalletTests {
         #expect(options.drawers.map(\.address) == [Self.account, otherPocket, Self.pocket], "Dans l'ordre du contrat, comme le Wallet")
         #expect(options.drawers.last?.kind == .card(name: "Banana", color: .banana))
         #expect(chain.pocketLookups == [Self.otherKey], "Une Pocket gardée au téléphone n'est pas redemandée")
+        // La Pocket de la carte liée ailleurs ne se lit pas : la lecture échoue, la carte n'est jamais tue.
+        chain.unreadablePockets = [Self.otherKey]
+        await #expect(throws: URLError.self) { try await LocalReceiveDataSource(session: session(cards: [Self.savedCard]), chain: chain).fetchReceiveOptions() }
+        chain.unreadablePockets = []
 
         let model = ReceiveViewModel(dataSource: LocalReceiveDataSource(session: session(cards: [Self.savedCard]), chain: chain))
         await model.load()
@@ -536,6 +540,7 @@ private final class FakeWalletChain: WalletChain {
     var balances: [String: [AssetAmount]] = [:]
     var pockets: [ChipPublicKey: String] = [:]
     var tokens: [ChipPublicKey: UInt32] = [:]
+    var unreadablePockets: Set<ChipPublicKey> = []
     private(set) var pocketLookups: [ChipPublicKey] = []
 
     func cards(of account: String) async throws -> [AccountCard] { members.map { AccountCard(publicKey: $0, curve: .secp256k1) } }
@@ -550,6 +555,7 @@ private final class FakeWalletChain: WalletChain {
 
     func pocket(of card: ChipPublicKey) async throws -> String? {
         pocketLookups.append(card)
+        if unreadablePockets.contains(card) { throw URLError(.timedOut) }
         return pockets[card]
     }
 

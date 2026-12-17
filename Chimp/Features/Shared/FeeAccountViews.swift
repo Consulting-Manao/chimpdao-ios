@@ -349,7 +349,7 @@ struct FeeAccountCloseView: View {
                             do {
                                 try await onClose(destination)
                             } catch {
-                                problem = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                                problem = error.localizedDescription
                             }
                         }
                     }

@@ -241,7 +241,7 @@ final class GrowModel {
             phase = .loaded
         } catch is CancellationError {
         } catch {
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             phase = .unavailable
         }
     }
@@ -255,7 +255,7 @@ final class GrowModel {
             savingsPhase = .loaded
         } catch is CancellationError {
         } catch {
-            savingsDetails = SendFlowModel.details(error)
+            savingsDetails = error.technicalDetails
             savingsPhase = .unavailable
         }
     }

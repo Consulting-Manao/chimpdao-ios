@@ -41,6 +41,11 @@ nonisolated struct ChipPublicKey: Equatable, Hashable, Sendable {
         self.bytes = Data(bytes)
     }
 
+    /// Depuis les 130 caractères hexadécimaux gardés sur le téléphone ou lus sur la chaîne.
+    init(hex: String) throws(ChipError) {
+        try self.init(Data(hex: hex) ?? Data())
+    }
+
     /// 130 caractères hexadécimaux minuscules, format du bridge (`publicKey` de `read-pubkey`).
     var hex: String { bytes.hexString }
 }

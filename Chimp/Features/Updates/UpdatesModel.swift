@@ -104,7 +104,7 @@ final class UpdatesModel {
             rows.append(Row(
                 subject: .card(
                     key: card.id, name: mine?.name ?? card.name,
-                    color: mine?.color.flatMap(ChimpCardColor.init(rawValue:)) ?? card.color, number: card.number, chip: card.chip
+                    color: mine?.chimpColor ?? card.color, number: card.number, chip: card.chip
                 ),
                 address: pocket
             ))
@@ -139,7 +139,7 @@ final class UpdatesModel {
             phase = .loaded
         } catch {
             guard this == reading else { return }
-            phase = .failed(details: OnboardingModel.details(error))
+            phase = .failed(details: error.technicalDetails)
         }
     }
 }

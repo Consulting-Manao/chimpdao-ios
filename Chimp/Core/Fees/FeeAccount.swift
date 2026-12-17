@@ -122,7 +122,7 @@ protocol PreparingProblemKind {
 
 extension PreparingProblem {
     init(preparing error: Error) {
-        self.init(kind: FeeAccountError.wording(error).map(Kind.feeAccount) ?? .network, technicalDetails: OnboardingModel.details(error))
+        self.init(kind: FeeAccountError.wording(error).map(Kind.feeAccount) ?? .network, technicalDetails: error.technicalDetails)
     }
 }
 

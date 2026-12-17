@@ -61,7 +61,7 @@ final class AdminFundModel {
             targets = found
         } catch {
             targets = found
-            message = .failed("Couldn't read the account's cards: \(Self.describe(error)). Only the Main account is listed.")
+            message = .failed("Couldn't read the account's cards: \(error.technicalDetails). Only the Main account is listed.")
         }
     }
 
@@ -82,7 +82,7 @@ final class AdminFundModel {
                 try await funder.fund(target.address)
                 funded += 1
             } catch {
-                reasons.append(Self.describe(error))
+                reasons.append(error.technicalDetails)
             }
         }
         let total = targets.count
@@ -108,12 +108,9 @@ final class AdminFundModel {
             try await funder.fund(address)
             message = .ok("Sent 1000 test XLM to \(address.prefix(6))…\(address.suffix(4)).")
         } catch {
-            message = .failed(Self.describe(error))
+            message = .failed(error.technicalDetails)
         }
     }
 
-    static func describe(_ error: Error) -> String {
-        (error as? LocalizedError)?.errorDescription ?? "\(error)"
-    }
 }
 #endif

@@ -95,7 +95,7 @@ final class RawSigningModel {
             stage = .review
         } catch {
             refusal = Self.refusal(for: error)
-            technicalDetails = error is RawSigning.Refusal ? nil : SendFlowModel.details(error)
+            technicalDetails = error is RawSigning.Refusal ? nil : error.technicalDetails
             stage = .input
         }
     }
@@ -185,7 +185,7 @@ final class RawSigningModel {
     }
 
     private func handleTapError(_ error: Error, step: SigningStep) {
-        technicalDetails = SendFlowModel.details(error)
+        technicalDetails = error.technicalDetails
         switch error {
         case ChipError.cancelled:
             technicalDetails = nil

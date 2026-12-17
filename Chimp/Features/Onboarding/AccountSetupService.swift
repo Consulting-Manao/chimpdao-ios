@@ -91,9 +91,6 @@ struct ChainAccountSetupService: AccountSetupService {
         )
     }
 
-    static func details(_ error: Error) -> String {
-        (error as? LocalizedError)?.errorDescription ?? "\(error)"
-    }
 }
 
 #if CHIMP_ADMIN
@@ -117,7 +114,7 @@ extension ChainAccountSetupService: AccountRehearsing {
             declared: plan.setOwner, pocket: plan.pocket, function: "set_owner",
             arguments: try PocketClient.setOwnerArguments(newOwner: plan.account), curve: plan.card.curve,
             signed: signatures[1], source: try config.readAccount(),
-            onRejected: { id, error in rejections.append("recovery_id \(id): \(Self.details(error))") }
+            onRejected: { id, error in rejections.append("recovery_id \(id): \(error.technicalDetails)") }
         )
         try await client.refit(prepared.transaction)
 
@@ -128,7 +125,7 @@ extension ChainAccountSetupService: AccountRehearsing {
                 declared: plan.setOwner, pocket: plan.pocket, newOwner: plan.account,
                 signature: signature, recoveryID: wrong, source: try config.readAccount()
             )
-            rejections.append("recovery_id \(wrong): \(error.map(Self.details) ?? "accepted too (unexpected)")")
+            rejections.append("recovery_id \(wrong): \(error?.technicalDetails ?? "accepted too (unexpected)")")
         }
 
         return RehearsalReport(

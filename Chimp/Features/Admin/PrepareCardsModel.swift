@@ -296,12 +296,14 @@ final class PrepareCardsModel {
         step = .reading
         let card: ChipKeyInfo
         do {
-            card = try await readOrGenerate()
+            // Une Infineon vierge reçoit sa clé (slot 1 vide revérifié sur la carte) ; sinon, elle est simplement lue. Une seule
+            // session NFC (une carte déjà munie de sa clé, par exemple à reprendre, passait par deux sessions).
+            card = try await generator.readOrGenerateKey()
         } catch ChipError.cancelled {
             step = .tapCard
             return
         } catch {
-            step = .readFailed(Self.message(error))
+            step = .readFailed(error.localizedDescription)
             return
         }
         guard card.kind == .infineon2Go else {
@@ -340,7 +342,7 @@ final class PrepareCardsModel {
                 step = .identify(Draft(card: card, entry: entry, plan: plan))
             }
         } catch {
-            step = .readFailed(Self.message(error))
+            step = .readFailed(error.localizedDescription)
         }
     }
 
@@ -410,7 +412,7 @@ final class PrepareCardsModel {
             step = .finishing(draft, .waitingForTap)
             return
         } catch {
-            step = .finishing(draft, .registerFailed(Self.message(error)))
+            step = .finishing(draft, .registerFailed(error.localizedDescription))
             return
         }
         // Noté avant l'envoi : une app coupée maintenant laisse une carte « en attente », relue sur la chaîne au prochain tap.
@@ -435,9 +437,9 @@ final class PrepareCardsModel {
         } catch {
             // Peut-être parti : le prochain essai relit la chaîne avant tout envoi.
             var failed = pending
-            failed.status = .failed("not confirmed: \(Self.message(error))")
+            failed.status = .failed("not confirmed: \(error.localizedDescription)")
             record(failed)
-            step = .finishing(Draft(card: draft.card, entry: failed, plan: plan), .registerFailed(Self.message(error)))
+            step = .finishing(Draft(card: draft.card, entry: failed, plan: plan), .registerFailed(error.localizedDescription))
         }
     }
 
@@ -460,7 +462,7 @@ final class PrepareCardsModel {
                 await signAndRegister()
             }
         } catch {
-            step = .finishing(draft, .registerFailed(Self.message(error)))
+            step = .finishing(draft, .registerFailed(error.localizedDescription))
         }
     }
 
@@ -482,7 +484,7 @@ final class PrepareCardsModel {
             let hash = try await funder.fund(entry.wallet, units: Self.units(entry.fundingXLM))
             funded.funding = .funded(hash: hash ?? "")
         } catch {
-            funded.funding = .failed(Self.message(error))
+            funded.funding = .failed(error.localizedDescription)
         }
         record(funded)
         showSheet(funded)
@@ -549,7 +551,7 @@ final class PrepareCardsModel {
             check = .result(CardCheck(readiness: .blank, entry: nil, wallet: nil))
             return
         } catch {
-            check = .failed(Self.message(error))
+            check = .failed(error.localizedDescription)
             return
         }
         guard card.kind == .infineon2Go else {
@@ -571,7 +573,7 @@ final class PrepareCardsModel {
                 await loadBalance(of: wallet, force: true)
             }
         } catch {
-            check = .failed(Self.message(error))
+            check = .failed(error.localizedDescription)
         }
     }
 
@@ -593,7 +595,7 @@ final class PrepareCardsModel {
                 result.entry = entry
             }
         } catch {
-            result.sent = .failed(Self.message(error))
+            result.sent = .failed(error.localizedDescription)
         }
         check = .result(result)
         await loadBalance(of: wallet, force: true)
@@ -673,9 +675,9 @@ final class PrepareCardsModel {
             record(entry)
             step = .ready(entry)
         } catch {
-            entry.funding = .failed(Self.message(error))
+            entry.funding = .failed(error.localizedDescription)
             record(entry)
-            step = .finishing(Draft(card: draft.card, entry: entry, plan: nil), .moneyFailed(Self.message(error)))
+            step = .finishing(Draft(card: draft.card, entry: entry, plan: nil), .moneyFailed(error.localizedDescription))
         }
     }
 
@@ -691,18 +693,8 @@ final class PrepareCardsModel {
             try store.save(cards)
             saveError = nil
         } catch {
-            saveError = Self.message(error)
+            saveError = error.localizedDescription
         }
-    }
-
-    /// Une Infineon vierge reçoit sa clé (slot 1 vide revérifié sur la carte) ; sinon, la carte est simplement lue.
-    /// Une seule session NFC (une carte déjà munie de sa clé, par exemple à reprendre, passait par deux sessions).
-    private func readOrGenerate() async throws -> ChipKeyInfo {
-        try await generator.readOrGenerateKey()
-    }
-
-    private static func message(_ error: Error) -> String {
-        (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
     }
 }
 #endif

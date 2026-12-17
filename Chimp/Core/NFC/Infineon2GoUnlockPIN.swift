@@ -66,9 +66,7 @@ extension ChipSigning {
     /// Si la réponse se perd : `UnlockPINOutcomeUnknown`.
     static func unlockPIN(_ transport: some APDUTransport, expectedKey: ChipPublicKey, puk: Data) async throws {
         let apdu = try Infineon2Go.unlockPINAPDU(puk: puk)
-        let card = try await ChipDetector.readKey(transport)
-        guard card.publicKey == expectedKey else { throw ChipError.wrongCard }
-        guard card.kind == .infineon2Go else { throw ChipError.pinUnsupported }
+        let card = try await readExpectedInfineon(transport, expectedKey: expectedKey)
         guard card.pinActive else { throw ChipError.pinNotSet }
         _ = try Infineon2Go.parseSelect(try await transport.send(Infineon2Go.selectAPDU))
         let response: APDUResponse

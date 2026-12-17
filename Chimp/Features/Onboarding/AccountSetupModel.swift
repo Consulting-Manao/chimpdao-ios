@@ -27,7 +27,7 @@ struct CreationProblem: Equatable {
     var needsNewTap: Bool { kind == .signatureExpired || kind == .cardCheckFailed }
 
     static func from(_ error: Error) -> CreationProblem {
-        let details = OnboardingModel.details(error)
+        let details = error.technicalDetails
         switch error {
         case AccountCreationError.signatureExpired:
             return .init(kind: .signatureExpired, technicalDetails: details)
@@ -336,7 +336,7 @@ final class AccountSetupModel {
             return false
         } catch {
             phase = .editing
-            tapProblem = OnboardingProblem(kind: .couldntCheck, technicalDetails: OnboardingModel.details(error))
+            tapProblem = OnboardingProblem(kind: .couldntCheck, technicalDetails: error.technicalDetails)
             return false
         }
     }
@@ -377,7 +377,7 @@ final class AccountSetupModel {
         do {
             plan = try await service.prepare(card: choice.card, pocket: pocket, accountSalt: accountSalt, fees: fees)
         } catch {
-            failTap(OnboardingProblem(kind: .couldntCheck, technicalDetails: OnboardingModel.details(error)))
+            failTap(OnboardingProblem(kind: .couldntCheck, technicalDetails: error.technicalDetails))
             return .failed
         }
 
@@ -416,7 +416,7 @@ final class AccountSetupModel {
             pinMode = .existing
             isShowingTapSheet = false
             phase = .editing
-            tapProblem = OnboardingProblem(kind: Self.problemKind(for: error.underlying), technicalDetails: OnboardingModel.details(error))
+            tapProblem = OnboardingProblem(kind: Self.problemKind(for: error.underlying), technicalDetails: error.technicalDetails)
             return .pinSetOnly
         } catch ChipError.cancelled {
             phase = .editing
@@ -428,10 +428,10 @@ final class AccountSetupModel {
             wrongPIN(.blocked)
             return .wrongPIN
         } catch let error as ChipError {
-            failTap(OnboardingProblem(kind: Self.problemKind(for: error), technicalDetails: OnboardingModel.details(error)))
+            failTap(OnboardingProblem(kind: Self.problemKind(for: error), technicalDetails: error.technicalDetails))
             return .failed
         } catch {
-            failTap(OnboardingProblem(kind: .readFailed, technicalDetails: OnboardingModel.details(error)))
+            failTap(OnboardingProblem(kind: .readFailed, technicalDetails: error.technicalDetails))
             return .failed
         }
     }
@@ -511,7 +511,7 @@ final class AccountSetupModel {
             try? session?.savePasskeyBirthNote(nil)
             phase = .created(result)
         } catch {
-            phase = .failed(CreationProblem(kind: .saveFailed, technicalDetails: OnboardingModel.details(error)))
+            phase = .failed(CreationProblem(kind: .saveFailed, technicalDetails: error.technicalDetails))
         }
     }
 
@@ -553,7 +553,7 @@ final class AccountSetupModel {
         do {
             phase = .rehearsed(try await rehearsal.rehearse(plan, signatures: signatures))
         } catch {
-            phase = .rehearsalFailed(OnboardingProblem(kind: .couldntCheck, technicalDetails: OnboardingModel.details(error)))
+            phase = .rehearsalFailed(OnboardingProblem(kind: .couldntCheck, technicalDetails: error.technicalDetails))
         }
     }
 

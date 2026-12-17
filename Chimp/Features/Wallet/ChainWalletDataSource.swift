@@ -23,6 +23,16 @@ protocol WalletChain {
     func tokenID(of card: ChipPublicKey) async throws -> UInt32
 }
 
+extension WalletChain {
+    /// La Pocket d'une carte : celle gardée au téléphone (`saved`), sinon demandée à la factory. Revue de sécurité F2 :
+    /// gardée ou lue, ce doit être celle que la factory déploie pour cette clé, sinon une erreur. `nil` : la carte n'en a pas.
+    func verifiedPocket(of key: ChipPublicKey, saved: String?, config: ChimpNetworkConfig) async throws -> String? {
+        let found: String?
+        if let saved { found = saved } else { found = try await pocket(of: key) }
+        return try found.map { try config.checkedPocket($0, of: key) }
+    }
+}
+
 /// Le vrai Wallet, lu sur la chaîne : portage de la partie Stellar de `loadAccountView`.
 /// Les cartes sont celles que le **compte** déclare (`cards()`),
 /// comme le terminal ; le prénom, le nom, la couleur et le numéro viennent du stockage local quand il les connaît.
@@ -76,7 +86,7 @@ struct ChainWalletDataSource: WalletDataSource {
         // une Pocket qui est bien l'adresse prédite pour sa carte (rien n'est lu à une adresse refusée).
         var early: [String: Task<[AssetAmount], Error>] = [:]
         for saved in account.cards {
-            guard let pocket = saved.pocket, let key = try? ChipPublicKey(Data(hex: saved.publicKey) ?? Data()),
+            guard let pocket = saved.pocket, let key = try? ChipPublicKey(hex: saved.publicKey),
                   (try? config.checkedPocket(pocket, of: key)) != nil else { continue }
             early[pocket] = Task { [chain] in try await chain.balances(of: pocket) }
         }
@@ -131,14 +141,7 @@ struct ChainWalletDataSource: WalletDataSource {
     /// `prefetched` : la lecture des soldes de la Pocket mémorisée, déjà lancée.
     private func card(_ member: AccountCard, saved: SavedCard?, prefetched: Task<[AssetAmount], Error>?) async throws -> CardBalance {
         let key = member.publicKey
-        var pocket: String?
-        if let known = saved?.pocket {
-            pocket = known
-        } else {
-            pocket = try await chain.pocket(of: key)
-        }
-        // Revue de sécurité F2 : gardée ou lue, la Pocket doit être celle que la factory déploie pour cette clé.
-        if let found = pocket { pocket = try config.checkedPocket(found, of: key) }
+        let pocket = try await chain.verifiedPocket(of: key, saved: saved?.pocket, config: config)
         // Le numéro n'est que de l'affichage : une lecture ratée donne « ···· », pas une erreur. Lu en même temps que les soldes.
         async let tokenRead: UInt32? = saved?.tokenID == nil ? try? await chain.tokenID(of: key) : saved?.tokenID
         var assets: [AssetAmount] = []
@@ -155,7 +158,7 @@ struct ChainWalletDataSource: WalletDataSource {
             id: key.hex,
             number: tokenID.map { String(format: "%04u", $0) } ?? "····",
             name: saved?.name ?? String(localized: "Card"),
-            color: saved?.color.flatMap(ChimpCardColor.init(rawValue:)) ?? .jungle,
+            color: saved?.chimpColor ?? .jungle,
             usesDesign: saved?.usesDesign != false,
             assets: assets,
             pocket: pocket,

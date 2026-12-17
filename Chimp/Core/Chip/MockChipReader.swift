@@ -54,13 +54,13 @@ struct MockChipReader: ChipReader {
 
     /// Point générateur de secp256k1 : une clé publique valide, dont tout le monde connaît la clé privée (1).
     /// Visiblement factice, et jamais enregistrable.
-    static let secp256k1Key = try! ChipPublicKey(Data(hex:
+    static let secp256k1Key = try! ChipPublicKey(hex:
         "0479be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
-        + "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8")!)
+        + "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8")
 
     /// Point générateur de P-256, même principe.
-    static let p256Key = try! ChipPublicKey(Data(hex:
+    static let p256Key = try! ChipPublicKey(hex:
         "046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"
-        + "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5")!)
+        + "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5")
 }
 #endif

@@ -97,7 +97,7 @@ final class PasskeyCheckModel {
         } catch let error as PasskeyError {
             failure = "\(error.fault) — \(error.reason)"
         } catch {
-            failure = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            failure = error.technicalDetails
         }
     }
 

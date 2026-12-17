@@ -107,7 +107,7 @@ final class AdminEnrolModel {
             case .ready(let plan): state = .ready(plan)
             }
         } catch {
-            state = .failed(Self.message(error))
+            state = .failed(error.localizedDescription)
         }
     }
 
@@ -123,12 +123,8 @@ final class AdminEnrolModel {
             // Rien n'a été signé ni envoyé : on revient à l'écran de vérification.
             state = .ready(plan)
         } catch {
-            state = .failed(Self.message(error))
+            state = .failed(error.localizedDescription)
         }
-    }
-
-    private static func message(_ error: Error) -> String {
-        (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
     }
 }
 #endif

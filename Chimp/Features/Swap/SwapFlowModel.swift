@@ -230,7 +230,7 @@ final class SwapFlowModel {
                 break
             }
         } catch {
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
         }
     }
 
@@ -400,7 +400,7 @@ final class SwapFlowModel {
         } catch is CancellationError {
         } catch {
             guard given == self.given, received == self.received, value == amount.value else { return }
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             quoteState = .failed(Self.quoteIssue(for: error))
         }
     }
@@ -522,7 +522,7 @@ final class SwapFlowModel {
             let quote = try await service.quote(given: draft.given, received: draft.received, amount: draft.amount)
             moved.newDraft = SwapDraft(drawer: draft.drawer, quote: quote, slippageBasisPoints: draft.slippageBasisPoints, network: draft.network)
         } catch {
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             moved.failed = true
         }
         if priceMoved != nil { priceMoved = moved }
@@ -635,20 +635,20 @@ final class SwapFlowModel {
             pinState = .entering
             stage = .enteringPin
         case ChipError.cardNotAccepted(let tapped):
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             stage = .wrongCard(wrongCard(tapped: tapped), retry: step == .tapToRead ? .tapToRead : .tapToSign)
         case SwapError.slippageExceeded, SwapError.deadlineExpired:
             // La préparation refaite juste avant le tap a trouvé un prix plus bas : E4p, rien n'a été signé.
             resetSigning()
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             Task { await priceDidMove() }
         case SwapError.noRoute, SwapError.insufficientLiquidity, PaymentClient.PaymentError.insufficientBalance:
             resetSigning()
             preparationIssue = Self.preparationIssue(for: error)
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
         default:
             tapProblem = SendFlowModel.tapProblem(for: error)
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             stage = .waitingForTap(step == .tapToRead ? .tapToRead : .tapToSign)
         }
     }
@@ -728,7 +728,7 @@ final class SwapFlowModel {
             }
             finish(with: .sent(receipt))
         } catch {
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             failureReason = SendFailureReason(error)
             // Gel entre la signature et l'envoi (décision de Barth du 2026-10-15) : on ne bloque pas l'envoi, mais l'échec
             // est traduit, relu sur la chaîne.
@@ -787,7 +787,7 @@ final class SwapFlowModel {
                 stage = .finished(.undetermined)
             }
         } catch {
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             stage = .finished(.undetermined)
         }
     }
@@ -928,7 +928,7 @@ extension SwapFlowModel: MainApprovalFlow {
     func approvalFailed(_ error: Error) async {
         resetSigning()
         guard !PasskeyError.wasClosed(error) else { return }
-        technicalDetails = SendFlowModel.details(error)
+        technicalDetails = error.technicalDetails
         let issue = Self.preparationIssue(for: error)
         if issue == .priceMoved {
             await priceDidMove()

@@ -39,7 +39,7 @@ final class AppSession {
             wallet = try store.load()
         } catch {
             wallet = LocalWallet()
-            loadError = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            loadError = error.technicalDetails
         }
     }
 
@@ -58,7 +58,7 @@ final class AppSession {
             let session = AppSession(
                 store: InMemoryLocalWalletStore(), config: config, preferences: .live(), erasePhoneData: { try PhoneData.eraseAll() }
             )
-            session.loadError = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+            session.loadError = error.technicalDetails
             return session
         }
     }

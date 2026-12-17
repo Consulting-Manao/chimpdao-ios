@@ -70,10 +70,10 @@ final class ChainActivityDataSource: ActivityDataSource {
             let saved = account.cards.first { $0.publicKey == key }
             let fromWallet = read.first { $0.id == key }
             // Revue de sécurité F2 : une Pocket qui n'est pas celle de la carte n'est jamais lue ni affichée.
-            guard let found = saved?.pocket ?? fromWallet?.pocket, let cardKey = try? ChipPublicKey(Data(hex: key) ?? Data()),
+            guard let found = saved?.pocket ?? fromWallet?.pocket, let cardKey = try? ChipPublicKey(hex: key),
                   let pocket = try? config.checkedPocket(found, of: cardKey), !seen.contains(pocket) else { continue }
             seen.insert(pocket)
-            let color = saved?.color.flatMap(ChimpCardColor.init(rawValue:)) ?? fromWallet?.color
+            let color = saved?.chimpColor ?? fromWallet?.color
             drawers.append(.card(pocket, name: saved?.name ?? fromWallet?.name ?? String(localized: "Card"), color: color))
         }
         return drawers
@@ -84,7 +84,7 @@ final class ChainActivityDataSource: ActivityDataSource {
     }
 
     func cardColor(key: String) -> ChimpCardColor? {
-        session.wallet.account?.cards.first { $0.publicKey == key }?.color.flatMap(ChimpCardColor.init(rawValue:))
+        session.wallet.account?.cards.first { $0.publicKey == key }?.chimpColor
             ?? walletCards().first { $0.id == key }?.color
     }
 

@@ -85,7 +85,7 @@ final class AdminCardReadModel {
 
     private static func failureState(_ error: Error) -> State {
         if case ChipError.cancelled = error { return .cancelled }
-        return .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+        return .failed(error.localizedDescription)
     }
 
     private var reader: ChipReader {

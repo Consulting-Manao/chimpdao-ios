@@ -103,7 +103,7 @@ struct TestnetFunder: TestnetFunding {
                 try await network.friendbot(address)
                 return
             } catch {
-                last = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+                last = error.technicalDetails
             }
             try await sleep(.seconds(attempt + 1))
         }

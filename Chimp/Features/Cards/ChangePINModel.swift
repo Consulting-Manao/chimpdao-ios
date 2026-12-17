@@ -186,16 +186,16 @@ final class ChangePINModel {
         } catch ChipError.wrongCard {
             problem = ChangePINProblem(kind: .otherCard, technicalDetails: ChipError.wrongCard.localizedDescription)
         } catch let error as ChipError where error == .pinNotSet || error == .pinUnsupported {
-            problem = ChangePINProblem(kind: .noPIN, technicalDetails: OnboardingModel.details(error))
+            problem = ChangePINProblem(kind: .noPIN, technicalDetails: error.technicalDetails)
         } catch let unknown as ChangePINOutcomeUnknown {
             // Le nouveau PIN est gardé en mémoire le temps de la vérification, jamais enregistré.
             isShowingTapSheet = false
-            problem = ChangePINProblem(kind: .card(.cardMoved), technicalDetails: OnboardingModel.details(unknown.underlying))
+            problem = ChangePINProblem(kind: .card(.cardMoved), technicalDetails: unknown.underlying.technicalDetails)
             screen = .unknownOutcome
         } catch let error as ChipError {
-            problem = ChangePINProblem(kind: .card(AccountSetupModel.problemKind(for: error)), technicalDetails: OnboardingModel.details(error))
+            problem = ChangePINProblem(kind: .card(AccountSetupModel.problemKind(for: error)), technicalDetails: error.technicalDetails)
         } catch {
-            problem = ChangePINProblem(kind: .card(.readFailed), technicalDetails: OnboardingModel.details(error))
+            problem = ChangePINProblem(kind: .card(.readFailed), technicalDetails: error.technicalDetails)
         }
     }
 
@@ -235,9 +235,9 @@ final class ChangePINModel {
             recoveryResult = .stillNoPIN
             restartFromCurrent(state: .entering)
         } catch let error as ChipError {
-            problem = ChangePINProblem(kind: .card(AccountSetupModel.problemKind(for: error)), technicalDetails: OnboardingModel.details(error))
+            problem = ChangePINProblem(kind: .card(AccountSetupModel.problemKind(for: error)), technicalDetails: error.technicalDetails)
         } catch {
-            problem = ChangePINProblem(kind: .card(.readFailed), technicalDetails: OnboardingModel.details(error))
+            problem = ChangePINProblem(kind: .card(.readFailed), technicalDetails: error.technicalDetails)
         }
     }
 

@@ -1,6 +1,14 @@
 import Foundation
 import stellarsdk
 
+extension Error {
+    /// Le texte technique d'une erreur (« Technical details », support) : sa description si elle en a une, sinon son
+    /// nom et ses valeurs, jamais la phrase générique de `localizedDescription`.
+    nonisolated var technicalDetails: String {
+        (self as? LocalizedError)?.errorDescription ?? "\(self)"
+    }
+}
+
 /// Erreurs réseau Stellar. Toutes remontent à l'écran avec leur texte d'origine.
 enum StellarError: Error, Equatable {
     /// Le serveur RPC n'a pas répondu correctement.

@@ -88,7 +88,7 @@ struct ChipSigningTests {
     @Test("Signature Infineon : lecture de la clé, même carte vérifiée, SELECT, VERIFY PIN, SIGN")
     func infineonSequence() async throws {
         let card = SigningInfineon(key: MockChipReader.secp256k1Key)
-        let signed = try await ChipSigning.sign(card, digest: digest, expectedKey: MockChipReader.secp256k1Key, pin: "1234")
+        let signed = try await ChipSigning.sign(card, digests: [digest], expectedKey: MockChipReader.secp256k1Key, pin: "1234")[0]
         guard case .secp256k1(let signature) = signed else { Issue.record("expected secp256k1"); return }
         #expect(signature.count == 64)
         #expect(card.sent.suffix(3).map(\.hexString) == [
@@ -124,7 +124,7 @@ struct ChipSigningTests {
     func wrongCard() async {
         let card = SigningInfineon(key: MockChipReader.secp256k1Key)
         await #expect(throws: ChipError.wrongCard) {
-            try await ChipSigning.sign(card, digest: digest, expectedKey: MockChipReader.p256Key, pin: nil)
+            try await ChipSigning.sign(card, digests: [digest], expectedKey: MockChipReader.p256Key, pin: nil)
         }
         #expect(!card.sent.contains { $0.count > 1 && $0[1] == 0x18 })
     }

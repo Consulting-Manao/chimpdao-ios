@@ -138,7 +138,7 @@ final class RozoTransferModel {
         } catch is CancellationError {
         } catch {
             guard amount.value == requested else { return }
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             quoteState = .failed(Self.issue(for: error))
         }
     }
@@ -157,7 +157,7 @@ final class RozoTransferModel {
             technicalDetails = nil
             phase = .order(order)
         } catch {
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             phase = .failed(Self.issue(for: error))
         }
     }
@@ -188,7 +188,7 @@ final class RozoTransferModel {
             }
         } catch is CancellationError {
         } catch {
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             isTrackingStale = true
         }
     }
@@ -205,7 +205,7 @@ final class RozoTransferModel {
         } catch is CancellationError {
             return
         } catch {
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
         }
         arrivalCheck = arrivalChecks >= Self.maximumArrivalChecks ? .notFound : .checking
     }

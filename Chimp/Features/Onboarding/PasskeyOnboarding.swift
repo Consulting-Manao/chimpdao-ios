@@ -187,7 +187,7 @@ final class PasskeyOnboardingModel: FirstNameEditing {
             case .invalid: return error.reason
             }
         }
-        return (error as? LocalizedError)?.errorDescription ?? "\(error)"
+        return error.technicalDetails
     }
 
     /// Les mêmes fautes, dites pour une **connexion** : rien n'était en train d'être créé, donc

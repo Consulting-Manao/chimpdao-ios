@@ -97,15 +97,6 @@ extension ChipSigner {
 
 /// Signature sur une carte déjà connectée : même détection que la lecture, relecture de la clé, puis signature.
 enum ChipSigning {
-    static func sign(
-        _ transport: some APDUTransport,
-        digest: Data,
-        expectedKey: ChipPublicKey,
-        pin: String?
-    ) async throws -> ChipSignedDigest {
-        try await sign(transport, digests: [digest], expectedKey: expectedKey, pin: pin)[0]
-    }
-
     /// Plusieurs digests sur la même carte, dans la même session. Chaque signature refait la séquence complète
     /// du bridge (Infineon : SELECT → VERIFY PIN → SIGN ; DUOX : Select PICC → Internal Authenticate),
     /// comme `signDigest` qui refait SELECT avant chaque opération. La première erreur arrête tout.
@@ -140,23 +131,9 @@ enum ChipSigning {
         pin: String?,
         refusesNoPIN: Bool = true
     ) async throws -> CardSignatures {
-        guard !digests.isEmpty else { throw ChipError.malformedResponse("nothing to sign") }
-        for digest in digests where digest.count != 32 {
-            throw ChipError.malformedResponse("digest must be 32 bytes, got \(digest.count)")
-        }
-        let card = try await ChipDetector.readKey(transport)
-        guard acceptedKeys.contains(card.publicKey) else { throw ChipError.cardNotAccepted(tapped: card.publicKey) }
+        let card = try await readAccepted(transport, digests: digests, acceptedKeys: acceptedKeys)
         if refusesNoPIN, card.lacksPIN { throw ChipError.pinNotSet }
-        var signatures: [ChipSignedDigest] = []
-        for digest in digests {
-            switch card.kind {
-            case .infineon2Go:
-                signatures.append(try await Infineon2Go.sign(transport, digest: digest, pin: card.pinActive ? pin : nil))
-            case .duox:
-                signatures.append(try await Duox.sign(transport, digest: digest))
-            }
-        }
-        return CardSignatures(card: card, signatures: signatures)
+        return CardSignatures(card: card, signatures: try await signEach(transport, card: card, digests: digests, pin: card.pinActive ? pin : nil))
     }
 
     /// `readOrSign` sur une carte connectée : lecture de la clé → comparaison → carte avec PIN actif : on s'arrête là
@@ -166,24 +143,48 @@ enum ChipSigning {
         digests: [Data],
         acceptedKeys: [ChipPublicKey]
     ) async throws -> ReadOrSign {
+        let card = try await readAccepted(transport, digests: digests, acceptedKeys: acceptedKeys)
+        if card.pinActive { return .needsPIN(card) }
+        if card.lacksPIN { throw ChipError.pinNotSet }
+        return .signed(CardSignatures(card: card, signatures: try await signEach(transport, card: card, digests: digests, pin: nil)))
+    }
+
+    /// Les digests vérifiés (32 octets chacun), puis la clé de la carte posée lue et comparée : une carte refusée ne
+    /// reçoit **aucune** commande de plus (`cardNotAccepted`).
+    private static func readAccepted(_ transport: some APDUTransport, digests: [Data], acceptedKeys: [ChipPublicKey]) async throws -> ChipKeyInfo {
+        try checkDigests(digests)
+        let card = try await ChipDetector.readKey(transport)
+        guard acceptedKeys.contains(card.publicKey) else { throw ChipError.cardNotAccepted(tapped: card.publicKey) }
+        return card
+    }
+
+    private static func checkDigests(_ digests: [Data]) throws {
         guard !digests.isEmpty else { throw ChipError.malformedResponse("nothing to sign") }
         for digest in digests where digest.count != 32 {
             throw ChipError.malformedResponse("digest must be 32 bytes, got \(digest.count)")
         }
-        let card = try await ChipDetector.readKey(transport)
-        guard acceptedKeys.contains(card.publicKey) else { throw ChipError.cardNotAccepted(tapped: card.publicKey) }
-        if card.pinActive { return .needsPIN(card) }
-        if card.lacksPIN { throw ChipError.pinNotSet }
+    }
+
+    /// Chaque digest refait la séquence complète du bridge (Infineon : SELECT → VERIFY PIN si `pin` → SIGN ; DUOX :
+    /// Select PICC → Internal Authenticate). La première erreur arrête tout.
+    private static func signEach(_ transport: some APDUTransport, card: ChipKeyInfo, digests: [Data], pin: String?) async throws -> [ChipSignedDigest] {
         var signatures: [ChipSignedDigest] = []
         for digest in digests {
             switch card.kind {
-            case .infineon2Go:
-                signatures.append(try await Infineon2Go.sign(transport, digest: digest, pin: nil))
-            case .duox:
-                signatures.append(try await Duox.sign(transport, digest: digest))
+            case .infineon2Go: signatures.append(try await Infineon2Go.sign(transport, digest: digest, pin: pin))
+            case .duox: signatures.append(try await Duox.sign(transport, digest: digest))
             }
         }
-        return .signed(CardSignatures(card: card, signatures: signatures))
+        return signatures
+    }
+
+    /// La clé de la carte posée lue et comparée à celle de la carte attendue, une Infineon, avant tout PIN ou PUK : une
+    /// autre carte (`wrongCard`) ou une DUOX (`pinUnsupported`) ne reçoivent rien d'autre.
+    static func readExpectedInfineon(_ transport: some APDUTransport, expectedKey: ChipPublicKey) async throws -> ChipKeyInfo {
+        let card = try await ChipDetector.readKey(transport)
+        guard card.publicKey == expectedKey else { throw ChipError.wrongCard }
+        guard card.kind == .infineon2Go else { throw ChipError.pinUnsupported }
+        return card
     }
 
     /// SET PIN puis signatures, sur la carte attendue, dans la même session :
@@ -196,29 +197,20 @@ enum ChipSigning {
         expectedKey: ChipPublicKey,
         newPIN: String
     ) async throws -> PINSetupSignatures {
-        guard !digests.isEmpty else { throw ChipError.malformedResponse("nothing to sign") }
-        for digest in digests where digest.count != 32 {
-            throw ChipError.malformedResponse("digest must be 32 bytes, got \(digest.count)")
-        }
+        try checkDigests(digests)
         _ = try Infineon2Go.setPINAPDU(pin: newPIN)
-        let card = try await ChipDetector.readKey(transport)
-        guard card.publicKey == expectedKey else { throw ChipError.wrongCard }
-        guard card.kind == .infineon2Go else { throw ChipError.pinUnsupported }
+        let card = try await readExpectedInfineon(transport, expectedKey: expectedKey)
         var puk: Data?
         if !card.pinActive {
             puk = try await Infineon2Go.setPIN(transport, pin: newPIN)
         }
-        var signatures: [ChipSignedDigest] = []
         do {
-            for digest in digests {
-                signatures.append(try await Infineon2Go.sign(transport, digest: digest, pin: newPIN))
-            }
+            return PINSetupSignatures(puk: puk, signatures: try await signEach(transport, card: card, digests: digests, pin: newPIN))
         } catch let error as ChipError {
             // Le PIN est déjà écrit sur la carte : on ne perd jamais le PUK, même si la suite échoue.
             if let puk { throw PINSetButSigningFailed(puk: puk, underlying: error) }
             throw error
         }
-        return PINSetupSignatures(puk: puk, signatures: signatures)
     }
 
     /// Reconnexion : lecture de la clé (même carte qu'en A2 ?) → SELECT → VERIFY PIN. Rien n'est signé.
@@ -228,10 +220,7 @@ enum ChipSigning {
     /// Un PIN faux coûte un essai à la carte (`63 Cx`), comme pour une signature.
     static func verifyPIN(_ transport: some APDUTransport, expectedKey: ChipPublicKey, pin: String) async throws {
         _ = try Infineon2Go.verifyPINAPDU(pin: pin)
-        let card = try await ChipDetector.readKey(transport)
-        guard card.publicKey == expectedKey else { throw ChipError.wrongCard }
-        guard card.kind == .infineon2Go else { throw ChipError.pinUnsupported }
-        guard card.pinActive else { throw ChipError.pinNotSet }
+        guard try await readExpectedInfineon(transport, expectedKey: expectedKey).pinActive else { throw ChipError.pinNotSet }
         try await Infineon2Go.verifyPIN(transport, pin: pin)
     }
 }
@@ -239,46 +228,31 @@ enum ChipSigning {
 /// Signature par Core NFC : une feuille NFC, une carte.
 struct NFCChipSigner: ChipSigner {
     func sign(digests: [Data], expectedKey: ChipPublicKey, pin: String?) async throws -> [ChipSignedDigest] {
-        try await NFCTagSession.run(
-            alertMessage: String(localized: "Hold your card near the top of your iPhone."),
-            successMessage: String(localized: "Card read.")
-        ) { transport in
+        try await NFCTagSession.run { transport in
             try await ChipSigning.sign(transport, digests: digests, expectedKey: expectedKey, pin: pin)
         }
     }
 
     func sign(digests: [Data], acceptedKeys: [ChipPublicKey], pin: String?) async throws -> CardSignatures {
-        try await NFCTagSession.run(
-            alertMessage: String(localized: "Hold your card near the top of your iPhone."),
-            successMessage: String(localized: "Card read.")
-        ) { transport in
+        try await NFCTagSession.run { transport in
             try await ChipSigning.sign(transport, digests: digests, acceptedKeys: acceptedKeys, pin: pin)
         }
     }
 
     func readOrSign(digests: [Data], acceptedKeys: [ChipPublicKey]) async throws -> ReadOrSign {
-        try await NFCTagSession.run(
-            alertMessage: String(localized: "Hold your card near the top of your iPhone."),
-            successMessage: String(localized: "Card read.")
-        ) { transport in
+        try await NFCTagSession.run { transport in
             try await ChipSigning.readOrSign(transport, digests: digests, acceptedKeys: acceptedKeys)
         }
     }
 
     func setPINAndSign(digests: [Data], expectedKey: ChipPublicKey, newPIN: String) async throws -> PINSetupSignatures {
-        try await NFCTagSession.run(
-            alertMessage: String(localized: "Hold your card near the top of your iPhone."),
-            successMessage: String(localized: "Card read.")
-        ) { transport in
+        try await NFCTagSession.run { transport in
             try await ChipSigning.setPINAndSign(transport, digests: digests, expectedKey: expectedKey, newPIN: newPIN)
         }
     }
 
     func verifyPIN(expectedKey: ChipPublicKey, pin: String) async throws {
-        try await NFCTagSession.run(
-            alertMessage: String(localized: "Hold your card near the top of your iPhone."),
-            successMessage: String(localized: "Card read.")
-        ) { transport in
+        try await NFCTagSession.run { transport in
             try await ChipSigning.verifyPIN(transport, expectedKey: expectedKey, pin: pin)
         }
     }

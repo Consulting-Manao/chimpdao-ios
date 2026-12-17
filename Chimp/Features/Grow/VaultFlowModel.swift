@@ -184,7 +184,7 @@ final class VaultFlowModel {
         } catch VaultServiceError.vaultUnavailable {
             loadPhase = .unavailable
         } catch {
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             loadPhase = .failed
         }
     }
@@ -208,7 +208,7 @@ final class VaultFlowModel {
                 break
             }
         } catch {
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
         }
     }
 
@@ -385,7 +385,7 @@ final class VaultFlowModel {
         } catch is CancellationError {
         } catch {
             guard value == amount.value, all == withdrawAll, drawerID == selectedDrawerID, paying == asset else { return }
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             quoteState = .failed(Self.quoteIssue(for: error))
         }
     }
@@ -513,7 +513,7 @@ final class VaultFlowModel {
                 : try await service.withdrawQuote(drawer: draft.drawer, amount: draft.quote.all ? 0 : draft.amount, all: draft.quote.all)
             moved.newDraft = VaultDraft(drawer: draft.drawer, vault: draft.vault, quote: quote, network: draft.network)
         } catch {
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             moved.failed = true
         }
         if amountMoved != nil { amountMoved = moved }
@@ -624,12 +624,12 @@ final class VaultFlowModel {
             pinState = .entering
             stage = .enteringPin
         case ChipError.cardNotAccepted(let tapped):
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             stage = .wrongCard(wrongCard(tapped: tapped), retry: step == .tapToRead ? .tapToRead : .tapToSign)
         case VaultServiceError.priceMoved, YieldError.belowMinimum, YieldError.notEnoughShares, YieldError.notEnoughLiquidity,
              YieldError.insufficientBalance, PaymentClient.PaymentError.insufficientBalance, YieldError.implausibleValue:
             resetSigning()
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             let issue = Self.preparationIssue(for: error)
             if issue == .priceMoved {
                 Task { await amountDidMove() }
@@ -638,7 +638,7 @@ final class VaultFlowModel {
             }
         default:
             tapProblem = SendFlowModel.tapProblem(for: error)
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             stage = .waitingForTap(step == .tapToRead ? .tapToRead : .tapToSign)
         }
     }
@@ -715,7 +715,7 @@ final class VaultFlowModel {
             }
             finish(with: .sent(receipt))
         } catch {
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             failureReason = SendFailureReason(error)
             guard let failure = error as? PaymentFailure else {
                 // Sans trace, l'erreur est d'avant la sortie de l'entrée signée (compte de frais, lecture) : rien n'est parti.
@@ -769,7 +769,7 @@ final class VaultFlowModel {
                 stage = .finished(.undetermined)
             }
         } catch {
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             stage = .finished(.undetermined)
         }
     }
@@ -902,7 +902,7 @@ extension VaultFlowModel: MainApprovalFlow {
     func approvalFailed(_ error: Error) async {
         resetSigning()
         guard !PasskeyError.wasClosed(error) else { return }
-        technicalDetails = SendFlowModel.details(error)
+        technicalDetails = error.technicalDetails
         let issue = Self.preparationIssue(for: error)
         if issue == .priceMoved {
             await amountDidMove()

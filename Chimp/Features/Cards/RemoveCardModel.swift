@@ -276,9 +276,9 @@ final class RemoveCardModel {
             }
             problem = RemoveCardProblem(kind: kind, technicalDetails: tapped.hex)
         } catch let error as ChipError {
-            problem = RemoveCardProblem(kind: .card(AccountSetupModel.problemKind(for: error)), technicalDetails: OnboardingModel.details(error))
+            problem = RemoveCardProblem(kind: .card(AccountSetupModel.problemKind(for: error)), technicalDetails: error.technicalDetails)
         } catch {
-            problem = RemoveCardProblem(kind: .card(.readFailed), technicalDetails: OnboardingModel.details(error))
+            problem = RemoveCardProblem(kind: .card(.readFailed), technicalDetails: error.technicalDetails)
         }
     }
 
@@ -343,12 +343,12 @@ final class RemoveCardModel {
             try session.removeCard(target.key.hex, account: account)
             screen = .done
         } catch {
-            phase = .failed(.confirming, CreationProblem(kind: .saveFailed, technicalDetails: OnboardingModel.details(error)))
+            phase = .failed(.confirming, CreationProblem(kind: .saveFailed, technicalDetails: error.technicalDetails))
         }
     }
 
     static func problem(for error: Error) -> CreationProblem {
-        let details = OnboardingModel.details(error)
+        let details = error.technicalDetails
         switch error {
         case RemoveCardError.signatureExpired: return CreationProblem(kind: .signatureExpired, technicalDetails: details)
         case RemoveCardError.notConfirmedOnChain: return CreationProblem(kind: .notConfirmed, technicalDetails: details)

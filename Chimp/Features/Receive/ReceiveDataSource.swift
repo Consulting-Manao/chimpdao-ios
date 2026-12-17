@@ -36,8 +36,8 @@ protocol ReceiveDataSource {
 /// Les vraies adresses : le Main account, la Pocket de chaque carte que le compte déclare (`cards()`, dans l'ordre du
 /// contrat, comme le Wallet), puis le compte de frais si ce téléphone le connaît. Une Pocket gardée au téléphone sert
 /// telle quelle ; sinon elle est demandée à la factory (carte liée depuis un autre téléphone), et ces lectures sont celles
-/// du Wallet, gardées par `ReadCache`. Hors ligne, les cartes et Pockets connues du téléphone. Rien à signer, aucune
-/// passkey demandée.
+/// du Wallet, gardées par `ReadCache`. Hors ligne, les cartes et Pockets connues du téléphone ; une carte dont la
+/// Pocket n'est ni gardée ni lisible fait échouer la lecture. Rien à signer, aucune passkey demandée.
 struct LocalReceiveDataSource: ReceiveDataSource {
     let session: AppSession
     let chain: WalletChain
@@ -48,17 +48,13 @@ struct LocalReceiveDataSource: ReceiveDataSource {
         guard let account = session.wallet.account else { throw ChainWalletDataSource.ReadError.noAccount }
         let main = ReceiveDrawer(id: "main", kind: .main, address: account.address)
         let members = try? await chain.cards(of: account.address).map(\.publicKey)
-        let keys = try members ?? account.cards.map { try ChipPublicKey(Data(hex: $0.publicKey) ?? Data()) }
+        let keys = try members ?? account.cards.map { try ChipPublicKey(hex: $0.publicKey) }
         var cards: [ReceiveDrawer] = []
         for key in keys {
             let saved = account.cards.first { $0.publicKey == key.hex }
-            let found: String?
-            if let known = saved?.pocket { found = known } else { found = try? await chain.pocket(of: key) }
-            guard let found else { continue }
-            // Revue de sécurité F2 : gardée ou lue, jamais une adresse qui n'est pas celle de la carte.
-            let pocket = try config.checkedPocket(found, of: key)
-            let color = saved?.color.flatMap(ChimpCardColor.init(rawValue:)) ?? .jungle
-            cards.append(ReceiveDrawer(id: key.hex, kind: .card(name: saved?.name ?? String(localized: "Card"), color: color), address: pocket,
+            // Une Pocket illisible fait échouer la lecture : la carte n'est jamais tue en silence.
+            guard let pocket = try await chain.verifiedPocket(of: key, saved: saved?.pocket, config: config) else { continue }
+            cards.append(ReceiveDrawer(id: key.hex, kind: .card(name: saved?.name ?? String(localized: "Card"), color: saved?.chimpColor ?? .jungle), address: pocket,
                                        design: saved?.usesDesign != false ? key.hex : nil))
         }
         let fees = FeeAccounts.live(config).knownAddress(for: account.address).map {

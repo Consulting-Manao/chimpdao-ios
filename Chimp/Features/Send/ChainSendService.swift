@@ -65,10 +65,10 @@ final class ChainSendService: SendService {
             balances: Self.balances(snapshot.main.assets),
             // Un PIN peut être demandé si au moins une carte du compte est une Infineon (ou de puce inconnue).
             usesPin: snapshot.cards.contains { usesPin(cardID: $0.id) },
-            approval: Approvers(cards: snapshot.cards.compactMap { try? ChipPublicKey(Data(hex: $0.id) ?? Data()) }, passkeys: passkeys).route
+            approval: Approvers(cards: snapshot.cards.compactMap { try? ChipPublicKey(hex: $0.id) }, passkeys: passkeys).route
         )]
         for card in snapshot.cards {
-            guard let pocket = card.pocket, let key = try? ChipPublicKey(Data(hex: card.id) ?? Data()) else { continue }
+            guard let pocket = card.pocket, let key = try? ChipPublicKey(hex: card.id) else { continue }
             keys[card.id] = key
             drawers.append(SendDrawer(
                 id: card.id, kind: .card(name: card.name, color: card.color), address: pocket,
@@ -193,7 +193,7 @@ final class ChainSendService: SendService {
     /// Nom et couleur locaux d'une carte (« Card » et Jungle si ce téléphone ne la connaît pas, comme le Wallet).
     func localCard(_ key: ChipPublicKey) -> (name: String, color: ChimpCardColor) {
         let saved = session.wallet.account?.cards.first { $0.publicKey == key.hex }
-        return (saved?.name ?? String(localized: "Card"), saved?.color.flatMap(ChimpCardColor.init(rawValue:)) ?? .jungle)
+        return (saved?.name ?? String(localized: "Card"), saved?.chimpColor ?? .jungle)
     }
 
     // MARK: Après le tap

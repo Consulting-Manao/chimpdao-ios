@@ -312,7 +312,7 @@ struct PaymentFailure: Error, LocalizedError {
     let underlying: Error
 
     var errorDescription: String? {
-        (underlying as? LocalizedError)?.errorDescription ?? "\(underlying)"
+        underlying.technicalDetails
     }
 }
 

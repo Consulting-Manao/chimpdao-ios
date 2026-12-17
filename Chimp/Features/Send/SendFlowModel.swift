@@ -610,11 +610,11 @@ final class SendFlowModel {
             signingStage = .enteringPin
         case ChipError.cardNotAccepted(let tapped):
             // C7 : rien n'a été envoyé à cette carte après la lecture de sa clé (ni PIN, ni signature).
-            technicalDetails = Self.details(error)
+            technicalDetails = error.technicalDetails
             signingStage = .wrongCard(wrongCard(tapped: tapped), retry: step == .tapToRead ? .tapToRead : .tapToSign)
         default:
             tapProblem = Self.tapProblem(for: error)
-            technicalDetails = Self.details(error)
+            technicalDetails = error.technicalDetails
             signingStage = .waitingForTap(step == .tapToRead ? .tapToRead : .tapToSign)
         }
     }
@@ -691,7 +691,7 @@ final class SendFlowModel {
             }
             finish(with: .sent(receipt))
         } catch {
-            technicalDetails = Self.details(error)
+            technicalDetails = error.technicalDetails
             failureReason = SendFailureReason(error)
             guard let failure = error as? PaymentFailure else {
                 // Sans trace, l'erreur est d'avant la sortie de l'entrée signée (compte de frais, lecture) : rien n'est parti.
@@ -749,7 +749,7 @@ final class SendFlowModel {
             }
         } catch {
             // La vérification elle-même a échoué (réseau) : on ne conclut rien.
-            technicalDetails = Self.details(error)
+            technicalDetails = error.technicalDetails
             signingStage = .finished(.undetermined)
         }
     }
@@ -853,9 +853,6 @@ final class SendFlowModel {
 
     // MARK: Messages
 
-    static func details(_ error: Error) -> String {
-        (error as? LocalizedError)?.errorDescription ?? "\(error)"
-    }
 
     /// Préparation ratée (avant la carte) : rien n'a été signé.
     static func preparationMessage(for error: Error, drawer: SendDrawer) -> String {
@@ -1030,6 +1027,6 @@ extension SendFlowModel: MainApprovalFlow {
         signingStage = .idle
         guard !PasskeyError.wasClosed(error), let draft else { return }
         signingErrorMessage = Self.preparationMessage(for: error, drawer: draft.drawer)
-        technicalDetails = Self.details(error)
+        technicalDetails = error.technicalDetails
     }
 }

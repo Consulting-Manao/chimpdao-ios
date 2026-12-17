@@ -77,7 +77,7 @@ final class AdminMoneyModel {
             }
             onSent()
         } catch {
-            message = .failed((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            message = .failed(error.technicalDetails)
         }
     }
 }

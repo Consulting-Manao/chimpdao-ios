@@ -4,12 +4,7 @@ import Foundation
 /// Lecture d'une carte par Core NFC : une feuille NFC, une carte, puis fermeture.
 struct NFCChipReader: ChipReader {
     func readKey() async throws -> ChipKeyInfo {
-        try await NFCTagSession.run(
-            alertMessage: String(localized: "Hold your card near the top of your iPhone."),
-            successMessage: String(localized: "Card read.")
-        ) { transport in
-            try await ChipDetector.readKey(transport)
-        }
+        try await NFCTagSession.run { try await ChipDetector.readKey($0) }
     }
 }
 
@@ -28,8 +23,8 @@ final class NFCTagSession: NSObject, NFCTagReaderSessionDelegate {
     private var invalidation: ChipError?
 
     static func run<T>(
-        alertMessage: String,
-        successMessage: String,
+        alertMessage: String = String(localized: "Hold your card near the top of your iPhone."),
+        successMessage: String = String(localized: "Card read."),
         operation: (any APDUTransport) async throws -> T
     ) async throws -> T {
         guard NFCTagReaderSession.readingAvailable else { throw ChipError.nfcUnavailable }
@@ -48,7 +43,7 @@ final class NFCTagSession: NSObject, NFCTagReaderSessionDelegate {
             if let pinSet = error as? PINSetButSigningFailed {
                 cause = PINSetButSigningFailed(puk: pinSet.puk, underlying: runner.invalidation ?? pinSet.underlying)
             }
-            runner.fail(message: (cause as? LocalizedError)?.errorDescription ?? cause.localizedDescription)
+            runner.fail(message: cause.localizedDescription)
             throw cause
         }
     }

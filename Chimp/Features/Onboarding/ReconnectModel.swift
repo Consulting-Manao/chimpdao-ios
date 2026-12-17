@@ -68,7 +68,7 @@ final class ReconnectModel {
         // autre compte ouvert, ou fermé par « Disconnect this phone »).
         let known = session.wallet.knownAccount(account)
         let saved = known?.cards.first { $0.publicKey == inspection.card.publicKey.hex }
-        let knownColor = saved?.color.flatMap(ChimpCardColor.init(rawValue:))
+        let knownColor = saved?.chimpColor
         let knownFirstName = session.wallet.firstName(for: account)
         firstName = knownFirstName ?? ""
         cardName = saved?.name ?? ""
@@ -154,10 +154,10 @@ final class ReconnectModel {
             wrongPIN(.blocked)
             return false
         } catch let error as ChipError {
-            tapProblem = OnboardingProblem(kind: AccountSetupModel.problemKind(for: error), technicalDetails: OnboardingModel.details(error))
+            tapProblem = OnboardingProblem(kind: AccountSetupModel.problemKind(for: error), technicalDetails: error.technicalDetails)
             return false
         } catch {
-            tapProblem = OnboardingProblem(kind: .readFailed, technicalDetails: OnboardingModel.details(error))
+            tapProblem = OnboardingProblem(kind: .readFailed, technicalDetails: error.technicalDetails)
             return false
         }
     }
@@ -203,7 +203,7 @@ final class ReconnectModel {
                 firstName: asksFirstName ? trimmedFirstName : nil
             )
         } catch {
-            saveError = OnboardingModel.details(error)
+            saveError = error.technicalDetails
             throw error
         }
     }

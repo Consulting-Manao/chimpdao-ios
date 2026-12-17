@@ -73,7 +73,7 @@ final class SettingsModel {
                 id: card.id,
                 number: card.number,
                 name: local?.name,
-                color: local?.color.flatMap(ChimpCardColor.init(rawValue:)) ?? .jungle,
+                color: local?.chimpColor ?? .jungle,
                 usesDesign: local?.usesDesign != false,
                 chip: card.chip ?? local.flatMap { ChipKind(rawValue: $0.chip) },
                 tokenID: card.tokenID ?? local?.tokenID,
@@ -85,7 +85,7 @@ final class SettingsModel {
                 id: local.publicKey,
                 number: local.tokenID.map { String(format: "%04u", $0) } ?? "····",
                 name: local.name,
-                color: local.color.flatMap(ChimpCardColor.init(rawValue:)) ?? .jungle,
+                color: local.chimpColor ?? .jungle,
                 usesDesign: local.usesDesign != false,
                 chip: ChipKind(rawValue: local.chip),
                 tokenID: local.tokenID,
@@ -136,7 +136,7 @@ final class SettingsModel {
             editingCard = nil
             return true
         } catch {
-            saveError = OnboardingModel.details(error)
+            saveError = error.technicalDetails
             return false
         }
     }
@@ -162,7 +162,7 @@ final class SettingsModel {
             saveError = nil
             isEditingFirstName = false
         } catch {
-            saveError = OnboardingModel.details(error)
+            saveError = error.technicalDetails
         }
     }
 
@@ -237,7 +237,7 @@ final class SettingsModel {
             try session.switchAccount(to: address)
             saveError = nil
         } catch {
-            saveError = OnboardingModel.details(error)
+            saveError = error.technicalDetails
         }
     }
 
@@ -283,7 +283,7 @@ final class SettingsModel {
             try session.disconnect()
             saveError = nil
         } catch {
-            saveError = OnboardingModel.details(error)
+            saveError = error.technicalDetails
         }
     }
 
@@ -297,7 +297,7 @@ final class SettingsModel {
             try session.eraseEverything()
             saveError = nil
         } catch {
-            saveError = OnboardingModel.details(error)
+            saveError = error.technicalDetails
         }
     }
 

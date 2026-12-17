@@ -120,7 +120,7 @@ struct MainTabView: View {
     /// Les dessins des cartes du compte : lus une fois chacun, avec les soldes. Une carte sans dessin en forme de carte
     /// garde sa couleur.
     private func loadCardArt() async {
-        await cardArt.load(cards: walletModel.cards.compactMap { try? ChipPublicKey(Data(hex: $0.id) ?? Data()) })
+        await cardArt.load(cards: walletModel.cards.compactMap { try? ChipPublicKey(hex: $0.id) })
     }
 
     /// Relit où en sont les contrats, puis annonce la mise à jour **une seule fois par version**, sur le Wallet seulement,

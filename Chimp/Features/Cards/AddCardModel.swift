@@ -241,17 +241,17 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
         case ChipError.cancelled:
             break
         case ChipError.noKey, ChipError.unknownChip, ChipError.unsupportedTag:
-            problem = AddCardProblem(kind: .notAChimpCard, technicalDetails: OnboardingModel.details(error))
+            problem = AddCardProblem(kind: .notAChimpCard, technicalDetails: error.technicalDetails)
         case let chip as ChipError:
-            problem = AddCardProblem(kind: .card(AccountSetupModel.problemKind(for: chip)), technicalDetails: OnboardingModel.details(error))
+            problem = AddCardProblem(kind: .card(AccountSetupModel.problemKind(for: chip)), technicalDetails: error.technicalDetails)
         default:
-            problem = AddCardProblem(kind: .card(.readFailed), technicalDetails: OnboardingModel.details(error))
+            problem = AddCardProblem(kind: .card(.readFailed), technicalDetails: error.technicalDetails)
         }
     }
 
     /// Réponses de la chaîne à la vérification : carte déjà dans le compte, dans un autre, pas enregistrée, réseau.
     static func problem(for error: Error) -> AddCardProblem {
-        let details = OnboardingModel.details(error)
+        let details = error.technicalDetails
         switch error {
         case CardMembershipClient.MembershipError.alreadyInAccount: return AddCardProblem(kind: .alreadyInAccount, technicalDetails: details)
         case CardMembershipClient.MembershipError.belongsToAnotherAccount: return AddCardProblem(kind: .otherAccount, technicalDetails: details)
@@ -498,7 +498,7 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
             unlockCode = error.puk
             pinMode = .existing
             isShowingTapSheet = false
-            problem = AddCardProblem(kind: .card(AccountSetupModel.problemKind(for: error.underlying)), technicalDetails: OnboardingModel.details(error))
+            problem = AddCardProblem(kind: .card(AccountSetupModel.problemKind(for: error.underlying)), technicalDetails: error.technicalDetails)
             screen = .unlockCode
         } catch ChipError.cancelled {
             return
@@ -507,9 +507,9 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
         } catch ChipError.pinLocked {
             backToPIN(.blocked)
         } catch let error as ChipError {
-            problem = AddCardProblem(kind: .card(AccountSetupModel.problemKind(for: error)), technicalDetails: OnboardingModel.details(error))
+            problem = AddCardProblem(kind: .card(AccountSetupModel.problemKind(for: error)), technicalDetails: error.technicalDetails)
         } catch {
-            problem = AddCardProblem(kind: .card(.readFailed), technicalDetails: OnboardingModel.details(error))
+            problem = AddCardProblem(kind: .card(.readFailed), technicalDetails: error.technicalDetails)
         }
     }
 
@@ -575,7 +575,7 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
 
     /// Couleur locale de cette carte, pour sa vignette.
     var expectedMemberColor: ChimpCardColor? {
-        expectedMember?.color.flatMap(ChimpCardColor.init(rawValue:))
+        expectedMember?.chimpColor
     }
 
     /// Sa clé si elle s'affiche avec le dessin de son NFT.
@@ -723,9 +723,9 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
             }
             problem = AddCardProblem(kind: kind, technicalDetails: tapped.hex)
         } catch let error as ChipError {
-            problem = AddCardProblem(kind: .card(AccountSetupModel.problemKind(for: error)), technicalDetails: OnboardingModel.details(error))
+            problem = AddCardProblem(kind: .card(AccountSetupModel.problemKind(for: error)), technicalDetails: error.technicalDetails)
         } catch {
-            problem = AddCardProblem(kind: .card(.readFailed), technicalDetails: OnboardingModel.details(error))
+            problem = AddCardProblem(kind: .card(.readFailed), technicalDetails: error.technicalDetails)
         }
     }
 
@@ -839,12 +839,12 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
             }
             screen = .done
         } catch {
-            addingPhase = .failed(.confirming, CreationProblem(kind: .saveFailed, technicalDetails: OnboardingModel.details(error)))
+            addingPhase = .failed(.confirming, CreationProblem(kind: .saveFailed, technicalDetails: error.technicalDetails))
         }
     }
 
     static func addingProblem(_ error: Error) -> CreationProblem {
-        let details = OnboardingModel.details(error)
+        let details = error.technicalDetails
         switch error {
         case AddCardError.newCardSignatureExpired, AddCardError.memberSignatureExpired:
             return CreationProblem(kind: .signatureExpired, technicalDetails: details)

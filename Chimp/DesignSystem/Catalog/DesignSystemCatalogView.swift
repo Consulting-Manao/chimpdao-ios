@@ -108,7 +108,7 @@ struct DesignSystemCatalogView: View {
                 do {
                     try session?.forgetAccount()
                 } catch {
-                    forgetError = (error as? LocalizedError)?.errorDescription ?? "\(error)"
+                    forgetError = error.technicalDetails
                 }
             } label: {
                 Text(verbatim: "Forget and start onboarding again")

@@ -89,7 +89,7 @@ final class VaultHealthModel {
             }
         } catch {
             if Self.isCancellation(error) { return }
-            state = .unavailable((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            state = .unavailable(error.technicalDetails)
         }
     }
 
@@ -102,7 +102,7 @@ final class VaultHealthModel {
             _ = try await extend(entries)
             extendResult = .extended
         } catch {
-            extendResult = .failed((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            extendResult = .failed(error.technicalDetails)
         }
         isExtending = false
         await load()

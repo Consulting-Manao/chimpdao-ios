@@ -274,7 +274,7 @@ final class OnboardingModel {
             handle(error)
             return
         } catch {
-            readingState = .failed(OnboardingProblem(kind: .readFailed, technicalDetails: Self.details(error)))
+            readingState = .failed(OnboardingProblem(kind: .readFailed, technicalDetails: error.technicalDetails))
             return
         }
 
@@ -287,7 +287,7 @@ final class OnboardingModel {
             let inspection = try await service.inspect(card, hint: session.wallet.hint(for: card.publicKey))
             try route(inspection)
         } catch {
-            readingState = .failed(OnboardingProblem(kind: .couldntCheck, technicalDetails: Self.details(error)))
+            readingState = .failed(OnboardingProblem(kind: .couldntCheck, technicalDetails: error.technicalDetails))
         }
     }
 
@@ -428,15 +428,15 @@ final class OnboardingModel {
             readingState = .idle
             path.append(.notAChimpCard)
         case .nfcUnavailable:
-            readingState = .failed(OnboardingProblem(kind: .nfcUnavailable, technicalDetails: Self.details(error)))
+            readingState = .failed(OnboardingProblem(kind: .nfcUnavailable, technicalDetails: error.technicalDetails))
         case .timeout:
-            readingState = .failed(OnboardingProblem(kind: .timeout, technicalDetails: Self.details(error)))
+            readingState = .failed(OnboardingProblem(kind: .timeout, technicalDetails: error.technicalDetails))
         case .transport, .sessionFailed:
-            readingState = .failed(OnboardingProblem(kind: .cardMoved, technicalDetails: Self.details(error)))
+            readingState = .failed(OnboardingProblem(kind: .cardMoved, technicalDetails: error.technicalDetails))
         case .multipleTags:
-            readingState = .failed(OnboardingProblem(kind: .multipleCards, technicalDetails: Self.details(error)))
+            readingState = .failed(OnboardingProblem(kind: .multipleCards, technicalDetails: error.technicalDetails))
         default:
-            readingState = .failed(OnboardingProblem(kind: .readFailed, technicalDetails: Self.details(error)))
+            readingState = .failed(OnboardingProblem(kind: .readFailed, technicalDetails: error.technicalDetails))
         }
     }
 
@@ -724,7 +724,4 @@ final class OnboardingModel {
         path = Array(path[...index])
     }
 
-    static func details(_ error: Error) -> String {
-        (error as? LocalizedError)?.errorDescription ?? "\(error)"
-    }
 }

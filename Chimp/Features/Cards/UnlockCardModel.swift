@@ -151,7 +151,7 @@ final class UnlockCardModel {
             self.puk = nil
             pukEntry = ""
             isShowingTapSheet = false
-            problem = ChangePINProblem(kind: .card(.cardMoved), technicalDetails: OnboardingModel.details(unknown.underlying))
+            problem = ChangePINProblem(kind: .card(.cardMoved), technicalDetails: unknown.underlying.technicalDetails)
             screen = .unknownOutcome
         } catch {
             problem = Self.problem(for: error)
@@ -199,7 +199,7 @@ final class UnlockCardModel {
     }
 
     private static func problem(for error: Error) -> ChangePINProblem {
-        let details = OnboardingModel.details(error)
+        let details = error.technicalDetails
         return switch error {
         case ChipError.wrongCard: ChangePINProblem(kind: .otherCard, technicalDetails: details)
         case ChipError.pinUnsupported: ChangePINProblem(kind: .noPIN, technicalDetails: details)

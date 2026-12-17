@@ -38,7 +38,7 @@ final class AdminLifetimeModel {
         } catch {
             // Lecture interrompue (écran quitté) : pas une panne, elle reprendra au prochain affichage.
             if VaultHealthModel.isCancellation(error) { return }
-            message = .failed("Couldn't read the contracts' lifetime: \((error as? LocalizedError)?.errorDescription ?? "\(error)")")
+            message = .failed("Couldn't read the contracts' lifetime: \(error.technicalDetails)")
         }
     }
 
@@ -53,7 +53,7 @@ final class AdminLifetimeModel {
             await load()
         } catch {
             isBusy = false
-            message = .failed((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            message = .failed(error.technicalDetails)
         }
     }
 }

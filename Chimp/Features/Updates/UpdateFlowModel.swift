@@ -103,7 +103,7 @@ final class UpdateFlowModel {
     /// Le wallet d'une carte : seule sa carte approuve. Le Main : ses cartes et passkeys, relues sur la chaîne.
     var pocketCard: ChipPublicKey? {
         guard case .card(let key, _, _, _, _) = row.subject else { return nil }
-        return try? ChipPublicKey(Data(hex: key) ?? Data())
+        return try? ChipPublicKey(hex: key)
     }
 
     /// Un PIN à demander avant le tap ? Le wallet d'une carte : si c'est une Infineon. Le Main account : si l'une de ses
@@ -136,7 +136,7 @@ final class UpdateFlowModel {
             }
             prepared = try await service.prepare(target, pocketCard: pocketCard)
         } catch let error as UpdateError {
-            problem = UpdateProblem(kind: .refused(error), technicalDetails: OnboardingModel.details(error))
+            problem = UpdateProblem(kind: .refused(error), technicalDetails: error.technicalDetails)
             return
         } catch {
             problem = UpdateProblem(preparing: error)
@@ -242,9 +242,9 @@ final class UpdateFlowModel {
         } catch ChipError.cardNotAccepted(let tapped) {
             problem = UpdateProblem(kind: .cardNotAccepted, technicalDetails: tapped.hex)
         } catch let error as ChipError {
-            problem = UpdateProblem(kind: .card(AccountSetupModel.problemKind(for: error)), technicalDetails: OnboardingModel.details(error))
+            problem = UpdateProblem(kind: .card(AccountSetupModel.problemKind(for: error)), technicalDetails: error.technicalDetails)
         } catch {
-            problem = UpdateProblem(kind: .card(.readFailed), technicalDetails: OnboardingModel.details(error))
+            problem = UpdateProblem(kind: .card(.readFailed), technicalDetails: error.technicalDetails)
         }
     }
 
@@ -255,9 +255,9 @@ final class UpdateFlowModel {
             prepared = try await service.prepare(target, pocketCard: pocketCard)
             return prepared
         } catch let error as UpdateError {
-            problem = UpdateProblem(kind: .refused(error), technicalDetails: OnboardingModel.details(error))
+            problem = UpdateProblem(kind: .refused(error), technicalDetails: error.technicalDetails)
         } catch {
-            problem = UpdateProblem(kind: .network, technicalDetails: OnboardingModel.details(error))
+            problem = UpdateProblem(kind: .network, technicalDetails: error.technicalDetails)
         }
         return nil
     }
@@ -281,7 +281,7 @@ final class UpdateFlowModel {
             let outcome = try await service.send(prepared, signed: signature)
             screen = .done(outcome)
         } catch {
-            phase = .failed(message: Self.message(for: error), details: OnboardingModel.details(error))
+            phase = .failed(message: Self.message(for: error), details: error.technicalDetails)
         }
     }
 
@@ -301,7 +301,7 @@ final class UpdateFlowModel {
                 screen = .review
             }
         } catch {
-            phase = .failed(message: String(localized: "I couldn't reach Stellar to check."), details: OnboardingModel.details(error))
+            phase = .failed(message: String(localized: "I couldn't reach Stellar to check."), details: error.technicalDetails)
         }
     }
 

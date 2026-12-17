@@ -97,7 +97,7 @@ final class DrawerDetailModel {
 
     var cardColor: ChimpCardColor {
         guard case .card(let key) = selection else { return .jungle }
-        return savedCard(key)?.color.flatMap(ChimpCardColor.init(rawValue:)) ?? card?.color ?? .jungle
+        return savedCard(key)?.chimpColor ?? card?.color ?? .jungle
     }
 
     /// La carte s'affiche avec le dessin de son NFT (choix local, « Rename & colour »).
@@ -122,7 +122,7 @@ final class DrawerDetailModel {
             let saved = names.first { $0.publicKey == card.id }
             return DrawerDetailContent.Signer(
                 id: card.id, name: saved?.name ?? card.name,
-                color: saved?.color.flatMap(ChimpCardColor.init(rawValue:)) ?? card.color, number: card.number
+                color: saved?.chimpColor ?? card.color, number: card.number
             )
         }
         switch selection {
@@ -171,7 +171,7 @@ final class DrawerDetailModel {
     /// De quoi retirer cette carte (G6) ou la déclarer perdue (G7) : ses montants et ceux de Main, déjà formatés.
     var removalTarget: RemovalTarget? {
         guard case .card(let key) = selection, let snapshot = wallet.snapshot, let card,
-              let publicKey = try? ChipPublicKey(Data(hex: key) ?? Data()) else { return nil }
+              let publicKey = try? ChipPublicKey(hex: key) else { return nil }
         let wallet = Self.content(card.balance, snapshot: snapshot, signers: [], address: card.pocket)
         let main = Self.content(snapshot.main, snapshot: snapshot, signers: [], address: nil)
         return RemovalTarget(
@@ -184,13 +184,13 @@ final class DrawerDetailModel {
     /// Carte dont on peut changer le PIN : une Infineon (une DUOX n'a pas de PIN). `nil` sinon.
     var pinCard: PINCard? {
         guard case .card(let key) = selection, let card, card.chip != .duox,
-              let publicKey = try? ChipPublicKey(Data(hex: key) ?? Data()) else { return nil }
+              let publicKey = try? ChipPublicKey(hex: key) else { return nil }
         return PINCard(key: publicKey, name: cardName, color: cardColor, number: card.number, design: cardUsesDesign ? key : nil)
     }
 
     /// Clés de toutes les cartes du compte (dernière lecture), pour la chaîne factice du simulateur.
     var memberKeys: [ChipPublicKey] {
-        (wallet.snapshot?.cards ?? []).compactMap { try? ChipPublicKey(Data(hex: $0.id) ?? Data()) }
+        (wallet.snapshot?.cards ?? []).compactMap { try? ChipPublicKey(hex: $0.id) }
     }
 
     private func savedCard(_ key: String) -> SavedCard? {

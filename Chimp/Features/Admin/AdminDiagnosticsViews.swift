@@ -28,7 +28,7 @@ final class AdminDiagnosticsModel {
             state = .done(try await service.diagnose(card))
         } catch {
             // Mode admin : erreur technique détaillée (texte d'origine du RPC).
-            state = .failed((error as? LocalizedError)?.errorDescription ?? "\(error)")
+            state = .failed(error.technicalDetails)
         }
     }
 }

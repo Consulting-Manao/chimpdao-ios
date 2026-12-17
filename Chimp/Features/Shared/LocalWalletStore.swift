@@ -181,6 +181,8 @@ struct SavedCard: Codable, Equatable, Identifiable {
     var usesDesign: Bool?
 
     var id: String { publicKey }
+    /// La couleur choisie, si elle est l'une de l'app.
+    var chimpColor: ChimpCardColor? { color.flatMap(ChimpCardColor.init(rawValue:)) }
 }
 
 /// `CardHint` du terminal : un **indice**, jamais une autorité.

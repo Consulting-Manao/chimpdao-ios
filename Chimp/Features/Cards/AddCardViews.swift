@@ -406,7 +406,7 @@ struct AddCardMemberView: View {
             ForEach(model.memberCandidates) { card in
                 MemberCardChip(
                     name: card.name ?? String(localized: "Card N°\(card.tokenID.map { String(format: "%04u", $0) } ?? "····")"),
-                    color: card.color.flatMap(ChimpCardColor.init(rawValue:)),
+                    color: card.chimpColor,
                     isSelected: model.chosenMember?.publicKey == card.publicKey
                 ) {
                     model.chooseMember(card.publicKey)

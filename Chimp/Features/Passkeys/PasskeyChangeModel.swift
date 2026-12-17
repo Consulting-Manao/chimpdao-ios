@@ -207,7 +207,7 @@ final class PasskeyChangeModel {
             }
             feeChecked = true
         } catch {
-            problem = .network(details: OnboardingModel.details(error))
+            problem = .network(details: error.technicalDetails)
         }
     }
 
@@ -238,7 +238,7 @@ final class PasskeyChangeModel {
         } catch let error as PasskeyError {
             problem = error.fault == .cancelled ? nil : .passkey(Self.message(for: error))
         } catch {
-            problem = .network(details: OnboardingModel.details(error))
+            problem = .network(details: error.technicalDetails)
         }
     }
 
@@ -292,7 +292,7 @@ final class PasskeyChangeModel {
             problem = .full
             return nil
         } catch {
-            problem = .network(details: OnboardingModel.details(error))
+            problem = .network(details: error.technicalDetails)
             return nil
         }
         return await prepared()
@@ -306,7 +306,7 @@ final class PasskeyChangeModel {
             prepared = try await service.prepare(account: account, change: change)
             return prepared
         } catch {
-            problem = .network(details: OnboardingModel.details(error))
+            problem = .network(details: error.technicalDetails)
             return nil
         }
     }
@@ -453,9 +453,9 @@ final class PasskeyChangeModel {
         } catch ChipError.cardNotAccepted(let tapped) {
             problem = .notAMember(details: tapped.hex)
         } catch let error as ChipError {
-            problem = .card(AccountSetupModel.problemKind(for: error), details: OnboardingModel.details(error))
+            problem = .card(AccountSetupModel.problemKind(for: error), details: error.technicalDetails)
         } catch {
-            problem = .card(.readFailed, details: OnboardingModel.details(error))
+            problem = .card(.readFailed, details: error.technicalDetails)
         }
     }
 
@@ -501,7 +501,7 @@ final class PasskeyChangeModel {
     }
 
     static func problem(for error: Error) -> CreationProblem {
-        let details = OnboardingModel.details(error)
+        let details = error.technicalDetails
         return switch error {
         case ChangeError.signatureExpired: CreationProblem(kind: .signatureExpired, technicalDetails: details)
         case ChangeError.notConfirmedOnChain: CreationProblem(kind: .notConfirmed, technicalDetails: details)

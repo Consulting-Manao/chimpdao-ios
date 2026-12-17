@@ -66,7 +66,7 @@ final class CrossChainQuoteModel {
             selectChain(chains.contains(chain) ? chain : chains.first ?? chain)
         } catch is CancellationError {
         } catch {
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             phase = .failed
         }
     }
@@ -172,7 +172,7 @@ final class CrossChainQuoteModel {
         } catch is CancellationError {
         } catch {
             guard isCurrent() else { return }
-            technicalDetails = SendFlowModel.details(error)
+            technicalDetails = error.technicalDetails
             quoteState = .failed(Self.issue(for: error))
         }
     }
