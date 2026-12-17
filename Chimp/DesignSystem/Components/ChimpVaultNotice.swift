@@ -4,7 +4,7 @@ import SwiftUI
 /// protocoles nommés, puis « Not guaranteed », « Not advice », « You keep control of your money ». Sur **chaque** écran
 /// du vault, jamais un taux.
 struct ChimpVaultNotice: View {
-    /// « This vault lends your XLM on Blend through DeFindex ».
+    /// « This vault puts your XLM to work on Blend through DeFindex » (« lends » serait faux pour Sentora et Gami).
     let sentence: LocalizedStringKey
     /// Sur un fond de couleur (F5, F7s) : texte de cette encre, pastilles blanches translucides.
     var ink: Color?
@@ -13,8 +13,8 @@ struct ChimpVaultNotice: View {
     /// plusieurs stratégies, comme `VaultLabel.protocols`).
     init(asset: String, protocols: [String], ink: Color? = nil) {
         let runner = protocols.first ?? "DeFindex"
-        let lender = protocols.count > 1 ? protocols.dropFirst().joined(separator: ", ") : protocols.last ?? "Blend"
-        sentence = "This vault lends your \(asset) on \(lender) through \(runner)"
+        let venues = protocols.count > 1 ? protocols.dropFirst().joined(separator: ", ") : protocols.last ?? "Blend"
+        sentence = "This vault puts your \(asset) to work on \(venues) through \(runner)"
         self.ink = ink
     }
 
