@@ -87,7 +87,7 @@ struct ChipSigningTests {
 
     @Test("Signature Infineon : lecture de la clé, même carte vérifiée, SELECT, VERIFY PIN, SIGN")
     func infineonSequence() async throws {
-        let card = SigningInfineon(key: MockChipReader.secp256k1Key)
+        let card = FakeInfineon(key: MockChipReader.secp256k1Key)
         let signed = try await ChipSigning.sign(card, digests: [digest], expectedKey: MockChipReader.secp256k1Key, pin: "1234")[0]
         guard case .secp256k1(let signature) = signed else { Issue.record("expected secp256k1"); return }
         #expect(signature.count == 64)
@@ -98,7 +98,7 @@ struct ChipSigningTests {
 
     @Test("Deux digests en un tap (possession + set_owner) : une lecture, puis SELECT → VERIFY PIN → SIGN pour chacun, dans l'ordre")
     func infineonTwoDigests() async throws {
-        let card = SigningInfineon(key: MockChipReader.secp256k1Key)
+        let card = FakeInfineon(key: MockChipReader.secp256k1Key)
         let second = Data((0..<32).map { UInt8(255 - $0) })
         let signed = try await ChipSigning.sign(card, digests: [digest, second], expectedKey: MockChipReader.secp256k1Key, pin: "1234")
         #expect(signed.count == 2)
@@ -110,7 +110,7 @@ struct ChipSigningTests {
 
     @Test("Plusieurs digests : un digest de mauvaise taille ou une liste vide sont refusés avant tout envoi à la carte")
     func invalidDigestList() async {
-        let card = SigningInfineon(key: MockChipReader.secp256k1Key)
+        let card = FakeInfineon(key: MockChipReader.secp256k1Key)
         await #expect(throws: ChipError.self) {
             try await ChipSigning.sign(card, digests: [digest, Data(count: 31)], expectedKey: MockChipReader.secp256k1Key, pin: nil)
         }
@@ -122,7 +122,7 @@ struct ChipSigningTests {
 
     @Test("Autre carte que celle lue au tap 1 : refus, rien n'est signé")
     func wrongCard() async {
-        let card = SigningInfineon(key: MockChipReader.secp256k1Key)
+        let card = FakeInfineon(key: MockChipReader.secp256k1Key)
         await #expect(throws: ChipError.wrongCard) {
             try await ChipSigning.sign(card, digests: [digest], expectedKey: MockChipReader.p256Key, pin: nil)
         }
@@ -152,23 +152,3 @@ struct ChipSigningTests {
     }
 }
 
-/// Infineon simulée qui sait lire sa clé et signer (la signature renvoyée est une DER fixe).
-private final class SigningInfineon: APDUTransport {
-    private(set) var sent: [Data] = []
-    let key: ChipPublicKey
-
-    init(key: ChipPublicKey) { self.key = key }
-
-    func send(_ apdu: Data) async throws -> APDUResponse {
-        sent.append(apdu)
-        let ok = { (data: Data) in APDUResponse(data: data, sw1: 0x90, sw2: 0x00) }
-        if apdu == Infineon2Go.selectAPDU { return ok(Data([0x01])) }
-        if apdu.prefix(2) == Data([0x00, 0x16]) { return ok(Data(count: 8) + key.bytes) }
-        if apdu.prefix(2) == Data([0x00, 0x44]) { return ok(Data()) }
-        if apdu.prefix(2) == Data([0x00, 0x18]) {
-            let der = Data(hex: "3044022011111111111111111111111111111111111111111111111111111111111111110220" + String(repeating: "22", count: 32))!
-            return ok(Data(count: 8) + der)
-        }
-        return APDUResponse(data: Data(), sw1: 0x6D, sw2: 0x00)
-    }
-}

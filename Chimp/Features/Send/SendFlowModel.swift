@@ -119,14 +119,19 @@ final class SendFlowModel {
     let pinLength = 4
 
     private let service: SendService
+    private let timing: FlowTiming
     private var hasLoaded = false
 
     /// Appelé par « Done » à la fin du parcours (retour au Wallet).
     var onExit: (() -> Void)?
 
     /// `initialDrawerID` : tiroir « From » choisi d'avance (Send ou Move depuis la page d'un tiroir, B2 et B3) ; Main sinon.
-    init(service: SendService, signingOrder: SigningOrder = .pinThenTap, kind: FlowKind = .send, initialDrawerID: String? = nil) {
+    init(
+        service: SendService, signingOrder: SigningOrder = .pinThenTap, kind: FlowKind = .send, initialDrawerID: String? = nil,
+        timing: FlowTiming = FlowTiming()
+    ) {
         self.service = service
+        self.timing = timing
         self.signingOrder = signingOrder
         self.kind = kind
         if let initialDrawerID { selectedDrawerID = initialDrawerID }
@@ -535,7 +540,7 @@ final class SendFlowModel {
     /// tap reste derrière : elle sert à retaper après une annulation ou un échec.
     private func autoScan(_ step: SigningStep) {
         signingStage = .waitingForTap(step)
-        startScan(after: AutoScan.pause)
+        startScan(after: timing.scanPause)
     }
 
     /// « Scan my card » : ouvre la session NFC. Avant le tap qui signe, l'autorisation est refaite si elle arrive à
@@ -758,8 +763,7 @@ final class SendFlowModel {
     private func scheduleCheck(at end: Date) {
         waitTask?.cancel()
         waitTask = Task { [weak self] in
-            let delay = max(0, end.timeIntervalSinceNow) + 1
-            try? await Task.sleep(for: .seconds(delay))
+            try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)) + timing.expiryMargin)
             guard !Task.isCancelled, let self else { return }
             // Ne pas se laisser annuler par `check`, qui annule l'attente en cours : c'est elle qui l'appelle.
             waitTask = nil

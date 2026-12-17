@@ -17,7 +17,7 @@ struct StablebondControlTests {
 
     private func model() async -> (SwapFlowModel, MockSwapService) {
         let service = MockSwapService(quoteScenario: .cetesFrozen, delay: .zero)
-        let model = SwapFlowModel(service: service, quoteDebounce: .zero)
+        let model = SwapFlowModel(service: service, timing: .immediate)
         await model.loadIfNeeded()
         return (model, service)
     }
@@ -65,7 +65,7 @@ struct StablebondControlTests {
         func run(_ scenario: MockSwapService.QuoteScenario, received: SendAsset) async -> SwapFlowModel {
             let service = MockSwapService(quoteScenario: scenario, resultScenario: .rejectedThenNothingSent, delay: .zero)
             service.send.authorizationWait = .seconds(1)
-            let model = SwapFlowModel(service: service, quoteDebounce: .zero)
+            let model = SwapFlowModel(service: service, timing: .immediate)
             await model.loadIfNeeded()
             model.choose(.usdc, for: .given)
             model.choose(received, for: .received)

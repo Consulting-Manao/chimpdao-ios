@@ -17,3 +17,15 @@ enum AutoScan {
         }
     }
 }
+
+/// Les attentes d'un parcours qui signe (Envoyer, Swap, Vault). Les tests les passent à zéro (`immediate`).
+struct FlowTiming {
+    /// Entre le PIN et la fenêtre NFC.
+    var scanPause: Duration = AutoScan.pause
+    /// Après l'expiration annoncée d'une autorisation, avant de revérifier : l'heure n'est qu'une estimation du ledger.
+    var expiryMargin: Duration = .seconds(1)
+    /// Après la dernière touche, avant de demander un devis (le RPC public est lent).
+    var quoteDebounce: Duration = .milliseconds(400)
+
+    static let immediate = FlowTiming(scanPause: .zero, expiryMargin: .zero, quoteDebounce: .zero)
+}

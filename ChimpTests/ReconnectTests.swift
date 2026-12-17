@@ -11,7 +11,7 @@ struct ReconnectTests {
 
     @Test("VERIFY PIN seul : lecture de la clé, puis SELECT → VERIFY PIN ; aucun SIGN")
     func verifyPINSequence() async throws {
-        let card = PINInfineon(key: key, pinActive: true, pin: "1234")
+        let card = FakeInfineon(key: key)
         try await ChipSigning.verifyPIN(card, expectedKey: key, pin: "1234")
         #expect(card.sent.map(\.hexString) == [
             Infineon2Go.selectAPDU.hexString, Infineon2Go.selectAPDU.hexString, "0016010000",
@@ -23,24 +23,24 @@ struct ReconnectTests {
     @Test("PIN faux (63 C2) ou bloqué (69 83) : l'erreur de la carte remonte")
     func verifyPINErrors() async {
         await #expect(throws: ChipError.wrongPIN(retriesLeft: 2)) {
-            try await ChipSigning.verifyPIN(PINInfineon(key: self.key, pinActive: true, pin: "1234"), expectedKey: self.key, pin: "9999")
+            try await ChipSigning.verifyPIN(FakeInfineon(key: self.key), expectedKey: self.key, pin: "9999")
         }
         await #expect(throws: ChipError.pinLocked) {
-            try await ChipSigning.verifyPIN(PINInfineon(key: self.key, pinActive: true, pin: "1234", locked: true), expectedKey: self.key, pin: "1234")
+            try await ChipSigning.verifyPIN(FakeInfineon(key: self.key, pinBlocked: true), expectedKey: self.key, pin: "1234")
         }
     }
 
     @Test("Autre carte, carte sans PIN, PIN trop court : refus, et le PIN n'est jamais envoyé")
     func verifyPINRefusals() async {
-        let other = PINInfineon(key: MockChipReader.p256Key, pinActive: true, pin: "1234")
+        let other = FakeInfineon(key: MockChipReader.p256Key)
         await #expect(throws: ChipError.wrongCard) { try await ChipSigning.verifyPIN(other, expectedKey: self.key, pin: "1234") }
         #expect(!other.sent.contains { $0.count > 1 && $0[1] == 0x44 })
 
-        let noPIN = PINInfineon(key: key, pinActive: false, pin: nil)
+        let noPIN = FakeInfineon(key: key, pin: nil)
         await #expect(throws: ChipError.pinNotSet) { try await ChipSigning.verifyPIN(noPIN, expectedKey: self.key, pin: "1234") }
         #expect(!noPIN.sent.contains { $0.count > 1 && $0[1] == 0x44 })
 
-        let short = PINInfineon(key: key, pinActive: true, pin: "1234")
+        let short = FakeInfineon(key: key)
         await #expect(throws: ChipError.invalidPINLength) { try await ChipSigning.verifyPIN(short, expectedKey: self.key, pin: "123") }
         #expect(short.sent.isEmpty)
     }
@@ -206,36 +206,6 @@ struct ReconnectTests {
         model.path = [.reading]
         await model.scan()
         return model
-    }
-}
-
-/// Infineon simulée pour VERIFY PIN : SELECT (octet « PIN actif »), GET KEY INFO, VERIFY PIN (63 C2 si faux, 69 83 si
-/// bloquée). Garde toutes les commandes reçues.
-private final class PINInfineon: APDUTransport, @unchecked Sendable {
-    private(set) var sent: [Data] = []
-    let key: ChipPublicKey
-    let pinActive: Bool
-    let pin: String?
-    let locked: Bool
-
-    init(key: ChipPublicKey, pinActive: Bool, pin: String?, locked: Bool = false) {
-        self.key = key
-        self.pinActive = pinActive
-        self.pin = pin
-        self.locked = locked
-    }
-
-    func send(_ apdu: Data) async throws -> APDUResponse {
-        sent.append(apdu)
-        let ok = { (data: Data) in APDUResponse(data: data, sw1: 0x90, sw2: 0x00) }
-        if apdu == Infineon2Go.selectAPDU { return ok(Data([pinActive ? 0x01 : 0x00])) }
-        if apdu.prefix(2) == Data([0x00, 0x16]) { return ok(Data(count: 8) + key.bytes) }
-        if apdu.prefix(2) == Data([0x00, 0x44]) {
-            if locked { return APDUResponse(data: Data(), sw1: 0x69, sw2: 0x83) }
-            let typed = String(decoding: apdu.dropFirst(5), as: UTF8.self)
-            return typed == pin ? ok(Data()) : APDUResponse(data: Data(), sw1: 0x63, sw2: 0xC2)
-        }
-        return APDUResponse(data: Data(), sw1: 0x6D, sw2: 0x00)
     }
 }
 

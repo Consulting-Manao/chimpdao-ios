@@ -151,7 +151,7 @@ struct PaymentCoreTests {
 
     @Test("Main account : une carte du compte signe (SELECT → VERIFY PIN → SIGN), et on sait laquelle")
     func anyOfAccountCards() async throws {
-        let card = PaymentInfineon(key: k1Key, pinActive: true)
+        let card = FakeInfineon(key: k1Key)
         let signed = try await ChipSigning.sign(card, digests: [digest], acceptedKeys: [r1Key, k1Key], pin: "1234")
         #expect(signed.card.publicKey == k1Key)
         #expect(signed.card.kind == .infineon2Go)
@@ -162,7 +162,7 @@ struct PaymentCoreTests {
 
     @Test("Carte qui n'est pas dans la liste : refus avec sa clé, et AUCUN PIN (00 44) ni SIGN (00 18) envoyé")
     func cardNotAcceptedGetsNoPIN() async {
-        let card = PaymentInfineon(key: k1Key, pinActive: true)
+        let card = FakeInfineon(key: k1Key)
         await #expect(throws: ChipError.cardNotAccepted(tapped: k1Key)) {
             try await ChipSigning.sign(card, digests: [digest], acceptedKeys: [r1Key], pin: "1234")
         }
@@ -172,7 +172,7 @@ struct PaymentCoreTests {
 
     @Test("Ancienne entrée (une seule carte attendue) : toujours « wrongCard », et toujours aucun PIN envoyé")
     func singleKeyStillWrongCard() async {
-        let card = PaymentInfineon(key: k1Key, pinActive: true)
+        let card = FakeInfineon(key: k1Key)
         await #expect(throws: ChipError.wrongCard) {
             try await ChipSigning.sign(card, digests: [digest], expectedKey: r1Key, pin: "1234")
         }
@@ -181,13 +181,13 @@ struct PaymentCoreTests {
 
     @Test("Une carte a toujours un PIN : sans PIN actif, elle ne signe pas de paiement ; seule une carte attendue (enrôlement) signe avant son SET PIN")
     func noSignatureWithoutActivePIN() async throws {
-        let card = PaymentInfineon(key: k1Key, pinActive: false)
+        let card = FakeInfineon(key: k1Key, pin: nil)
         await #expect(throws: ChipError.pinNotSet) {
             try await ChipSigning.sign(card, digests: [digest], acceptedKeys: [k1Key], pin: "1234")
         }
         #expect(!card.sent.contains { $0.count > 1 && ($0[1] == 0x44 || $0[1] == 0x18) }, "Ni PIN ni signature")
 
-        let fresh = PaymentInfineon(key: k1Key, pinActive: false)
+        let fresh = FakeInfineon(key: k1Key, pin: nil)
         let signed = try await ChipSigning.sign(fresh, digests: [digest], expectedKey: k1Key, pin: nil)
         #expect(signed.count == 1)
     }
@@ -391,27 +391,3 @@ private final class FakeLedger: PaymentLedger, @unchecked Sendable {
     func transactionEnvelope(_ hash: String) async throws -> String? { envelopes[hash] }
 }
 
-/// Infineon simulée : lit sa clé, vérifie un PIN, signe (DER fixe) ; garde toutes les commandes reçues.
-private final class PaymentInfineon: APDUTransport, @unchecked Sendable {
-    private(set) var sent: [Data] = []
-    let key: ChipPublicKey
-    let pinActive: Bool
-
-    init(key: ChipPublicKey, pinActive: Bool) {
-        self.key = key
-        self.pinActive = pinActive
-    }
-
-    func send(_ apdu: Data) async throws -> APDUResponse {
-        sent.append(apdu)
-        let ok = { (data: Data) in APDUResponse(data: data, sw1: 0x90, sw2: 0x00) }
-        if apdu == Infineon2Go.selectAPDU { return ok(Data([pinActive ? 0x01 : 0x00])) }
-        if apdu.prefix(2) == Data([0x00, 0x16]) { return ok(Data(count: 8) + key.bytes) }
-        if apdu.prefix(2) == Data([0x00, 0x44]) { return ok(Data()) }
-        if apdu.prefix(2) == Data([0x00, 0x18]) {
-            let der = Data(hex: "3044022011111111111111111111111111111111111111111111111111111111111111110220" + String(repeating: "22", count: 32))!
-            return ok(Data(count: 8) + der)
-        }
-        return APDUResponse(data: Data(), sw1: 0x6D, sw2: 0x00)
-    }
-}

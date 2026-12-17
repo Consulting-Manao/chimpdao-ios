@@ -13,8 +13,8 @@ struct VaultFlowTests {
         drawerID: String? = nil
     ) async -> (VaultFlowModel, MockVaultService) {
         let service = MockVaultService(scenario: scenario, resultScenario: result, delay: .zero)
-        service.send.authorizationWait = .seconds(1)
-        let model = VaultFlowModel(service: service, action: action, initialDrawerID: drawerID, quoteDebounce: .zero)
+        service.send.authorizationWait = .milliseconds(500)
+        let model = VaultFlowModel(service: service, action: action, initialDrawerID: drawerID, timing: .immediate)
         await model.loadIfNeeded()
         return (model, service)
     }
@@ -34,12 +34,6 @@ struct VaultFlowTests {
         return (model, service)
     }
 
-    private func waitUntil(seconds: Double = 2, _ condition: () -> Bool) async {
-        for _ in 0..<Int(seconds * 100) where !condition() {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     private func isSent(_ model: VaultFlowModel) -> Bool {
         if case .finished(.sent) = model.stage { return true }
         return false
@@ -47,7 +41,7 @@ struct VaultFlowTests {
 
     private func signWithPin(_ model: VaultFlowModel) async {
         model.confirmReview()
-        await waitUntil { model.stage == .enteringPin }
+        await eventually { model.stage == .enteringPin }
         model.pinEntered("1234")
         model.scanCard()
     }
@@ -110,12 +104,12 @@ struct VaultFlowTests {
         #expect(model.draft?.amount == 50)
         model.confirmReview()
         model.confirmReview()
-        await waitUntil { service.prepareCount > 0 }
+        await eventually { service.prepareCount > 0 }
         try? await Task.sleep(for: .milliseconds(50))
         #expect(service.prepareCount == 1, "Impossible de préparer deux fois")
         model.pinEntered("1234")
         #expect(model.stage == .scanning(.tapToSign), "Le scan démarre tout seul")
-        await waitUntil { isSent(model) }
+        await eventually { isSent(model) }
         guard case .finished(.sent(let receipt)) = model.stage else { Issue.record("pas envoyé"); return }
         #expect(receipt.summary.action == .deposit)
         #expect(receipt.summary.amount == 50)
@@ -127,7 +121,7 @@ struct VaultFlowTests {
     @Test("Annuler pendant le PIN, préparation en cours : elle est abandonnée, rien ne se rouvre")
     func cancelDuringPreparation() async {
         let service = MockVaultService(delay: .milliseconds(200))
-        let model = VaultFlowModel(service: service, action: .deposit, quoteDebounce: .zero)
+        let model = VaultFlowModel(service: service, action: .deposit, timing: .immediate)
         await model.loadIfNeeded()
         await quoted(model, 10)
         model.continueToReview()
@@ -165,11 +159,11 @@ struct VaultFlowTests {
     @Test("Retirer : le vault a bougé avant la signature → rien n'est signé, nouveau devis, vérification à refaire")
     func withdrawPriceMoved() async throws {
         let (model, service) = await reviewReady(.withdraw, scenario: .priceMovesBeforeSigning, amount: 20)
-        await waitUntil { model.quoteState != .loading }
+        await eventually { model.quoteState != .loading }
         let quotesBefore = service.quoteCount
         let oldMinimum = try #require(model.draft?.quote.minimum)
         model.confirmReview()
-        await waitUntil { model.amountMoved?.newDraft != nil && !model.isRefreshingQuote }
+        await eventually { model.amountMoved?.newDraft != nil && !model.isRefreshingQuote }
         #expect(model.stage == .idle)
         #expect(service.signCount == 0)
         #expect(service.quoteCount == quotesBefore + 1, "Un nouveau devis est demandé tout de suite")
@@ -183,7 +177,7 @@ struct VaultFlowTests {
         #expect(model.draft?.quote.minimum == newMinimum, "Vérification complète avec le nouveau minimum")
         #expect(model.stage == .idle, "Jamais une signature directe")
         await signWithPin(model)
-        await waitUntil { isSent(model) }
+        await eventually { isSent(model) }
         #expect(isSent(model), "Il a fallu « Looks good » à nouveau")
     }
 
@@ -208,7 +202,7 @@ struct VaultFlowTests {
         let (model, service) = await reviewReady(.withdraw, scenario: .lentOut, amount: 40)
         #expect(model.amountIssue == nil, "40 XLM ≤ la position : rien n'est refusé avant le contrat")
         model.confirmReview()
-        await waitUntil { model.preparationIssue != nil }
+        await eventually { model.preparationIssue != nil }
         #expect(model.preparationIssue == .notEnoughLiquidity)
         #expect(service.signCount == 0)
         let draft = try #require(model.draft)
@@ -220,7 +214,7 @@ struct VaultFlowTests {
         model.continueToReview()
         #expect(model.preparationIssue == nil)
         await signWithPin(model)
-        await waitUntil { isSent(model) }
+        await eventually { isSent(model) }
         #expect(isSent(model))
     }
 
@@ -230,7 +224,7 @@ struct VaultFlowTests {
     func undetermined() async throws {
         let (model, service) = await reviewReady(.withdraw, result: .undetermined, amount: 20)
         await signWithPin(model)
-        await waitUntil { model.stage == .finished(.undetermined) }
+        await eventually { model.stage == .finished(.undetermined) }
         let pending = try #require(service.pendingSend)
         #expect(pending.vault?.action == "withdraw")
         #expect(pending.vault?.minimumReceived == model.draft?.quote.minimum)
@@ -241,9 +235,9 @@ struct VaultFlowTests {
     func rejectedThenNothing() async {
         let (model, service) = await reviewReady(result: .rejectedThenNothingSent)
         await signWithPin(model)
-        await waitUntil { if case .finished(.waiting) = model.stage { return true }; return false }
+        await eventually { if case .finished(.waiting) = model.stage { return true }; return false }
         #expect(!model.canTryAgain)
-        await waitUntil(seconds: 4) { model.stage == .finished(.nothingSent) }
+        await eventually { model.stage == .finished(.nothingSent) }
         #expect(model.stage == .finished(.nothingSent))
         #expect(service.pendingSend == nil)
         #expect(model.canTryAgain)
@@ -255,7 +249,7 @@ struct VaultFlowTests {
         var waiting = pendingSend
         waiting.vault = PendingVault(action: "deposit", vaultName: "DeFindex XLM", shares: 49, minimumReceived: nil)
         service.pendingSend = waiting
-        let model = VaultFlowModel(service: service, action: .deposit, quoteDebounce: .zero)
+        let model = VaultFlowModel(service: service, action: .deposit, timing: .immediate)
         await model.loadIfNeeded()
         #expect(model.resumedPending)
         #expect(isSent(model))
@@ -267,7 +261,7 @@ struct VaultFlowTests {
     func blockedByPendingPayment() async {
         let service = MockVaultService(delay: .zero)
         service.pendingSend = pendingSend
-        let model = VaultFlowModel(service: service, action: .deposit, quoteDebounce: .zero)
+        let model = VaultFlowModel(service: service, action: .deposit, timing: .immediate)
         await model.loadIfNeeded()
         #expect(model.blockedByPendingPayment)
         await quoted(model, 10)

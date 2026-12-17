@@ -218,7 +218,7 @@ struct AsyncAmountRuleTests {
         let position = YieldPosition(protocolID: "p", venueID: "v", holder: "h", shares: 1 << 66, value: 100_000_000)
         #expect(await Self.probe(1, 2, 3, 4, 5, 6, 7, position) == position)
 
-        let model = SwapFlowModel(service: MockSwapService(delay: .zero), quoteDebounce: .zero)
+        let model = SwapFlowModel(service: MockSwapService(delay: .zero), timing: .immediate)
         await model.loadIfNeeded()
         model.setAmount(400)
         await model.refreshQuote()

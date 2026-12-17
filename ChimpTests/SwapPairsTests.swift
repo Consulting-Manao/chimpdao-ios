@@ -47,7 +47,7 @@ struct SwapPairsTests {
 
     @Test("Écran Swap : choisir USDY, SolvBTC ou xSolvBTC change l'autre côté tout seul")
     func choosing() async {
-        let model = SwapFlowModel(service: MockSwapService(delay: .zero), quoteDebounce: .zero)
+        let model = SwapFlowModel(service: MockSwapService(delay: .zero), timing: .immediate)
         await model.loadIfNeeded()
         #expect(model.given == .xlm && model.received == .usdc)
 

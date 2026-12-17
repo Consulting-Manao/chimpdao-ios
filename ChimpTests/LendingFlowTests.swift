@@ -8,7 +8,7 @@ import Testing
 struct LendingFlowTests {
     private func model(_ action: VaultAction, scenario: MockLendingService.Scenario = .normal) async -> VaultFlowModel {
         let service = MockLendingService(scenario: scenario, delay: .zero)
-        let model = VaultFlowModel(service: service, action: action, quoteDebounce: .zero)
+        let model = VaultFlowModel(service: service, action: action, timing: .immediate)
         await model.loadIfNeeded()
         return model
     }

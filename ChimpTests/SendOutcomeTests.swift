@@ -8,8 +8,8 @@ struct SendOutcomeTests {
     /// Parcours prêt sur la vérification : 1 XLM pour Maya, depuis Main, ordre « PIN puis tap ».
     private func reviewReady(_ result: MockSendService.ResultScenario = .sent) async -> (SendFlowModel, MockSendService) {
         let service = MockSendService(resultScenario: result, delay: .zero, nfcDelay: .zero)
-        service.authorizationWait = .seconds(1)
-        let model = SendFlowModel(service: service, signingOrder: .pinThenTap)
+        service.authorizationWait = .milliseconds(500)
+        let model = SendFlowModel(service: service, signingOrder: .pinThenTap, timing: .immediate)
         await model.loadIfNeeded()
         model.choose(SendContact(id: "maya", name: "Maya", color: .pink, address: MockSendService.mayaAddress))
         model.select(drawerID: "main")
@@ -22,15 +22,9 @@ struct SendOutcomeTests {
     /// PIN puis tap, jusqu'au lancement du scan.
     private func signWithPIN(_ model: SendFlowModel) async {
         model.confirmReview()
-        await waitUntil { model.signingStage == .enteringPin }
+        await eventually { model.signingStage == .enteringPin }
         model.pinEntered("1234")
         model.scanCard()
-    }
-
-    private func waitUntil(seconds: Double = 2, _ condition: () -> Bool) async {
-        for _ in 0..<Int(seconds * 100) where !condition() {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
     }
 
     private func outcome(_ model: SendFlowModel) -> SendOutcome? {
@@ -44,7 +38,7 @@ struct SendOutcomeTests {
     func sent() async {
         let (model, service) = await reviewReady()
         await signWithPIN(model)
-        await waitUntil { outcome(model) != nil }
+        await eventually { outcome(model) != nil }
         guard case .sent(let receipt) = outcome(model) else { Issue.record("expected sent"); return }
         #expect(receipt.summary.recipientName == "Maya")
         #expect(receipt.summary.amount == 1)
@@ -61,7 +55,7 @@ struct SendOutcomeTests {
     func notConfirmedThenSent() async {
         let (model, service) = await reviewReady(.notConfirmedThenSent)
         await signWithPIN(model)
-        await waitUntil { outcome(model) != nil }
+        await eventually { outcome(model) != nil }
         #expect(outcome(model) == .notConfirmed)
         #expect(service.pendingSend?.trace.transactionHash == MockSendService.fakeHash)
         #expect(!model.canTryAgain, "Jamais « Send again » quand l'issue est incertaine")
@@ -70,7 +64,7 @@ struct SendOutcomeTests {
         #expect(service.prepareCount == 1)
 
         model.checkAgain()
-        await waitUntil { service.checkCount == 2 && outcome(model) != nil }
+        await eventually { service.checkCount == 2 && outcome(model) != nil }
         guard case .sent = outcome(model) else { Issue.record("expected sent"); return }
         #expect(service.pendingSend == nil)
         #expect(service.submitCount == 1)
@@ -80,7 +74,7 @@ struct SendOutcomeTests {
     func waitThenNothingSent() async {
         let (model, service) = await reviewReady(.rejectedThenNothingSent)
         await signWithPIN(model)
-        await waitUntil { outcome(model) != nil }
+        await eventually { outcome(model) != nil }
         guard case .waiting = outcome(model) else { Issue.record("expected waiting"); return }
         #expect(service.pendingSend != nil, "Gardé sur le téléphone tant que l'autorisation peut servir")
         #expect(!model.canTryAgain)
@@ -88,15 +82,15 @@ struct SendOutcomeTests {
         #expect(service.prepareCount == 1, "Aucun renvoi pendant l'attente")
 
         // Revérification automatique à la fin de l'attente (1 s ici, + 1 s de marge).
-        await waitUntil(seconds: 4) { outcome(model) == .nothingSent }
+        await eventually { outcome(model) == .nothingSent }
         #expect(outcome(model) == .nothingSent)
         #expect(service.pendingSend == nil)
         #expect(model.canTryAgain)
         model.tryAgain()
         #expect(model.signingStage == .idle)
         model.confirmReview()
-        await waitUntil { model.signingStage == .enteringPin }
-        await waitUntil { service.prepareCount == 2 }
+        await eventually { model.signingStage == .enteringPin }
+        await eventually { service.prepareCount == 2 }
         #expect(service.prepareCount == 2, "Nouvel envoi seulement une fois certain que rien n'est parti")
     }
 
@@ -110,13 +104,13 @@ struct SendOutcomeTests {
         let (model, service) = await reviewReady(.withheld)
         service.authorizationWait = .seconds(30)
         await signWithPIN(model)
-        await waitUntil { outcome(model) != nil }
+        await eventually { outcome(model) != nil }
         guard case .waiting = outcome(model) else { Issue.record("expected waiting, got \(String(describing: outcome(model)))"); return }
         #expect(!model.canTryAgain, "Pas de nouvelle signature tant que la première peut servir")
         #expect(model.canResend)
 
         model.resend()
-        await waitUntil { if case .sent = outcome(model) { true } else { false } }
+        await eventually { if case .sent = outcome(model) { true } else { false } }
         guard case .sent = outcome(model) else { Issue.record("expected sent"); return }
         #expect(service.signCount == 1, "Aucune nouvelle signature")
         #expect(service.prepareCount == 1, "Aucune nouvelle préparation (même nonce, même expiration)")
@@ -140,11 +134,11 @@ struct SendOutcomeTests {
         let (first, service) = await reviewReady(.withheld)
         service.authorizationWait = .seconds(30)
         await signWithPIN(first)
-        await waitUntil { outcome(first) != nil }
+        await eventually { outcome(first) != nil }
         #expect(service.pendingSend != nil)
-        let reopened = SendFlowModel(service: service, signingOrder: .pinThenTap)
+        let reopened = SendFlowModel(service: service, signingOrder: .pinThenTap, timing: .immediate)
         await reopened.loadIfNeeded()
-        await waitUntil { if case .finished(.waiting) = reopened.signingStage { true } else { false } }
+        await eventually { if case .finished(.waiting) = reopened.signingStage { true } else { false } }
         #expect(!reopened.canResend)
         #expect(!reopened.canTryAgain)
         #expect(service.signCount == 1)
@@ -154,13 +148,13 @@ struct SendOutcomeTests {
     func undetermined() async {
         let (model, service) = await reviewReady(.undetermined)
         await signWithPIN(model)
-        await waitUntil { outcome(model) != nil }
+        await eventually { outcome(model) != nil }
         #expect(outcome(model) == .undetermined)
         #expect(service.pendingSend != nil)
         #expect(!model.canTryAgain)
         #expect(model.technicalDetails?.contains("no longer keeps") == true)
         model.checkAgain()
-        await waitUntil { service.checkCount == 2 }
+        await eventually { service.checkCount == 2 }
         #expect(service.checkCount == 2)
     }
 
@@ -172,7 +166,7 @@ struct SendOutcomeTests {
             recipient: MockSendService.mayaAddress, recipientName: "Maya", drawerTitle: "Main account",
             asset: SendAsset.xlm.rawValue, amount: 1, signedAt: .now
         )
-        let model = SendFlowModel(service: service, signingOrder: .pinThenTap)
+        let model = SendFlowModel(service: service, signingOrder: .pinThenTap, timing: .immediate)
         await model.loadIfNeeded()
         #expect(model.resumedPending)
         #expect(service.checkCount == 1)
@@ -189,7 +183,7 @@ struct SendOutcomeTests {
         let (model, service) = await reviewReady()
         service.nextSignError = ChipError.wrongPIN(retriesLeft: 2)
         await signWithPIN(model)
-        await waitUntil { model.signingStage == .enteringPin }
+        await eventually { model.signingStage == .enteringPin }
         #expect(model.pinState == .wrong(triesLeft: 2))
         #expect(model.pin.isEmpty)
         #expect(service.submitCount == 0)
@@ -200,7 +194,7 @@ struct SendOutcomeTests {
         let (model, service) = await reviewReady()
         service.nextSignError = ChipError.pinLocked
         await signWithPIN(model)
-        await waitUntil { model.pinState == .blocked }
+        await eventually { model.pinState == .blocked }
         #expect(model.pinState == .blocked)
         #expect(service.submitCount == 0)
     }
@@ -210,7 +204,7 @@ struct SendOutcomeTests {
         let (model, service) = await reviewReady()
         service.nextSignError = ChipError.cancelled
         await signWithPIN(model)
-        await waitUntil { model.signingStage == .waitingForTap(.tapToSign) }
+        await eventually { model.signingStage == .waitingForTap(.tapToSign) }
         #expect(model.signingStage == .waitingForTap(.tapToSign))
         #expect(model.tapProblem == nil)
         try? await Task.sleep(for: .milliseconds(600))
@@ -222,7 +216,7 @@ struct SendOutcomeTests {
         let (model, service) = await reviewReady()
         service.nextSignError = ChipError.transport("Tag connection lost")
         await signWithPIN(model)
-        await waitUntil { model.tapProblem != nil }
+        await eventually { model.tapProblem != nil }
         #expect(model.tapProblem == .card(.cardMoved))
     }
 
@@ -303,11 +297,4 @@ struct SendOutcomeTests {
         #expect(context.usdPrices[.xlm] == Decimal(string: "0.23"))
         #expect(context.recents.isEmpty)
     }
-}
-
-/// Wallet factice : un instantané fixe.
-private struct FixedWallet: WalletDataSource {
-    let snapshot: WalletSnapshot
-    var firstName: String? { nil }
-    func fetchWallet() async throws -> WalletSnapshot { snapshot }
 }

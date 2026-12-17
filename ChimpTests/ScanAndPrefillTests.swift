@@ -72,14 +72,14 @@ struct ScanAndPrefillTests {
 
     @Test("Prérempli : adresse en C1, actif et montant pour C2 ; un montant que le pavé ne sait pas taper est ignoré")
     func applyPrefill() {
-        let model = SendFlowModel(service: MockSendService(delay: .zero))
+        let model = SendFlowModel(service: MockSendService(delay: .zero), timing: .immediate)
         model.apply(SendPrefill(address: maya, asset: .xlm, amount: Decimal(string: "1757.5")!))
         #expect(model.addressText == maya)
         #expect(model.asset == .xlm)
         #expect(model.amount.value == Decimal(string: "1757.5")!)
         #expect(!model.isSendingBack)
 
-        let tooPrecise = SendFlowModel(service: MockSendService(delay: .zero))
+        let tooPrecise = SendFlowModel(service: MockSendService(delay: .zero), timing: .immediate)
         tooPrecise.apply(SendPrefill(address: maya, asset: .usdc, amount: Decimal(string: "0.1234567")!))
         #expect(tooPrecise.asset == .usdc)
         #expect(tooPrecise.amount.isEmpty, "Jamais arrondi : à taper en C2")
@@ -87,7 +87,7 @@ struct ScanAndPrefillTests {
 
     @Test("Send back : Chimpy prévient tant que l'adresse n'a pas changé")
     func sendBackWarning() {
-        let model = SendFlowModel(service: MockSendService(delay: .zero))
+        let model = SendFlowModel(service: MockSendService(delay: .zero), timing: .immediate)
         model.apply(SendPrefill(address: maya, asset: .usdc, amount: 25, isSendBack: true))
         #expect(model.isSendingBack)
         model.addressText = MockSendService.tomAddress
@@ -96,7 +96,7 @@ struct ScanAndPrefillTests {
 
     @Test("Scan : code accepté → C1 rempli (memo ID compris) ; code refusé → message, adresse gardée, effacé si elle change")
     func scanInModel() {
-        let model = SendFlowModel(service: MockSendService(delay: .zero))
+        let model = SendFlowModel(service: MockSendService(delay: .zero), timing: .immediate)
         model.addressText = MockSendService.tomAddress
         model.isScannerPresented = true
         model.scanned("web+stellar:tx?xdr=AAAA&\(testnet)")
@@ -118,7 +118,7 @@ struct ScanAndPrefillTests {
     @Test("C9 « Pay again » : même adresse, même actif, même montant ; jamais pour un Move")
     func sendAgainAfterSent() async {
         let service = MockSendService(delay: .zero, nfcDelay: .zero)
-        let model = SendFlowModel(service: service)
+        let model = SendFlowModel(service: service, timing: .immediate)
         model.pasteAddress(maya)
         await model.load()
         model.setAmount(25)
@@ -140,7 +140,7 @@ struct ScanAndPrefillTests {
             Issue.record("Envoi non confirmé")
         }
 
-        let move = SendFlowModel(service: MockSendService(delay: .zero), kind: .move)
+        let move = SendFlowModel(service: MockSendService(delay: .zero), kind: .move, timing: .immediate)
         #expect(move.sendAgainPrefill == nil)
     }
 

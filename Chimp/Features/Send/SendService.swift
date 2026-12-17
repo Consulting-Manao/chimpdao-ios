@@ -499,7 +499,7 @@ final class MockSendService: SendService {
         case .undetermined:
             return .undetermined("mock: Stellar RPC no longer keeps these ledgers")
         case .rejectedThenNothingSent, .withheld:
-            let end = waitingUntil ?? .now.addingTimeInterval(TimeInterval(authorizationWait.components.seconds))
+            let end = waitingUntil ?? .now.addingTimeInterval(authorizationWait / .seconds(1))
             waitingUntil = end
             return end > .now ? .waiting(untilLedger: 121, estimatedEnd: end) : .nothingSent
         }

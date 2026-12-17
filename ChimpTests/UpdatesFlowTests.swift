@@ -13,12 +13,6 @@ struct UpdatesFlowTests {
     let k1 = MockChipReader.secp256k1Key.hex
     let r1 = MockChipReader.p256Key.hex
 
-    private func waitUntil(seconds: Double = 3, _ condition: () -> Bool) async {
-        for _ in 0..<Int(seconds * 100) where !condition() {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     private func session(pending: Bool = false, preferences: AppPreferences? = nil) -> AppSession {
         var wallet = LocalWallet(firstName: "Barth", tourSeen: true, account: SavedAccount(address: Self.account, cards: [
             SavedCard(publicKey: k1, chip: "infineon2Go", tokenID: 7, pocket: Self.bananaPocket, name: "Banana", color: "banana"),
@@ -148,7 +142,7 @@ struct UpdatesFlowTests {
         #expect(model.isShowingPINSheet)
         #expect(model.prepared?.route == .accountHop)
         model.pinEntered("1234")
-        await waitUntil { if case .done = model.screen { true } else { false } }
+        await eventually { if case .done = model.screen { true } else { false } }
         #expect(model.screen == .done(.updated(transactionHash: String(repeating: "e", count: 64))))
         #expect(service.sendCount == 1)
         #expect(model.signerName == "Banana")
@@ -207,7 +201,7 @@ struct UpdatesFlowTests {
         let model = try #require(await flow(service))
         await model.start()
         model.pinEntered("1234")
-        await waitUntil { model.isFailed }
+        await eventually { model.isFailed }
         #expect(model.screen == .updating)
         await model.checkAgain()
         #expect(model.screen == .review)
@@ -241,7 +235,7 @@ struct UpdatesFlowTests {
         let update = UpdateFlowModel(row: banana, target: try #require(banana.target), session: list.session, signer: MockChipSigner(delay: .zero), service: service)
         await update.start()
         update.pinEntered("1234")
-        await waitUntil { if case .done = update.screen { true } else { false } }
+        await eventually { if case .done = update.screen { true } else { false } }
         await list.refresh(cards: cards)
 
         for managed in [true, false] {
@@ -253,7 +247,7 @@ struct UpdatesFlowTests {
             #expect(flow.prepared?.route == .setPolicy(managed: managed))
             #expect(flow.prepared?.call.approvers.cards.map(\.hex) == [k1])
             flow.pinEntered("1234")
-            await waitUntil { if case .done = flow.screen { true } else { false } }
+            await eventually { if case .done = flow.screen { true } else { false } }
             await list.refresh(cards: cards)
             #expect(list.rows.first { $0.address == Self.bananaPocket }?.isManaged == managed)
         }

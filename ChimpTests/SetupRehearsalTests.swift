@@ -157,7 +157,7 @@ struct SetupRehearsalTests {
 
     @Test("Règle : SET PIN (00 40) n'est jamais envoyé pendant la répétition ; carte sans PIN : ni VERIFY PIN (00 44)")
     func noSetPINOnTheWire() async throws {
-        let card = RehearsalInfineon(key: k1Key, pinActive: false)
+        let card = FakeInfineon(key: k1Key, pin: nil)
         let model = try makeSetup(choice(.fresh), service: MockAccountSetupService(delay: .zero), signer: TransportSigner(card: card))
         await model.pinEnter("1234", "1234")
         #expect(await model.rehearsalScan() == .signed)
@@ -168,7 +168,7 @@ struct SetupRehearsalTests {
 
     @Test("Carte qui a déjà un PIN : VERIFY PIN puis SIGN, deux fois, jamais SET PIN")
     func existingPINOnTheWire() async throws {
-        let card = RehearsalInfineon(key: k1Key, pinActive: true)
+        let card = FakeInfineon(key: k1Key, pin: "5678")
         let model = try makeSetup(choice(.fresh, pinActive: true), service: MockAccountSetupService(delay: .zero), signer: TransportSigner(card: card))
         model.pinCompleted("5678")
         #expect(await model.rehearsalScan() == .signed)
@@ -343,56 +343,6 @@ extension AccountSetupModel {
 
 extension MockAccountSetupService {
     fileprivate var lastSalt: Data? { lastPlan?.accountSalt }
-}
-
-/// Le vrai chemin de signature (`ChipSigning`) sur une carte simulée, pour contrôler les APDU envoyés.
-private struct TransportSigner: ChipSigner {
-    let card: RehearsalInfineon
-
-    func sign(digests: [Data], expectedKey: ChipPublicKey, pin: String?) async throws -> [ChipSignedDigest] {
-        try await ChipSigning.sign(card, digests: digests, expectedKey: expectedKey, pin: pin)
-    }
-
-    func sign(digests: [Data], acceptedKeys: [ChipPublicKey], pin: String?) async throws -> CardSignatures {
-        try await ChipSigning.sign(card, digests: digests, acceptedKeys: acceptedKeys, pin: pin)
-    }
-
-    func readOrSign(digests: [Data], acceptedKeys: [ChipPublicKey]) async throws -> ReadOrSign {
-        try await ChipSigning.readOrSign(card, digests: digests, acceptedKeys: acceptedKeys)
-    }
-
-    func setPINAndSign(digests: [Data], expectedKey: ChipPublicKey, newPIN: String) async throws -> PINSetupSignatures {
-        try await ChipSigning.setPINAndSign(card, digests: digests, expectedKey: expectedKey, newPIN: newPIN)
-    }
-
-    func verifyPIN(expectedKey: ChipPublicKey, pin: String) async throws {
-        try await ChipSigning.verifyPIN(card, expectedKey: expectedKey, pin: pin)
-    }
-}
-
-/// Infineon simulée : lit sa clé, vérifie un PIN, signe (DER fixe) ; garde toutes les commandes reçues.
-private final class RehearsalInfineon: APDUTransport, @unchecked Sendable {
-    private(set) var sent: [Data] = []
-    let key: ChipPublicKey
-    let pinActive: Bool
-
-    init(key: ChipPublicKey, pinActive: Bool) {
-        self.key = key
-        self.pinActive = pinActive
-    }
-
-    func send(_ apdu: Data) async throws -> APDUResponse {
-        sent.append(apdu)
-        let ok = { (data: Data) in APDUResponse(data: data, sw1: 0x90, sw2: 0x00) }
-        if apdu == Infineon2Go.selectAPDU { return ok(Data([pinActive ? 0x01 : 0x00])) }
-        if apdu.prefix(2) == Data([0x00, 0x16]) { return ok(Data(count: 8) + key.bytes) }
-        if apdu.prefix(2) == Data([0x00, 0x44]) { return ok(Data()) }
-        if apdu.prefix(2) == Data([0x00, 0x18]) {
-            let der = Data(hex: "3044022011111111111111111111111111111111111111111111111111111111111111110220" + String(repeating: "22", count: 32))!
-            return ok(Data(count: 8) + der)
-        }
-        return APDUResponse(data: Data(), sw1: 0x6D, sw2: 0x00)
-    }
 }
 
 /// Service dont la préparation échoue (réseau).

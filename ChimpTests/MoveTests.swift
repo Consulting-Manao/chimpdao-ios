@@ -6,15 +6,9 @@ import Testing
 struct MoveTests {
     private func loadedMove(cards: MockSendService.CardSetup = .allWithPin, order: SigningOrder = .pinThenTap) async -> (SendFlowModel, MockSendService) {
         let service = MockSendService(cardSetup: cards, delay: .zero, nfcDelay: .zero)
-        let model = SendFlowModel(service: service, signingOrder: order, kind: .move)
+        let model = SendFlowModel(service: service, signingOrder: order, kind: .move, timing: .immediate)
         await model.load()
         return (model, service)
-    }
-
-    private func waitUntil(_ condition: () -> Bool) async {
-        for _ in 0..<200 where !condition() {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
     }
 
     @Test("Par défaut : de Main vers le wallet de la première carte (maquette E1)")
@@ -77,10 +71,10 @@ struct MoveTests {
         model.continueToReview()
         #expect(model.signingSteps == [.pin, .tapToSign])
         model.confirmReview()
-        await waitUntil { model.signingStage == .enteringPin }
+        await eventually { model.signingStage == .enteringPin }
         model.pinEntered("1234")
         model.scanCard()
-        await waitUntil { if case .finished(.sent) = model.signingStage { true } else { false } }
+        await eventually { if case .finished(.sent) = model.signingStage { true } else { false } }
         guard case .finished(.sent(let receipt)) = model.signingStage else { Issue.record("expected sent, got \(model.signingStage)"); return }
         #expect(receipt.summary.recipientLabel == "Jungle's wallet")
         #expect(receipt.summary.drawerTitle == "Main account")
@@ -97,7 +91,7 @@ struct MoveTests {
         #expect(model.signingSteps == [.tapToSign])
         model.confirmReview()
         // Pas de PIN : la fenêtre NFC s'ouvre dès « Looks good ».
-        await waitUntil { if case .finished(.sent) = model.signingStage { true } else { false } }
+        await eventually { if case .finished(.sent) = model.signingStage { true } else { false } }
         #expect(service.lastPin == nil)
         #expect(model.draft?.recipient.address == MockReceiveDataSource.mainAddress)
     }
@@ -105,7 +99,7 @@ struct MoveTests {
     @Test("Un seul tiroir (Main seul) : pas de Move possible")
     func mainOnly() async {
         let service = MockSendService(dataScenario: .mainOnly, delay: .zero, nfcDelay: .zero)
-        let model = SendFlowModel(service: service, kind: .move)
+        let model = SendFlowModel(service: service, kind: .move, timing: .immediate)
         await model.load()
         model.setAmount(1)
         #expect(model.destinationDrawer == nil)
@@ -115,7 +109,7 @@ struct MoveTests {
     @Test("Un envoi n'a jamais de tiroir d'arrivée")
     func sendHasNoDestination() async {
         let service = MockSendService(delay: .zero, nfcDelay: .zero)
-        let model = SendFlowModel(service: service)
+        let model = SendFlowModel(service: service, timing: .immediate)
         await model.load()
         #expect(model.destinationDrawer == nil)
         model.choose(SendContact(id: "maya", name: "Maya", color: .pink, address: MockSendService.mayaAddress))

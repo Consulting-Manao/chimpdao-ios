@@ -45,7 +45,7 @@ struct ChipReadingTests {
 
     @Test("GET KEY INFO : la clé est data[8..<73]")
     func infineonKeyInfoOffsets() throws {
-        let response = APDUResponse(data: FakeInfineon.keyInfoData(key: MockChipReader.secp256k1Key), sw1: 0x90, sw2: 0x00)
+        let response = APDUResponse(data: FakeInfineon.keyInfo(MockChipReader.secp256k1Key), sw1: 0x90, sw2: 0x00)
         #expect(try Infineon2Go.parseKeyInfo(response) == MockChipReader.secp256k1Key)
     }
 
@@ -121,7 +121,7 @@ struct ChipReadingTests {
 
     @Test("Infineon : SELECT puis GET KEY INFO, clé et PIN lus")
     func readInfineon() async throws {
-        let card = FakeInfineon(key: MockChipReader.secp256k1Key, pinActive: true)
+        let card = FakeInfineon(key: MockChipReader.secp256k1Key)
         let info = try await ChipDetector.readKey(card)
         #expect(info == ChipKeyInfo(kind: .infineon2Go, publicKey: MockChipReader.secp256k1Key, pinActive: true))
         #expect(info.curve == .secp256k1)
@@ -133,7 +133,7 @@ struct ChipReadingTests {
 
     @Test("Infineon sans clé : erreur « pas de clé », aucune commande GENERATE KEY envoyée")
     func readInfineonWithoutKey() async {
-        let card = FakeInfineon(key: nil, pinActive: false)
+        let card = FakeInfineon(key: nil, pin: nil)
         await #expect(throws: ChipError.noKey(statusWord: 0x6A88)) { try await ChipDetector.readKey(card) }
         #expect(!card.sent.contains { $0.count > 1 && $0[1] == 0x02 })
     }
@@ -159,8 +159,8 @@ struct ChipReadingTests {
 
     @Test("Erreur radio pendant la lecture : propagée, jamais convertie en « carte inconnue »")
     func transportErrorPropagates() async {
-        let card = FakeInfineon(key: MockChipReader.secp256k1Key, pinActive: false, failAfter: 2)
-        await #expect(throws: ChipError.transport("lost")) { try await ChipDetector.readKey(card) }
+        let card = FakeInfineon(key: MockChipReader.secp256k1Key, pin: nil, drop: .command(2))
+        await #expect(throws: ChipError.transport("Tag connection lost")) { try await ChipDetector.readKey(card) }
     }
 
     // MARK: Faux lecteur
@@ -208,36 +208,6 @@ private class RecordingCard {
 
 private func status(_ sw: UInt16, _ data: Data = Data()) -> APDUResponse {
     APDUResponse(data: data, sw1: UInt8(sw >> 8), sw2: UInt8(sw & 0xFF))
-}
-
-/// Infineon 2Go simulée : répond au SELECT et à GET KEY INFO comme la vraie puce.
-private final class FakeInfineon: RecordingCard, APDUTransport {
-    let key: ChipPublicKey?
-    let pinActive: Bool
-    /// Lève une erreur radio à partir de cette commande (0 = jamais).
-    let failAfter: Int
-
-    init(key: ChipPublicKey?, pinActive: Bool, failAfter: Int = 0) {
-        self.key = key
-        self.pinActive = pinActive
-        self.failAfter = failAfter
-    }
-
-    static func keyInfoData(key: ChipPublicKey) -> Data {
-        // 4 o compteur global, 4 o compteur de la clé, clé, puis 2 octets de plus pour vérifier qu'ils sont ignorés.
-        Data([0, 0, 0, 7, 0, 0, 0, 3]) + key.bytes + [0xAA, 0xBB]
-    }
-
-    func send(_ apdu: Data) async throws -> APDUResponse {
-        record(apdu)
-        if failAfter > 0, sent.count >= failAfter { throw ChipError.transport("lost") }
-        if apdu == Infineon2Go.selectAPDU { return status(0x9000, Data([pinActive ? 0x01 : 0x00, 0x01])) }
-        if apdu.prefix(2) == Data([0x00, 0x16]) {
-            guard let key else { return status(0x6A88) }
-            return status(0x9000, Self.keyInfoData(key: key))
-        }
-        return status(0x6D00)
-    }
 }
 
 /// DUOX simulée : refuse l'AID Infineon, répond à GetVersion en deux trames et sert son certificat par ReadData.

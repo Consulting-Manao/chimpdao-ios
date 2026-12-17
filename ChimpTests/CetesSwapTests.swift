@@ -57,7 +57,7 @@ struct CetesSwapTests {
     @Test("Écran : un devis à 9,33 % d'impact demande l'avertissement, comme pour XLM/USDC")
     func flowWarns() async throws {
         let service = MockSwapService(quoteScenario: .bigImpact, delay: .zero)
-        let model = SwapFlowModel(service: service, quoteDebounce: .zero)
+        let model = SwapFlowModel(service: service, timing: .immediate)
         await model.loadIfNeeded()
         model.choose(.usdc, for: .given)
         model.choose(.cetes, for: .received)

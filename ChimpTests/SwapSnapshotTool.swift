@@ -12,13 +12,9 @@ struct SwapSnapshotTool {
     private func model(_ quote: MockSwapService.QuoteScenario = .normal, result: MockSendService.ResultScenario = .sent, drawerID: String? = nil) async -> (SwapFlowModel, MockSwapService) {
         let service = MockSwapService(quoteScenario: quote, resultScenario: result, delay: .zero)
         service.send.authorizationWait = .seconds(600)
-        let model = SwapFlowModel(service: service, initialDrawerID: drawerID, quoteDebounce: .zero)
+        let model = SwapFlowModel(service: service, initialDrawerID: drawerID, timing: .immediate)
         await model.loadIfNeeded()
         return (model, service)
-    }
-
-    private func waitUntil(_ condition: () -> Bool) async {
-        for _ in 0..<300 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
     }
 
     private func save(_ name: String, _ view: some View) {
@@ -61,7 +57,7 @@ struct SwapSnapshotTool {
             trace: PaymentTrace(token: "xlm", from: "main", destination: "tom", units: 1, nonce: 1, preparedAtLedger: 1, expirationLedger: 121),
             recipient: "tom", recipientName: nil, drawerTitle: "Main account", asset: "xlm", amount: 1, signedAt: .now
         )
-        let blocked = SwapFlowModel(service: pendingService, quoteDebounce: .zero)
+        let blocked = SwapFlowModel(service: pendingService, timing: .immediate)
         await blocked.loadIfNeeded(); blocked.setAmount(400); await blocked.refreshQuote()
         save("E3f", SwapAmountView(model: blocked, onBack: {}))
 
@@ -72,23 +68,23 @@ struct SwapSnapshotTool {
         save("E4i", SwapReviewView(model: m))
         // E4p
         (m, s) = await model(.priceMovesBeforeSigning); m.setAmount(400); await m.refreshQuote(); m.continueToReview()
-        m.confirmReview(); await waitUntil { m.priceMoved?.newDraft != nil }
+        m.confirmReview(); await eventually { m.priceMoved?.newDraft != nil }
         save("E4p", SwapReviewView(model: m))
 
         // E5 · swappé
         (m, s) = await model(); m.setAmount(400); await m.refreshQuote(); m.continueToReview()
-        m.confirmReview(); await waitUntil { m.stage == .enteringPin }; m.pinEntered("1234"); m.scanCard()
-        await waitUntil { if case .finished(.sent) = m.stage { true } else { false } }
+        m.confirmReview(); await eventually { m.stage == .enteringPin }; m.pinEntered("1234"); m.scanCard()
+        await eventually { if case .finished(.sent) = m.stage { true } else { false } }
         save("E5", SwapReviewView(model: m))
         // E6 · pas sûr
         (m, s) = await model(result: .undetermined); m.setAmount(400); await m.refreshQuote(); m.continueToReview()
-        m.confirmReview(); await waitUntil { m.stage == .enteringPin }; m.pinEntered("1234"); m.scanCard()
-        await waitUntil { m.stage == .finished(.undetermined) }
+        m.confirmReview(); await eventually { m.stage == .enteringPin }; m.pinEntered("1234"); m.scanCard()
+        await eventually { m.stage == .finished(.undetermined) }
         save("E6", SwapReviewView(model: m))
         // Attente
         (m, s) = await model(result: .rejectedThenNothingSent); m.setAmount(400); await m.refreshQuote(); m.continueToReview()
-        m.confirmReview(); await waitUntil { m.stage == .enteringPin }; m.pinEntered("1234"); m.scanCard()
-        await waitUntil { if case .finished(.waiting) = m.stage { true } else { false } }
+        m.confirmReview(); await eventually { m.stage == .enteringPin }; m.pinEntered("1234"); m.scanCard()
+        await eventually { if case .finished(.waiting) = m.stage { true } else { false } }
         save("Waiting", SwapReviewView(model: m))
         _ = s
 

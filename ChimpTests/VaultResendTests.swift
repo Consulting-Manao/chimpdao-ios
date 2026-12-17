@@ -6,12 +6,6 @@ import Testing
 /// signature partie sans réponse, puis « Try again ». La même autorisation est renvoyée (aucune nouvelle
 /// signature) : un seul nonce, donc une seule exécution possible.
 struct VaultResendTests {
-    private func waitUntil(seconds: Double = 2, _ condition: () -> Bool) async {
-        for _ in 0..<Int(seconds * 100) where !condition() {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-    }
-
     private func isWaiting(_ model: VaultFlowModel) -> Bool {
         if case .finished(.waiting) = model.stage { return true }
         return false
@@ -29,10 +23,10 @@ struct VaultResendTests {
         await model.refreshQuote()
         model.continueToReview()
         model.confirmReview()
-        await waitUntil { model.stage == .enteringPin }
+        await eventually { model.stage == .enteringPin }
         model.pinEntered("1234")
         model.scanCard()
-        await waitUntil { isWaiting(model) }
+        await eventually { isWaiting(model) }
     }
 
     /// L'hôte n'accepte un nonce qu'une fois par adresse.
@@ -48,14 +42,14 @@ struct VaultResendTests {
     func defindex() async throws {
         let service = MockVaultService(resultScenario: .withheld, delay: .zero)
         service.send.authorizationWait = .seconds(30)
-        let model = VaultFlowModel(service: service, action: .deposit, quoteDebounce: .zero)
+        let model = VaultFlowModel(service: service, action: .deposit, timing: .immediate)
         await signedAndWithheld(model, amount: 10)
         #expect(isWaiting(model))
         #expect(!model.canTryAgain, "Pas de nouvelle signature tant que la première peut servir")
         #expect(model.canResend)
 
         model.resend()
-        await waitUntil { isSent(model) }
+        await eventually { isSent(model) }
         #expect(isSent(model))
         #expect(service.signCount == 1, "Aucune nouvelle signature")
         #expect(service.prepareCount == 1, "Aucune nouvelle préparation")
@@ -71,7 +65,7 @@ struct VaultResendTests {
     func xoxno() async throws {
         let service = MockLendingService(resultScenario: .withheld, delay: .zero)
         service.send.authorizationWait = .seconds(30)
-        let model = VaultFlowModel(service: service, action: .withdraw, quoteDebounce: .zero)
+        let model = VaultFlowModel(service: service, action: .withdraw, timing: .immediate)
         await signedAndWithheld(model, amount: 5)
         #expect(isWaiting(model))
         #expect(model.isLending)
@@ -79,7 +73,7 @@ struct VaultResendTests {
         #expect(model.canResend)
 
         model.resend()
-        await waitUntil { isSent(model) }
+        await eventually { isSent(model) }
         #expect(isSent(model))
         #expect(service.send.signCount == 1, "Aucune nouvelle signature")
         #expect(service.prepareCount == 1)
@@ -93,12 +87,12 @@ struct VaultResendTests {
     func afterRestart() async {
         let service = MockVaultService(resultScenario: .withheld, delay: .zero)
         service.send.authorizationWait = .seconds(30)
-        let first = VaultFlowModel(service: service, action: .deposit, quoteDebounce: .zero)
+        let first = VaultFlowModel(service: service, action: .deposit, timing: .immediate)
         await signedAndWithheld(first, amount: 10)
         #expect(service.pendingSend != nil)
-        let reopened = VaultFlowModel(service: service, action: .deposit, quoteDebounce: .zero)
+        let reopened = VaultFlowModel(service: service, action: .deposit, timing: .immediate)
         await reopened.loadIfNeeded()
-        await waitUntil { isWaiting(reopened) }
+        await eventually { isWaiting(reopened) }
         #expect(isWaiting(reopened))
         #expect(!reopened.canResend)
         #expect(!reopened.canTryAgain)

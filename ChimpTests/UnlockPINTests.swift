@@ -81,7 +81,7 @@ struct UnlockPINTests {
 
     @Test("Séquence : détection (SELECT), SELECT, GET KEY INFO (bonne carte, PIN actif), SELECT, UNLOCK PIN")
     func sequence() async throws {
-        let card = UnlockPINCard(key: key, pinActive: true, puk: Self.puk)
+        let card = FakeInfineon(key: key, puk: Self.puk)
         try await ChipSigning.unlockPIN(card, expectedKey: key, puk: Self.puk)
         #expect(card.sent.map { $0.prefix(2).hexString } == ["00a4", "00a4", "0016", "00a4", "0046"])
         #expect(card.sent.last?.hexString == "00460000080123456789abcdef00")
@@ -89,7 +89,7 @@ struct UnlockPINTests {
 
     @Test("Mauvais PUK : la carte dit combien d'essais restent")
     func wrongPUK() async {
-        let card = UnlockPINCard(key: key, pinActive: true, puk: Self.puk)
+        let card = FakeInfineon(key: key, puk: Self.puk)
         await #expect(throws: ChipError.wrongPUK(retriesLeft: 2)) {
             try await ChipSigning.unlockPIN(card, expectedKey: key, puk: Data(repeating: 0xEE, count: 8))
         }
@@ -98,13 +98,13 @@ struct UnlockPINTests {
     @Test("Autre carte ou carte sans PIN : aucun PUK ne lui est envoyé")
     func refusedWithoutSendingPUK() async {
         let otherKey = try! ChipPublicKey(Data([0x04]) + Data(repeating: 7, count: 64))
-        let other = UnlockPINCard(key: otherKey, pinActive: true, puk: Self.puk)
+        let other = FakeInfineon(key: otherKey, puk: Self.puk)
         await #expect(throws: ChipError.wrongCard) {
             try await ChipSigning.unlockPIN(other, expectedKey: key, puk: Self.puk)
         }
         #expect(!other.sent.contains { $0.prefix(2) == Data([0x00, 0x46]) })
 
-        let noPIN = UnlockPINCard(key: key, pinActive: false, puk: Self.puk)
+        let noPIN = FakeInfineon(key: key, pin: nil, puk: Self.puk)
         await #expect(throws: ChipError.pinNotSet) {
             try await ChipSigning.unlockPIN(noPIN, expectedKey: key, puk: Self.puk)
         }
@@ -113,7 +113,7 @@ struct UnlockPINTests {
 
     @Test("Un PUK de mauvaise taille : la carte n'est même pas lue")
     func badLengthNeverTaps() async {
-        let card = UnlockPINCard(key: key, pinActive: true, puk: Self.puk)
+        let card = FakeInfineon(key: key, puk: Self.puk)
         await #expect(throws: ChipError.invalidPUK) {
             try await ChipSigning.unlockPIN(card, expectedKey: key, puk: Data(count: 4))
         }
@@ -122,49 +122,14 @@ struct UnlockPINTests {
 
     @Test("Carte retirée pendant UNLOCK PIN : issue inconnue ; avant : erreur normale")
     func lostResponse() async {
-        let during = UnlockPINCard(key: key, pinActive: true, puk: Self.puk, dropOnUnlock: true)
+        let during = FakeInfineon(key: key, puk: Self.puk, drop: .unlock(applied: false))
         await #expect(throws: UnlockPINOutcomeUnknown(underlying: .transport("Tag connection lost"))) {
             try await ChipSigning.unlockPIN(during, expectedKey: key, puk: Self.puk)
         }
-        let before = UnlockPINCard(key: key, pinActive: true, puk: Self.puk, dropOnKeyInfo: true)
+        let before = FakeInfineon(key: key, puk: Self.puk, drop: .keyInfo)
         await #expect(throws: ChipError.transport("Tag connection lost")) {
             try await ChipSigning.unlockPIN(before, expectedKey: key, puk: Self.puk)
         }
     }
 }
 
-/// Infineon simulée pour UNLOCK PIN : SELECT (octet « PIN actif »), GET KEY INFO, UNLOCK PIN (`63 C2` si le PUK est
-/// faux). Peut « perdre » la carte à GET KEY INFO ou pendant UNLOCK PIN. Garde toutes les commandes reçues.
-private final class UnlockPINCard: APDUTransport, @unchecked Sendable {
-    private(set) var sent: [Data] = []
-    let key: ChipPublicKey
-    let pinActive: Bool
-    let puk: Data
-    let dropOnUnlock: Bool
-    let dropOnKeyInfo: Bool
-
-    init(key: ChipPublicKey, pinActive: Bool, puk: Data, dropOnUnlock: Bool = false, dropOnKeyInfo: Bool = false) {
-        self.key = key
-        self.pinActive = pinActive
-        self.puk = puk
-        self.dropOnUnlock = dropOnUnlock
-        self.dropOnKeyInfo = dropOnKeyInfo
-    }
-
-    func send(_ apdu: Data) async throws -> APDUResponse {
-        sent.append(apdu)
-        let ok = { (data: Data) in APDUResponse(data: data, sw1: 0x90, sw2: 0x00) }
-        if apdu == Infineon2Go.selectAPDU { return ok(Data([pinActive ? 0x01 : 0x00])) }
-        if apdu.prefix(2) == Data([0x00, 0x16]) {
-            if dropOnKeyInfo { throw ChipError.transport("Tag connection lost") }
-            return ok(Data(count: 8) + key.bytes)
-        }
-        if apdu.prefix(2) == Data([0x00, 0x46]) {
-            if dropOnUnlock { throw ChipError.transport("Tag connection lost") }
-            let length = Int(apdu[4])
-            guard apdu.subdata(in: 5..<(5 + length)) == puk else { return APDUResponse(data: Data(), sw1: 0x63, sw2: 0xC2) }
-            return ok(Data())
-        }
-        return APDUResponse(data: Data(), sw1: 0x6D, sw2: 0x00)
-    }
-}

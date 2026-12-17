@@ -154,7 +154,7 @@ struct SolvTests {
     func payingChoice() async {
         let service = MockLendingService(delay: .zero, mark: .solv)
         service.depositAssets = [.usdc, .solvbtc]
-        let model = VaultFlowModel(service: service, action: .deposit, quoteDebounce: .zero)
+        let model = VaultFlowModel(service: service, action: .deposit, timing: .immediate)
         await model.loadIfNeeded()
         #expect(model.payingOptions == [.usdc, .solvbtc] && model.asset == .usdc)
         model.setAmount(Decimal(string: "12.5")!)
@@ -167,7 +167,7 @@ struct SolvTests {
         #expect(model.amountIssue != nil, "Le Main factice n'a pas de SolvBTC : le solde se lit dans l'actif choisi")
         #expect(ChainSolvService.info(ChimpNetworkConfig.testnet.integrations!.solv!).depositAssets == [.usdc, .solvbtc])
 
-        let withdraw = VaultFlowModel(service: service, action: .withdraw, quoteDebounce: .zero)
+        let withdraw = VaultFlowModel(service: service, action: .withdraw, timing: .immediate)
         await withdraw.loadIfNeeded()
         #expect(withdraw.payingOptions.isEmpty, "Retirer : rien à choisir")
     }

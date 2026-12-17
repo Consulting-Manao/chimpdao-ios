@@ -11,12 +11,6 @@ struct DrawerDetailTests {
     private let k1 = MockChipReader.secp256k1Key.hex
     private let r1 = MockChipReader.p256Key.hex
 
-    private struct FixedWallet: WalletDataSource {
-        let snapshot: WalletSnapshot
-        var firstName: String? { "Barth" }
-        func fetchWallet() async throws -> WalletSnapshot { snapshot }
-    }
-
     private func snapshot(prices: [String: Decimal] = ["XLM": Decimal(string: "0.25")!, "USDC": 1], cardAssets: [AssetAmount]? = nil) -> WalletSnapshot {
         WalletSnapshot(
             currency: .usd,

@@ -33,7 +33,7 @@ struct RealOnboardingTests {
 
     @Test("Un tap : lecture, SELECT, SET PIN, puis SELECT → VERIFY PIN → SIGN pour chaque digest ; le PUK est rendu")
     func setPINAndSignSequence() async throws {
-        let card = PINCard(key: k1Key, pinActive: false)
+        let card = FakeInfineon(key: k1Key, pin: nil)
         let result = try await ChipSigning.setPINAndSign(card, digests: [digestA, digestB], expectedKey: k1Key, newPIN: "1234")
         #expect(result.puk?.hexString == "0123456789abcdef")
         #expect(result.signatures.count == 2)
@@ -45,7 +45,7 @@ struct RealOnboardingTests {
 
     @Test("Carte qui a déjà un PIN (essai précédent) : jamais de SET PIN, le PIN est vérifié, pas de PUK")
     func setPINSkippedWhenAlreadySet() async throws {
-        let card = PINCard(key: k1Key, pinActive: true, pin: "1234")
+        let card = FakeInfineon(key: k1Key)
         let result = try await ChipSigning.setPINAndSign(card, digests: [digestA, digestB], expectedKey: k1Key, newPIN: "1234")
         #expect(result.puk == nil)
         #expect(!card.sent.contains { $0.prefix(2).hexString == "0040" })
@@ -53,19 +53,19 @@ struct RealOnboardingTests {
 
     @Test("Autre carte : refus avant SET PIN ; DUOX : refus, pas de PIN")
     func setPINGuards() async throws {
-        let other = PINCard(key: MockChipReader.p256Key, pinActive: false)
+        let other = FakeInfineon(key: MockChipReader.p256Key, pin: nil)
         await #expect(throws: ChipError.wrongCard) {
             try await ChipSigning.setPINAndSign(other, digests: [digestA], expectedKey: k1Key, newPIN: "1234")
         }
         #expect(!other.sent.contains { $0.prefix(2).hexString == "0040" })
         await #expect(throws: ChipError.pinAlreadySet) {
-            try await Infineon2Go.setPIN(PINCard(key: k1Key, pinActive: true, pin: "0000"), pin: "1234")
+            try await Infineon2Go.setPIN(FakeInfineon(key: k1Key, pin: "0000"), pin: "1234")
         }
     }
 
     @Test("PIN défini mais signature ratée (carte retirée) : l'erreur porte le PUK, il n'est jamais perdu")
     func pukNeverLost() async throws {
-        let card = PINCard(key: k1Key, pinActive: false, failSignAfter: 1)
+        let card = FakeInfineon(key: k1Key, pin: nil, drop: .sign(after: 1))
         do {
             _ = try await ChipSigning.setPINAndSign(card, digests: [digestA, digestB], expectedKey: k1Key, newPIN: "1234")
             Issue.record("expected a failure")
@@ -356,48 +356,3 @@ private final class FakeChain: AccountCreationChain, @unchecked Sendable {
     func hasCard(account: String, publicKey: ChipPublicKey) async throws -> Bool { deployed }
 }
 
-/// Infineon simulée qui connaît son PIN : SET PIN (PUK fixe), VERIFY PIN, SIGN (exige le PIN une fois défini).
-private final class PINCard: APDUTransport, @unchecked Sendable {
-    private(set) var sent: [Data] = []
-    let key: ChipPublicKey
-    private var pin: String?
-    private var verified = false
-    private var signs = 0
-    /// Nombre de signatures réussies avant de « perdre » la carte (`nil` : jamais).
-    let failSignAfter: Int?
-
-    init(key: ChipPublicKey, pinActive: Bool, pin: String? = nil, failSignAfter: Int? = nil) {
-        self.key = key
-        self.pin = pinActive ? (pin ?? "0000") : nil
-        self.failSignAfter = failSignAfter
-    }
-
-    func send(_ apdu: Data) async throws -> APDUResponse {
-        sent.append(apdu)
-        let ok = { (data: Data) in APDUResponse(data: data, sw1: 0x90, sw2: 0x00) }
-        switch apdu.prefix(2).hexString {
-        case "00a4":
-            verified = false
-            return ok(Data([pin == nil ? 0x00 : 0x01]))
-        case "0016":
-            return ok(Data(count: 8) + key.bytes)
-        case "0040":
-            guard pin == nil else { return APDUResponse(data: Data(), sw1: 0x69, sw2: 0x85) }
-            pin = String(decoding: apdu.dropFirst(5).dropLast(), as: UTF8.self)
-            return ok(Data([0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF]))
-        case "0044":
-            let given = String(decoding: apdu.dropFirst(5), as: UTF8.self)
-            guard given == pin else { return APDUResponse(data: Data(), sw1: 0x63, sw2: 0xC2) }
-            verified = true
-            return ok(Data())
-        case "0018":
-            if let failSignAfter, signs >= failSignAfter { throw ChipError.transport("Tag connection lost") }
-            guard pin == nil || verified else { return APDUResponse(data: Data(), sw1: 0x69, sw2: 0x85) }
-            signs += 1
-            let der = Data(hex: "3044022011111111111111111111111111111111111111111111111111111111111111110220" + String(repeating: "22", count: 32))!
-            return ok(Data(count: 8) + der)
-        default:
-            return APDUResponse(data: Data(), sw1: 0x6D, sw2: 0x00)
-        }
-    }
-}

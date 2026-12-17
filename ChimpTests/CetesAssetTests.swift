@@ -100,7 +100,7 @@ struct SwapThreeAssetsTests {
     @Test("Choisir CETES à recevoir ne touche pas au donné ; choisir le reçu comme donné échange les deux")
     func choose() async {
         let service = MockSwapService(delay: .zero)
-        let model = SwapFlowModel(service: service, quoteDebounce: .zero)
+        let model = SwapFlowModel(service: service, timing: .immediate)
         await model.loadIfNeeded()
         #expect((model.given, model.received) == (.xlm, .usdc))
         model.choose(.cetes, for: .received)

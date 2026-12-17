@@ -134,8 +134,7 @@ final class SwapFlowModel {
 
     private let service: SwapService
     private var hasLoaded = false
-    /// Attente après la dernière touche avant de demander un devis (le RPC public est lent) ; zéro dans les tests.
-    let quoteDebounce: Duration
+    private let timing: FlowTiming
 
     /// Appelé par « Done » à la fin du parcours.
     var onExit: (() -> Void)?
@@ -145,11 +144,11 @@ final class SwapFlowModel {
         signingOrder: SigningOrder = .pinThenTap,
         initialDrawerID: String? = nil,
         prefill: SwapPrefill? = nil,
-        quoteDebounce: Duration = .milliseconds(400)
+        timing: FlowTiming = FlowTiming()
     ) {
         self.service = service
         self.signingOrder = signingOrder
-        self.quoteDebounce = quoteDebounce
+        self.timing = timing
         if let initialDrawerID { selectedDrawerID = initialDrawerID }
         if let prefill {
             prefillDrawerAddress = prefill.drawerAddress
@@ -375,7 +374,7 @@ final class SwapFlowModel {
             return
         }
         quoteState = .loading
-        let debounce = quoteDebounce
+        let debounce = timing.quoteDebounce
         quoteTask = Task { [weak self] in
             if debounce > .zero {
                 try? await Task.sleep(for: debounce)
@@ -567,7 +566,7 @@ final class SwapFlowModel {
     /// tap reste derrière : elle sert à retaper après une annulation ou un échec.
     private func autoScan(_ step: SigningStep) {
         stage = .waitingForTap(step)
-        startScan(after: AutoScan.pause)
+        startScan(after: timing.scanPause)
     }
 
     /// « Scan my card » : ouvre la session NFC. L'autorisation est refaite avant si elle arrive à expiration.
@@ -795,8 +794,7 @@ final class SwapFlowModel {
     private func scheduleCheck(at end: Date) {
         waitTask?.cancel()
         waitTask = Task { [weak self] in
-            let delay = max(0, end.timeIntervalSinceNow) + 1
-            try? await Task.sleep(for: .seconds(delay))
+            try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)) + timing.expiryMargin)
             guard !Task.isCancelled, let self else { return }
             waitTask = nil
             await check()

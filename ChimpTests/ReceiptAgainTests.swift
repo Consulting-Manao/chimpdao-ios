@@ -8,10 +8,6 @@ import Testing
 /// `ReceiptAgain`, que chaque écran traite explicitement.
 @MainActor
 struct ReceiptAgainTests {
-    private func waitUntil(_ condition: () -> Bool) async {
-        for _ in 0..<300 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
-    }
-
     @Test("Reçus de l'Activity : envoi → Pay again, paiement reçu → Send back, swap → Swap again ; Move et carte ajoutée : aucun")
     func receiptButtons() async throws {
         let activity = ActivityViewModel(source: MockActivityDataSource(scenario: .standard))
@@ -45,16 +41,16 @@ struct ReceiptAgainTests {
 
     @Test("Reçu de C9 (après un envoi) : seul Pay again relance Envoyer, avec l'envoi qui vient de partir")
     func sendReceipt() async {
-        let model = SendFlowModel(service: MockSendService(delay: .zero, nfcDelay: .zero))
+        let model = SendFlowModel(service: MockSendService(delay: .zero, nfcDelay: .zero), timing: .immediate)
         model.pasteAddress(MockSendService.mayaAddress)
         await model.load()
         model.setAmount(25)
         model.continueToReview()
         model.confirmReview()
-        await waitUntil { model.signingStage == .enteringPin }
+        await eventually { model.signingStage == .enteringPin }
         model.pinEntered("1234")
         model.scanCard()
-        await waitUntil { model.sendAgainPrefill != nil }
+        await eventually { model.sendAgainPrefill != nil }
         var relaunched: [SendPrefill] = []
         model.onSendAgain = { relaunched.append($0) }
 
@@ -64,13 +60,13 @@ struct ReceiptAgainTests {
         #expect(relaunched.isEmpty, "Un reçu d'envoi ne lance ni un swap ni un renvoi")
 
         model.receiptAgain(.payAgain(SendPrefill(address: MockSendService.mayaAddress, asset: .usdc, amount: 25)))
-        await waitUntil { !relaunched.isEmpty }
+        await eventually { !relaunched.isEmpty }
         #expect(relaunched == [SendPrefill(address: MockSendService.mayaAddress, asset: .usdc, amount: 25)])
     }
 
     @Test("Reçu de E5 (après un swap) : seul Swap again relance le swap, avec le swap du reçu")
     func swapReceipt() {
-        let model = SwapFlowModel(service: MockSwapService(delay: .zero), quoteDebounce: .zero)
+        let model = SwapFlowModel(service: MockSwapService(delay: .zero), timing: .immediate)
         var relaunched: [SwapPrefill] = []
         model.onSwapAgain = { relaunched.append($0) }
         let swap = SwapPrefill(drawerAddress: MockReceiveDataSource.mainAddress, given: .xlm, received: .usdc, amount: 400)

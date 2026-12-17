@@ -33,7 +33,7 @@ struct ChangePINTests {
 
     @Test("Séquence : détection (SELECT), SELECT, GET KEY INFO (bonne carte, PIN actif), SELECT, CHANGE PIN ; renvoie le nouveau PUK")
     func sequence() async throws {
-        let card = ChangePINCard(key: key, pinActive: true, pin: "1234")
+        let card = FakeInfineon(key: key)
         let puk = try await ChipSigning.changePIN(card, expectedKey: key, currentPIN: "1234", newPIN: "5678")
         #expect(puk == Self.puk)
         #expect(card.sent.map { $0.prefix(2).hexString } == ["00a4", "00a4", "0016", "00a4", "0042"])
@@ -43,13 +43,13 @@ struct ChangePINTests {
     @Test("Autre carte : aucun PIN ne lui est envoyé ; carte sans PIN (déblocage interrompu) : elle reçoit le nouveau par SET PIN")
     func refusedWithoutSendingPIN() async throws {
         let otherKey = try! ChipPublicKey(Data([0x04]) + Data(repeating: 7, count: 64))
-        let other = ChangePINCard(key: otherKey, pinActive: true, pin: "1234")
+        let other = FakeInfineon(key: otherKey)
         await #expect(throws: ChipError.wrongCard) {
             try await ChipSigning.changePIN(other, expectedKey: key, currentPIN: "1234", newPIN: "5678")
         }
         #expect(!other.sent.contains { $0.prefix(2) == Data([0x00, 0x42]) })
 
-        let noPIN = ChangePINCard(key: key, pinActive: false, pin: nil)
+        let noPIN = FakeInfineon(key: key, pin: nil)
         let puk = try await ChipSigning.changePIN(noPIN, expectedKey: key, currentPIN: "0000", newPIN: "5678")
         #expect(puk == Self.puk)
         #expect(!noPIN.sent.contains { $0.prefix(2) == Data([0x00, 0x42]) }, "Pas de CHANGE PIN : le PIN actuel tapé n'existe pas")
@@ -58,7 +58,7 @@ struct ChangePINTests {
 
     @Test("PIN actuel faux : la carte répond 63 Cx, rien n'a changé")
     func wrongCurrentPIN() async {
-        let card = ChangePINCard(key: key, pinActive: true, pin: "1234")
+        let card = FakeInfineon(key: key)
         await #expect(throws: ChipError.wrongPIN(retriesLeft: 2)) {
             try await ChipSigning.changePIN(card, expectedKey: key, currentPIN: "0000", newPIN: "5678")
         }
@@ -66,11 +66,11 @@ struct ChangePINTests {
 
     @Test("Carte retirée pendant CHANGE PIN : issue inconnue (jamais « rien n'a changé ») ; avant : erreur normale")
     func lostResponse() async {
-        let during = ChangePINCard(key: key, pinActive: true, pin: "1234", dropOnChange: true)
+        let during = FakeInfineon(key: key, drop: .changePIN)
         await #expect(throws: ChangePINOutcomeUnknown(underlying: .transport("Tag connection lost"))) {
             try await ChipSigning.changePIN(during, expectedKey: key, currentPIN: "1234", newPIN: "5678")
         }
-        let before = ChangePINCard(key: key, pinActive: true, pin: "1234", dropOnKeyInfo: true)
+        let before = FakeInfineon(key: key, drop: .keyInfo)
         await #expect(throws: ChipError.transport("Tag connection lost")) {
             try await ChipSigning.changePIN(before, expectedKey: key, currentPIN: "1234", newPIN: "5678")
         }
@@ -171,46 +171,6 @@ struct ChangePINTests {
         await fresh.checkNewPIN()
         #expect(fresh.screen == .current)
         #expect(fresh.recoveryResult == .stillNoPIN)
-    }
-}
-
-/// Infineon simulée pour CHANGE PIN : SELECT (octet « PIN actif »), GET KEY INFO, CHANGE PIN (63 C2 si le PIN actuel est
-/// faux). Peut « perdre » la carte à GET KEY INFO ou pendant CHANGE PIN. Garde toutes les commandes reçues.
-private final class ChangePINCard: APDUTransport, @unchecked Sendable {
-    private(set) var sent: [Data] = []
-    let key: ChipPublicKey
-    let pinActive: Bool
-    let pin: String?
-    let dropOnChange: Bool
-    let dropOnKeyInfo: Bool
-
-    init(key: ChipPublicKey, pinActive: Bool, pin: String?, dropOnChange: Bool = false, dropOnKeyInfo: Bool = false) {
-        self.key = key
-        self.pinActive = pinActive
-        self.pin = pin
-        self.dropOnChange = dropOnChange
-        self.dropOnKeyInfo = dropOnKeyInfo
-    }
-
-    func send(_ apdu: Data) async throws -> APDUResponse {
-        sent.append(apdu)
-        let ok = { (data: Data) in APDUResponse(data: data, sw1: 0x90, sw2: 0x00) }
-        if apdu == Infineon2Go.selectAPDU { return ok(Data([pinActive ? 0x01 : 0x00])) }
-        if apdu.prefix(2) == Data([0x00, 0x16]) {
-            if dropOnKeyInfo { throw ChipError.transport("Tag connection lost") }
-            return ok(Data(count: 8) + key.bytes)
-        }
-        if apdu.prefix(2) == Data([0x00, 0x40]), !pinActive {
-            return ok(Data([0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF]))
-        }
-        if apdu.prefix(2) == Data([0x00, 0x42]) {
-            if dropOnChange { throw ChipError.transport("Tag connection lost") }
-            let length = Int(apdu[5])
-            let current = String(decoding: apdu.subdata(in: 6..<(6 + length)), as: UTF8.self)
-            guard current == pin else { return APDUResponse(data: Data(), sw1: 0x63, sw2: 0xC2) }
-            return ok(Data([0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF]))
-        }
-        return APDUResponse(data: Data(), sw1: 0x6D, sw2: 0x00)
     }
 }
 
