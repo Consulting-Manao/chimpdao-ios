@@ -35,7 +35,7 @@ struct DeFindexVaultsStory {
         #expect(!silent.positions.isComplete && silent.positions.read[main] == [AssetAmount(code: "XLM", amount: Decimal(string: "50.12")!)])
     }
 
-    @Test("Mainnet : le pot USDC signe l'arbre déclaré de son vault et de l'USDC seulement ; une opération en attente reprend sur son vault, et « See my position » ouvre son pot")
+    @Test("Mainnet : chaque pot ouvre le parcours de son lieu ; le pot USDC signe l'arbre déclaré de son vault et de l'USDC seulement ; une opération en attente reprend sur son vault, et « See my position » ouvre son pot")
     func signingAndResuming() throws {
         let config = ChimpNetworkConfig.mainnet
         let session = AppSession(store: InMemoryLocalWalletStore(), config: config)
@@ -47,6 +47,12 @@ struct DeFindexVaultsStory {
 
         let services = ChainVaultService.vaults(session: session)
         #expect(Set(services.keys) == [.defindex, .defindexUSDC])
+        // Chaque pot ouvre le parcours de son lieu, dans Grow comme par « Add » et « Take out » de la page d'un tiroir.
+        #expect((ChainVaultService.service(.defindexUSDC, session: session) as? ChainVaultService)?.mark == .defindexUSDC)
+        #expect((ChainVaultService.service(.xoxno, session: session) as? ChainLendingService)?.mark == .xoxno)
+        #expect((ChainVaultService.service(.xoxnoXLM, session: session) as? ChainLendingService)?.mark == .xoxnoXLM)
+        #expect(ChainVaultService.service(.sentora, session: session) is ChainSentoraService)
+        #expect(ChainVaultService.service(.solv, session: session) is ChainSolvService)
         let usdcPot = try #require(services[.defindexUSDC] as? ChainVaultService)
         #expect(usdcPot.adapter?.venues().map(\.id) == [meru])
         #expect(usdcPot.adapter?.venues().map(\.asset.contract) == [usdc])

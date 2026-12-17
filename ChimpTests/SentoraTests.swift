@@ -86,7 +86,7 @@ struct SentoraTests {
         #expect(SentoraCalls.yieldError(for: StellarError.simulationFailed("HostError: Error(Contract, #7)")) == nil)
     }
 
-    @Test("Le pot Sentora : le dépôt tel quel (rien ne « pousse »), « Add » et « Take out » mènent à son parcours")
+    @Test("Le pot Sentora : le dépôt tel quel (rien ne « pousse »), « Plant » mène à son dépôt")
     func pot() async throws {
         let context = try await MockLendingService(delay: .zero, mark: .sentora).fetchContext()
         #expect(context.vault.mark == .sentora && context.vault.name == "Sentora USDC")

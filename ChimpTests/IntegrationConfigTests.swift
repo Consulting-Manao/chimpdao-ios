@@ -26,7 +26,7 @@ struct IntegrationConfigTests {
     }
 
     /// De l'argent réel : ces adresses sont épinglées, les changer doit être un geste conscient.
-    @Test("Mainnet : la tranche 3, Aquarius, Ondo et XOXNO, aux adresses relues sur la chaîne le 2026-12-11")
+    @Test("Mainnet : la tranche 3, Aquarius, Ondo et XOXNO, aux adresses relues sur la chaîne le 2026-12-11 ; le vault USDC de Meru, relu le 2026-12-17")
     func mainnetTable() throws {
         let mainnet = ChimpNetworkConfig.mainnet
         let integrations = try #require(mainnet.integrations)
