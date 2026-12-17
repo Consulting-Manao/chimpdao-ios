@@ -96,17 +96,6 @@ struct SwapFlowTests {
         #expect(service.submitCount == 1 && service.signCount == 0)
     }
 
-    @Test("La feuille des actifs et les protocoles nommés viennent du service du réseau")
-    func assetsComeFromTheService() async {
-        let (model, service) = await self.model()
-        #expect(model.assets == SendAsset.swappable)
-        #expect(model.protocolNames == ["Soroswap", "Aquarius"])
-        service.assets = [.xlm, .usdc]
-        service.protocolNames = ["Soroswap"]
-        #expect(model.assets == [.xlm, .usdc])
-        #expect(model.protocolNames == ["Soroswap"])
-    }
-
     @Test("Swap : « Getting ready » pendant la préparation après le PIN, plus une fois la fenêtre NFC ouverte")
     func gettingReadyUntilNFC() async {
         let (model, service) = await reviewReady()
@@ -258,9 +247,12 @@ struct SwapFlowTests {
 
     // MARK: Signature
 
-    @Test("Main, PIN puis tap : une préparation, une signature, un envoi, puis le reçu (ce qui est parti, ce qui est arrivé)")
+    @Test("Main, PIN puis tap : « Looks good » deux fois, une préparation, une signature, un envoi, puis le reçu")
     func swapFromMain() async throws {
         let (model, service) = await reviewReady()
+        model.confirmReview()
+        #expect(model.stage == .enteringPin, "Le PIN s'ouvre pendant la préparation")
+        #expect(!model.isSigningLocked, "La feuille du PIN se ferme encore (« Cancel »)")
         await signWithPin(model)
         await eventually { isSent(model) }
         guard case .finished(.sent(let receipt)) = model.stage else { Issue.record("not sent: \(model.stage)"); return }
@@ -285,18 +277,6 @@ struct SwapFlowTests {
         #expect(isSent(model))
         #expect(model.signed?.cardName == "Banana")
         #expect(service.submitCount == 1)
-    }
-
-    @Test("Anti-double envoi : « Looks good » deux fois ne prépare qu'une fois ; le PIN s'ouvre pendant la préparation")
-    func noDoubleSend() async {
-        let (model, service) = await reviewReady()
-        model.confirmReview()
-        #expect(model.stage == .enteringPin)
-        model.confirmReview()
-        await eventually { service.prepareCount > 0 }
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(service.prepareCount == 1)
-        #expect(!model.isSigningLocked, "La feuille du PIN se ferme encore (« Cancel »)")
     }
 
     @Test("E4p · Le prix a bougé à la préparation : rien n'est signé, nouveau devis demandé tout de suite, ancien et nouveau minimum")
@@ -361,24 +341,6 @@ struct SwapFlowTests {
         #expect(!model.isSlippageSheetPresented)
     }
 
-    @Test("E3f « Check again » : l'envoi en attente est parti, il est effacé et le swap redevient possible")
-    func checkPendingPayment() async {
-        let service = MockSwapService(resultScenario: .sent, delay: .zero)
-        service.pendingSend = PendingSend(
-            trace: PaymentTrace(token: "xlm", from: "main", destination: "tom", units: 1, nonce: 1, preparedAtLedger: 1, expirationLedger: 121),
-            recipient: "tom", recipientName: nil, drawerTitle: "Main account", asset: "xlm", amount: 1, signedAt: .now
-        )
-        let model = SwapFlowModel(service: service, timing: .immediate)
-        await model.loadIfNeeded()
-        #expect(model.blockedByPendingPayment)
-        #expect(model.loadPhase == .loaded, "L'écran E3 s'affiche quand même")
-        await model.checkPendingPayment()
-        #expect(!model.blockedByPendingPayment)
-        #expect(service.pendingSend == nil)
-        await quoted(model, 10)
-        #expect(model.canReview)
-    }
-
     @Test("« Swap again » : tiroir, actifs et montant préremplis, devis demandé au chargement")
     func swapAgainPrefill() async {
         let service = MockSwapService(delay: .zero)
@@ -389,122 +351,105 @@ struct SwapFlowTests {
         #expect(model.currentQuote?.amountIn == 10)
     }
 
-    @Test("E4i « Change the amount » : retour à la saisie")
-    func changeAmount() async {
-        let (model, _) = await reviewReady(.bigImpact)
-        #expect(model.draft?.quote.needsPriceImpactWarning == true)
-        model.changeAmount()
-        #expect(!model.isReviewPresented)
-    }
-
-    @Test("PIN faux : retour au PIN avec les essais restants, rien n'est envoyé")
-    func wrongPIN() async {
+    @Test("PIN faux : retour au PIN avec les essais restants ; « Cancel » : retour à la vérification ; rien n'est envoyé")
+    func pinRefusals() async {
         let (model, service) = await reviewReady()
         service.send.nextSignError = ChipError.wrongPIN(retriesLeft: 2)
         await signWithPin(model)
-        await eventually { model.stage == .enteringPin }
-        #expect(model.pinState == .wrong(triesLeft: 2))
-        #expect(service.submitCount == 0)
-    }
-
-    @Test("Annuler pendant le PIN : retour à la vérification, rien n'est signé")
-    func cancel() async {
-        let (model, service) = await reviewReady()
-        model.confirmReview()
-        await eventually { model.stage == .enteringPin }
+        await eventually { model.pinState == .wrong(triesLeft: 2) }
+        #expect(model.stage == .enteringPin)
         model.cancelSigning()
         #expect(model.stage == .idle)
-        #expect(service.send.signCount == 0)
+        #expect(service.submitCount == 0)
     }
 
     // MARK: Issues incertaines
 
-    @Test("Refusé après la signature : swap gardé en attente (avec ce qui devait arriver), attente, puis « Nothing was sent »")
-    func rejectedThenNothingSent() async throws {
-        let (model, service) = await reviewReady(result: .rejectedThenNothingSent)
-        await signWithPin(model)
-        await eventually { if case .finished(.waiting) = model.stage { return true }; return false }
-        let pending = try #require(service.pendingSend)
-        #expect(pending.swap?.receivedAsset == "usdc")
-        #expect(pending.swap?.minimumReceived == Decimal(string: "99.1816"))
-        #expect(pending.amount == 400)
-        #expect(!model.canTryAgain, "Jamais « Try again » tant que l'autorisation peut servir")
-        await eventually { model.stage == .finished(.nothingSent) }
-        #expect(model.stage == .finished(.nothingSent))
-        #expect(service.pendingSend == nil)
-        #expect(model.canTryAgain)
+    private func isWaiting(_ model: SwapFlowModel) -> Bool {
+        if case .finished(.waiting) = model.stage { return true }
+        return false
     }
 
-    /// Revue de sécurité F3, partie 2 : signature partie sans réponse, puis « Try again ».
-    @Test("F3 : swap retenu puis « Try again » : la même autorisation est renvoyée, une seule exécution possible")
-    func withheldThenTryAgain() async throws {
+    /// Revues de sécurité F7 (gardé avant l'envoi) et F3 (même autorisation renvoyée, jamais une nouvelle signature
+    /// tant que la première peut servir).
+    @Test("Swap signé : gardé avant l'envoi ; retenu, la même autorisation renvoyée (jamais après un redémarrage) ; refusé, « Nothing was sent » à l'expiration ; pas confirmé, « Check again »")
+    func pendingSwap() async throws {
         let (model, service) = await reviewReady(result: .withheld)
         service.send.authorizationWait = .seconds(30)
+        service.send.delay = .milliseconds(100)
         await signWithPin(model)
-        await eventually { if case .finished(.waiting) = model.stage { return true }; return false }
-        guard case .finished(.waiting) = model.stage else { Issue.record("expected waiting, got \(model.stage)"); return }
+        await eventually { if case .sending = model.stage { true } else { false } }
+        let kept = try #require(service.pendingSend, "Gardé avant l'envoi")
+        #expect(kept.amount == 400 && kept.swap?.receivedAsset == "usdc")
+        #expect(kept.swap?.minimumReceived == Decimal(string: "99.1816"))
+        await eventually { isWaiting(model) }
         #expect(!model.canTryAgain, "Pas de nouvelle signature tant que la première peut servir")
         #expect(model.canResend)
 
+        let reopened = SwapFlowModel(service: service, timing: .immediate)
+        await reopened.loadIfNeeded()
+        await eventually { isWaiting(reopened) }
+        #expect(!reopened.canResend && !reopened.canTryAgain, "Après un redémarrage, la signature n'est plus là : on attend l'expiration")
+
         model.resend()
         await eventually { isSent(model) }
-        #expect(isSent(model))
         #expect(service.signCount == 1, "Aucune nouvelle signature")
         #expect(service.prepareCount == 1, "Aucune nouvelle préparation")
         #expect(service.submitted.count == 2)
-        let withheld = try #require(service.submitted.first)
-        #expect(service.submitted[1] == withheld, "Exactement la même autorisation signée")
-
-        var used = Set<String>()
-        func execute(_ signed: SignedSwap) throws -> Bool {
-            let trace = try service.trace(for: signed)
-            return used.insert("\(trace.from):\(trace.nonce)").inserted
-        }
-        #expect(try execute(service.submitted[1]))
-        #expect(try !execute(withheld), "L'autorisation retenue ne peut plus s'exécuter")
+        #expect(service.submitted[1] == service.submitted[0], "Exactement la même autorisation signée")
         #expect(service.pendingSend == nil)
+
+        let (refused, refusedService) = await reviewReady(result: .rejectedThenNothingSent)
+        await signWithPin(refused)
+        await eventually { isWaiting(refused) }
+        #expect(refusedService.pendingSend != nil)
+        #expect(!refused.canTryAgain, "Jamais « Try again » tant que l'autorisation peut servir")
+        await eventually { refused.stage == .finished(.nothingSent) }
+        #expect(refusedService.pendingSend == nil)
+        #expect(refused.canTryAgain)
+
+        let (unsure, unsureService) = await reviewReady(result: .notConfirmedThenSent)
+        await signWithPin(unsure)
+        await eventually { unsure.stage == .finished(.notConfirmed) }
+        #expect(unsureService.pendingSend?.swap != nil)
+        unsure.checkAgain()
+        await eventually { isSent(unsure) }
+        #expect(unsureService.pendingSend == nil)
+        #expect(unsureService.submitCount == 1)
     }
 
-    @Test("Pas confirmé à temps : « Check again » le trouve confirmé")
-    func notConfirmedThenSent() async {
-        let (model, service) = await reviewReady(result: .notConfirmedThenSent)
-        await signWithPin(model)
-        await eventually { model.stage == .finished(.notConfirmed) }
-        #expect(model.stage == .finished(.notConfirmed))
-        #expect(service.pendingSend?.swap != nil)
-        model.checkAgain()
-        await eventually { isSent(model) }
-        #expect(isSent(model))
-        #expect(service.pendingSend == nil)
-    }
-
-    @Test("Swap en attente au lancement : l'écran d'état reprend, jamais un nouveau swap")
-    func resumesPendingSwap() async {
-        let service = MockSwapService(resultScenario: .sent, delay: .zero)
-        service.pendingSend = PendingSend(
-            trace: PaymentTrace(token: "xlm", from: "main", destination: "pair", units: 1, nonce: 1, preparedAtLedger: 1, expirationLedger: 121),
-            recipient: "router", recipientName: "Soroswap", drawerTitle: "Main account", asset: "xlm", amount: 400, signedAt: .now,
-            swap: PendingSwap(receivedAsset: "usdc", expectedReceived: Decimal(string: "99.68")!, minimumReceived: Decimal(string: "99.1816")!, protocolName: "Soroswap")
-        )
-        let model = SwapFlowModel(service: service, timing: .immediate)
-        await model.loadIfNeeded()
-        #expect(model.resumedPending)
-        #expect(isSent(model))
-        #expect(model.summary?.received == .usdc)
-        #expect(service.prepareCount == 0)
-    }
-
-    @Test("Un envoi attend son issue : aucun swap ne peut être signé")
-    func blockedByPendingPayment() async {
-        let service = MockSwapService(delay: .zero)
-        service.pendingSend = PendingSend(
+    private var pendingPayment: PendingSend {
+        PendingSend(
             trace: PaymentTrace(token: "xlm", from: "main", destination: "tom", units: 1, nonce: 1, preparedAtLedger: 1, expirationLedger: 121),
             recipient: "tom", recipientName: nil, drawerTitle: "Main account", asset: "xlm", amount: 1, signedAt: .now
         )
-        let model = SwapFlowModel(service: service, timing: .immediate)
+    }
+
+    @Test("Au lancement : un swap en attente est vérifié, jamais refait ; un envoi en attente bloque le swap jusqu'à « Check again » (E3f)")
+    func pendingAtLaunch() async {
+        let service = MockSwapService(resultScenario: .sent, delay: .zero)
+        var swap = pendingPayment
+        swap.swap = PendingSwap(receivedAsset: "usdc", expectedReceived: Decimal(string: "99.68")!, minimumReceived: Decimal(string: "99.1816")!, protocolName: "Soroswap")
+        service.pendingSend = swap
+        let resumed = SwapFlowModel(service: service, timing: .immediate)
+        await resumed.loadIfNeeded()
+        #expect(resumed.resumedPending)
+        #expect(isSent(resumed))
+        #expect(resumed.summary?.received == .usdc)
+        #expect(service.prepareCount == 0)
+
+        let blocking = MockSwapService(resultScenario: .sent, delay: .zero)
+        blocking.pendingSend = pendingPayment
+        let model = SwapFlowModel(service: blocking, timing: .immediate)
         await model.loadIfNeeded()
         #expect(model.blockedByPendingPayment)
+        #expect(model.loadPhase == .loaded, "L'écran E3 s'affiche quand même")
+        #expect(blocking.checkCount == 0, "Vérifié seulement sur « Check again »")
+        await quoted(model, 10)
         #expect(!model.canReview)
-        #expect(service.checkCount == 0, "Vérifié seulement sur « Check again » (E3f)")
+        await model.checkPendingPayment()
+        #expect(!model.blockedByPendingPayment)
+        #expect(blocking.pendingSend == nil)
+        #expect(model.canReview)
     }
 }

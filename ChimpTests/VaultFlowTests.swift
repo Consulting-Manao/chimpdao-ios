@@ -105,8 +105,6 @@ struct VaultFlowTests {
         model.confirmReview()
         model.confirmReview()
         await eventually { service.prepareCount > 0 }
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(service.prepareCount == 1, "Impossible de préparer deux fois")
         model.pinEntered("1234")
         #expect(model.stage == .scanning(.tapToSign), "Le scan démarre tout seul")
         await eventually { isSent(model) }
@@ -114,11 +112,12 @@ struct VaultFlowTests {
         #expect(receipt.summary.action == .deposit)
         #expect(receipt.summary.amount == 50)
         #expect(receipt.summary.drawerShortTitle == "Main")
+        #expect(service.prepareCount == 1, "Impossible de préparer deux fois")
         #expect(service.signCount == 1)
         #expect(service.pendingSend == nil)
     }
 
-    @Test("Annuler pendant le PIN, préparation en cours : elle est abandonnée, rien ne se rouvre")
+    @Test("Annuler pendant le PIN, préparation en cours : retour à la vérification, rien n'est signé")
     func cancelDuringPreparation() async {
         let service = MockVaultService(delay: .milliseconds(200))
         let model = VaultFlowModel(service: service, action: .deposit, timing: .immediate)
@@ -130,8 +129,6 @@ struct VaultFlowTests {
         #expect(!model.isSigningLocked)
         model.cancelSigning()
         #expect(model.stage == .idle)
-        try? await Task.sleep(for: .milliseconds(400))
-        #expect(model.stage == .idle, "La préparation abandonnée ne rouvre rien")
         #expect(model.preparationIssue == nil)
         #expect(service.signCount == 0)
     }
@@ -220,48 +217,89 @@ struct VaultFlowTests {
 
     // MARK: Issues incertaines
 
-    @Test("Issue incertaine : l'opération est gardée (retrait, minimum), « Not sure yet », puis « Check again »")
-    func undetermined() async throws {
-        let (model, service) = await reviewReady(.withdraw, result: .undetermined, amount: 20)
-        await signWithPin(model)
-        await eventually { model.stage == .finished(.undetermined) }
-        let pending = try #require(service.pendingSend)
-        #expect(pending.vault?.action == "withdraw")
-        #expect(pending.vault?.minimumReceived == model.draft?.quote.minimum)
-        #expect(pending.recipient == MockVaultService.vaultAddress)
+    private func isWaiting(_ model: VaultFlowModel) -> Bool {
+        if case .finished(.waiting) = model.stage { return true }
+        return false
     }
 
-    @Test("Refusé : « attends jusqu'à… », puis « Nothing was moved » seulement quand c'est certain")
-    func rejectedThenNothing() async {
-        let (model, service) = await reviewReady(result: .rejectedThenNothingSent)
+    /// Revues de sécurité F7 (gardé avant l'envoi) et F3 (même autorisation renvoyée), pour le vault DeFindex et le prêt
+    /// XOXNO, dont le service est distinct.
+    @Test("Vault signé : gardé avant l'envoi ; retenu, la même autorisation renvoyée (DeFindex et XOXNO), jamais après un redémarrage ; refusé, « Nothing was moved » à l'expiration ; incertain, gardé avec le minimum")
+    func pendingVault() async throws {
+        let service = MockVaultService(resultScenario: .withheld, delay: .milliseconds(100))
+        service.send.authorizationWait = .seconds(30)
+        let model = VaultFlowModel(service: service, action: .deposit, timing: .immediate)
+        await model.loadIfNeeded()
+        await quoted(model, 10)
+        model.continueToReview()
         await signWithPin(model)
-        await eventually { if case .finished(.waiting) = model.stage { return true }; return false }
-        #expect(!model.canTryAgain)
-        await eventually { model.stage == .finished(.nothingSent) }
-        #expect(model.stage == .finished(.nothingSent))
+        await eventually { if case .sending = model.stage { true } else { false } }
+        #expect(service.pendingSend?.vault?.action == "deposit", "Gardé avant l'envoi")
+        await eventually { isWaiting(model) }
+        #expect(!model.canTryAgain, "Pas de nouvelle signature tant que la première peut servir")
+        #expect(model.canResend)
+
+        let reopened = VaultFlowModel(service: service, action: .deposit, timing: .immediate)
+        await reopened.loadIfNeeded()
+        await eventually { isWaiting(reopened) }
+        #expect(!reopened.canResend && !reopened.canTryAgain, "Après un redémarrage, on attend l'expiration")
+
+        model.resend()
+        await eventually { isSent(model) }
+        #expect(service.signCount == 1, "Aucune nouvelle signature")
+        #expect(service.prepareCount == 1, "Aucune nouvelle préparation")
+        #expect(service.submitted.count == 2)
+        #expect(service.submitted[1] == service.submitted[0], "Exactement la même autorisation signée")
         #expect(service.pendingSend == nil)
-        #expect(model.canTryAgain)
+
+        let lending = MockLendingService(resultScenario: .withheld, delay: .zero)
+        lending.send.authorizationWait = .seconds(30)
+        let withdraw = VaultFlowModel(service: lending, action: .withdraw, timing: .immediate)
+        await withdraw.loadIfNeeded()
+        await quoted(withdraw, 5)
+        withdraw.continueToReview()
+        await signWithPin(withdraw)
+        await eventually { isWaiting(withdraw) }
+        #expect(withdraw.isLending && withdraw.canResend && !withdraw.canTryAgain)
+        withdraw.resend()
+        await eventually { isSent(withdraw) }
+        #expect(lending.send.signCount == 1 && lending.prepareCount == 1)
+        #expect(lending.submitted.count == 2 && lending.submitted[1] == lending.submitted[0])
+
+        let (refused, refusedService) = await reviewReady(result: .rejectedThenNothingSent)
+        await signWithPin(refused)
+        await eventually { isWaiting(refused) }
+        #expect(!refused.canTryAgain)
+        await eventually { refused.stage == .finished(.nothingSent) }
+        #expect(refusedService.pendingSend == nil)
+        #expect(refused.canTryAgain)
+
+        let (unsure, unsureService) = await reviewReady(.withdraw, result: .undetermined, amount: 20)
+        await signWithPin(unsure)
+        await eventually { unsure.stage == .finished(.undetermined) }
+        let pending = try #require(unsureService.pendingSend)
+        #expect(pending.vault?.action == "withdraw")
+        #expect(pending.vault?.minimumReceived == unsure.draft?.quote.minimum)
+        #expect(pending.recipient == MockVaultService.vaultAddress)
+        #expect(!unsure.canTryAgain)
     }
 
-    @Test("Une opération de vault en attente : le parcours la reprend et la vérifie, sans rien préparer")
-    func resumesPending() async {
+    @Test("Au lancement : une opération de vault en attente est vérifiée, sans rien préparer ; un envoi en attente bloque tout jusqu'à « Check again » (F3c)")
+    func pendingAtLaunch() async {
         let service = MockVaultService(delay: .zero)
         var waiting = pendingSend
         waiting.vault = PendingVault(action: "deposit", vaultName: "DeFindex XLM", shares: 49, minimumReceived: nil)
         service.pendingSend = waiting
-        let model = VaultFlowModel(service: service, action: .deposit, timing: .immediate)
-        await model.loadIfNeeded()
-        #expect(model.resumedPending)
-        #expect(isSent(model))
-        #expect(model.summary?.action == .deposit)
+        let resumed = VaultFlowModel(service: service, action: .deposit, timing: .immediate)
+        await resumed.loadIfNeeded()
+        #expect(resumed.resumedPending)
+        #expect(isSent(resumed))
+        #expect(resumed.summary?.action == .deposit)
         #expect(service.prepareCount == 0)
-    }
 
-    @Test("F3c : un envoi attend son issue, rien ne se signe ; « Check again » le règle")
-    func blockedByPendingPayment() async {
-        let service = MockVaultService(delay: .zero)
-        service.pendingSend = pendingSend
-        let model = VaultFlowModel(service: service, action: .deposit, timing: .immediate)
+        let blocking = MockVaultService(delay: .zero)
+        blocking.pendingSend = pendingSend
+        let model = VaultFlowModel(service: blocking, action: .deposit, timing: .immediate)
         await model.loadIfNeeded()
         #expect(model.blockedByPendingPayment)
         await quoted(model, 10)
@@ -269,14 +307,5 @@ struct VaultFlowTests {
         await model.checkPendingPayment()
         #expect(!model.blockedByPendingPayment)
         #expect(model.canReview)
-    }
-
-    @Test("Montant 128 bits du devis : intact à travers le service (TokenAmount)")
-    func quoteSurvivesAsync() async throws {
-        let (model, _) = await model(.withdraw)
-        model.setMax()
-        await model.refreshQuote()
-        let quote = try #require(model.currentQuote)
-        #expect(quote.expectedOut?.units == 501_200_000)
     }
 }

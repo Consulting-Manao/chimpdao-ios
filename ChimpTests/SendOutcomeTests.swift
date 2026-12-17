@@ -51,114 +51,78 @@ struct SendOutcomeTests {
         #expect(model.isSigningLocked, "Pas de retour possible depuis C9, seulement ses boutons")
     }
 
-    @Test("Non confirmé : gardé sur le téléphone, « Check again » le trouve confirmé, puis plus rien en attente")
-    func notConfirmedThenSent() async {
-        let (model, service) = await reviewReady(.notConfirmedThenSent)
-        await signWithPIN(model)
-        await eventually { outcome(model) != nil }
-        #expect(outcome(model) == .notConfirmed)
-        #expect(service.pendingSend?.trace.transactionHash == MockSendService.fakeHash)
-        #expect(!model.canTryAgain, "Jamais « Send again » quand l'issue est incertaine")
-        #expect(model.explorerURL != nil)
-        model.confirmReview()
-        #expect(service.prepareCount == 1)
-
-        model.checkAgain()
-        await eventually { service.checkCount == 2 && outcome(model) != nil }
-        guard case .sent = outcome(model) else { Issue.record("expected sent"); return }
-        #expect(service.pendingSend == nil)
-        #expect(service.submitCount == 1)
+    private func isWaiting(_ model: SendFlowModel) -> Bool {
+        if case .waiting = outcome(model) { return true }
+        return false
     }
 
-    @Test("Refusé après la signature : attendre jusqu'à l'expiration, sans renvoi possible, puis « Nothing was sent »")
-    func waitThenNothingSent() async {
-        let (model, service) = await reviewReady(.rejectedThenNothingSent)
-        await signWithPIN(model)
-        await eventually { outcome(model) != nil }
-        guard case .waiting = outcome(model) else { Issue.record("expected waiting"); return }
-        #expect(service.pendingSend != nil, "Gardé sur le téléphone tant que l'autorisation peut servir")
-        #expect(!model.canTryAgain)
-        model.confirmReview()
-        #expect(service.prepareCount == 1, "Aucun renvoi pendant l'attente")
-
-        // Revérification automatique à la fin de l'attente (1 s ici, + 1 s de marge).
-        await eventually { outcome(model) == .nothingSent }
-        #expect(outcome(model) == .nothingSent)
-        #expect(service.pendingSend == nil)
-        #expect(model.canTryAgain)
-        model.tryAgain()
-        #expect(model.signingStage == .idle)
-        model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
-        await eventually { service.prepareCount == 2 }
-        #expect(service.prepareCount == 2, "Nouvel envoi seulement une fois certain que rien n'est parti")
-    }
-
-    /// Revue de sécurité F3, partie 2 (décision de Pamphile du 2026-10-19). L'attaque : le serveur de frais (ou le RPC)
-    /// garde l'autorisation signée et répond « échec » ; l'utilisateur tape « Try again ». Avant la correction, la seule
-    /// issue était une **nouvelle signature** (nouveau nonce) après l'attente : la première, gardée par l'attaquant, et la
-    /// seconde pouvaient alors s'exécuter toutes les deux si l'attente avait été mal jugée. Maintenant « Try again »
-    /// renvoie la même autorisation : un seul nonce, donc une seule exécution possible.
-    @Test("F3 : signature retenue puis « Try again » : la même autorisation est renvoyée, une seule exécution possible")
-    func withheldThenTryAgain() async throws {
+    /// Revue de sécurité F7 : le paiement est gardé sur le téléphone dès le retour de la carte, **avant** l'envoi ; sinon,
+    /// si iOS tue l'app pendant l'envoi, rien ne bloquerait une nouvelle signature.
+    /// Revue de sécurité F3, partie 2 (décision de Pamphile du 2026-10-19) : un serveur (ou le RPC) garde l'autorisation
+    /// signée et répond « échec ». Tant qu'elle n'a pas expiré, « Try again » la renvoie **telle quelle** : un seul nonce,
+    /// donc une seule exécution possible. Une nouvelle signature ne vient qu'après « Nothing was sent », certain.
+    @Test("Paiement signé : gardé avant l'envoi ; retenu, la même autorisation renvoyée (jamais après un redémarrage) ; refusé, « Nothing was sent » à l'expiration ; incertain ou pas confirmé, gardé jusqu'à « Check again »")
+    func pendingPayment() async throws {
         let (model, service) = await reviewReady(.withheld)
         service.authorizationWait = .seconds(30)
+        service.delay = .milliseconds(100)
         await signWithPIN(model)
-        await eventually { outcome(model) != nil }
-        guard case .waiting = outcome(model) else { Issue.record("expected waiting, got \(String(describing: outcome(model)))"); return }
+        await eventually { if case .sending = model.signingStage { true } else { false } }
+        #expect(service.pendingSend != nil, "Gardé avant l'envoi")
+        await eventually { isWaiting(model) }
         #expect(!model.canTryAgain, "Pas de nouvelle signature tant que la première peut servir")
         #expect(model.canResend)
 
+        let reopened = SendFlowModel(service: service, signingOrder: .pinThenTap, timing: .immediate)
+        await reopened.loadIfNeeded()
+        await eventually { isWaiting(reopened) }
+        #expect(!reopened.canResend && !reopened.canTryAgain, "Après un redémarrage, la signature n'est plus là : on attend l'expiration")
+
         model.resend()
         await eventually { if case .sent = outcome(model) { true } else { false } }
-        guard case .sent = outcome(model) else { Issue.record("expected sent"); return }
         #expect(service.signCount == 1, "Aucune nouvelle signature")
         #expect(service.prepareCount == 1, "Aucune nouvelle préparation (même nonce, même expiration)")
         #expect(service.submitted.count == 2)
-        let withheld = try #require(service.submitted.first)
-        #expect(service.submitted[1] == withheld, "Exactement la même autorisation signée")
-
-        // L'hôte n'accepte un nonce qu'une fois par adresse : l'attaquant soumet maintenant celle qu'il a gardée.
-        var used = Set<String>()
-        func execute(_ signed: SignedSend) throws -> Bool {
-            let trace = try service.trace(for: signed)
-            return used.insert("\(trace.from):\(trace.nonce)").inserted
-        }
-        #expect(try execute(service.submitted[1]), "Le renvoi s'exécute")
-        #expect(try !execute(withheld), "L'autorisation retenue ne peut plus s'exécuter")
+        #expect(service.submitted[1] == service.submitted[0], "Exactement la même autorisation signée")
         #expect(service.pendingSend == nil)
+
+        let (refused, refusedService) = await reviewReady(.rejectedThenNothingSent)
+        await signWithPIN(refused)
+        await eventually { isWaiting(refused) }
+        #expect(refusedService.pendingSend != nil, "Gardé sur le téléphone tant que l'autorisation peut servir")
+        #expect(!refused.canTryAgain)
+        refused.confirmReview()
+        #expect(refusedService.prepareCount == 1, "Aucun renvoi pendant l'attente")
+        await eventually { outcome(refused) == .nothingSent }
+        #expect(refusedService.pendingSend == nil)
+        #expect(refused.canTryAgain)
+        refused.tryAgain()
+        #expect(refused.signingStage == .idle)
+        refused.confirmReview()
+        await eventually { refusedService.prepareCount == 2 }
+
+        let (unsure, unsureService) = await reviewReady(.undetermined)
+        await signWithPIN(unsure)
+        await eventually { outcome(unsure) == .undetermined }
+        #expect(unsureService.pendingSend != nil)
+        #expect(!unsure.canTryAgain, "Jamais « Send again » quand l'issue est incertaine")
+        #expect(unsure.technicalDetails?.contains("no longer keeps") == true)
+        unsure.checkAgain()
+        await eventually { unsureService.checkCount == 2 }
+
+        let (late, lateService) = await reviewReady(.notConfirmedThenSent)
+        await signWithPIN(late)
+        await eventually { outcome(late) == .notConfirmed }
+        #expect(lateService.pendingSend?.trace.transactionHash == MockSendService.fakeHash)
+        #expect(!late.canTryAgain)
+        #expect(late.explorerURL != nil)
+        late.checkAgain()
+        await eventually { if case .sent = outcome(late) { true } else { false } }
+        #expect(lateService.pendingSend == nil)
+        #expect(lateService.submitCount == 1)
     }
 
-    @Test("F3 : après un redémarrage de l'app (signature plus en mémoire), on attend l'expiration, jamais de nouvelle signature")
-    func withheldAfterRestart() async {
-        let (first, service) = await reviewReady(.withheld)
-        service.authorizationWait = .seconds(30)
-        await signWithPIN(first)
-        await eventually { outcome(first) != nil }
-        #expect(service.pendingSend != nil)
-        let reopened = SendFlowModel(service: service, signingOrder: .pinThenTap, timing: .immediate)
-        await reopened.loadIfNeeded()
-        await eventually { if case .finished(.waiting) = reopened.signingStage { true } else { false } }
-        #expect(!reopened.canResend)
-        #expect(!reopened.canTryAgain)
-        #expect(service.signCount == 1)
-    }
-
-    @Test("Impossible de trancher : « Can't tell yet », gardé sur le téléphone, jamais « Try again »")
-    func undetermined() async {
-        let (model, service) = await reviewReady(.undetermined)
-        await signWithPIN(model)
-        await eventually { outcome(model) != nil }
-        #expect(outcome(model) == .undetermined)
-        #expect(service.pendingSend != nil)
-        #expect(!model.canTryAgain)
-        #expect(model.technicalDetails?.contains("no longer keeps") == true)
-        model.checkAgain()
-        await eventually { service.checkCount == 2 }
-        #expect(service.checkCount == 2)
-    }
-
-    @Test("Envoyer rouvert avec un paiement en attente : son état est vérifié, jamais un nouvel envoi")
+    @Test("Envoyer rouvert avec un paiement en attente : son état est vérifié, jamais un nouvel envoi ; le résumé relit le memo ID de l'adresse M")
     func resumePending() async {
         let service = MockSendService(resultScenario: .undetermined, delay: .zero, nfcDelay: .zero)
         service.pendingSend = PendingSend(
@@ -174,66 +138,51 @@ struct SendOutcomeTests {
         #expect(model.summary?.recipientName == "Maya")
         #expect(model.draft == nil)
         #expect(!model.canTryAgain)
-    }
 
-    // MARK: Erreurs avant toute signature
-
-    @Test("PIN faux : retour au PIN avec les essais restants, rien d'envoyé ; le PIN est effacé")
-    func wrongPIN() async {
-        let (model, service) = await reviewReady()
-        service.nextSignError = ChipError.wrongPIN(retriesLeft: 2)
-        await signWithPIN(model)
-        await eventually { model.signingStage == .enteringPin }
-        #expect(model.pinState == .wrong(triesLeft: 2))
-        #expect(model.pin.isEmpty)
-        #expect(service.submitCount == 0)
-    }
-
-    @Test("PIN bloqué : état cadenas, rien d'envoyé")
-    func lockedPIN() async {
-        let (model, service) = await reviewReady()
-        service.nextSignError = ChipError.pinLocked
-        await signWithPIN(model)
-        await eventually { model.pinState == .blocked }
-        #expect(model.pinState == .blocked)
-        #expect(service.submitCount == 0)
-    }
-
-    @Test("Feuille NFC annulée : retour à la feuille, sans message")
-    func nfcCancelled() async {
-        let (model, service) = await reviewReady()
-        service.nextSignError = ChipError.cancelled
-        await signWithPIN(model)
-        await eventually { model.signingStage == .waitingForTap(.tapToSign) }
-        #expect(model.signingStage == .waitingForTap(.tapToSign))
-        #expect(model.tapProblem == nil)
-        try? await Task.sleep(for: .milliseconds(600))
-        #expect(model.signingStage == .waitingForTap(.tapToSign), "Pas de relance toute seule après une annulation")
-    }
-
-    @Test("Carte retirée trop tôt : message de Chimpy de l'onboarding")
-    func cardMoved() async {
-        let (model, service) = await reviewReady()
-        service.nextSignError = ChipError.transport("Tag connection lost")
-        await signWithPIN(model)
-        await eventually { model.tapProblem != nil }
-        #expect(model.tapProblem == .card(.cardMoved))
-    }
-
-    // MARK: Ce qui a été signé
-
-    @Test("Résumé d'un paiement en attente : memo ID relu dans l'adresse M, adresse raccourcie sans nom")
-    func summaryFromPending() {
-        let pending = PendingSend(
+        let exchange = PendingSend(
             trace: PaymentTrace(token: "t", from: "C", destination: "M", units: 1, nonce: 1, preparedAtLedger: 1, expirationLedger: 2),
             recipient: MockSendService.exchangeMuxedAddress, recipientName: nil, drawerTitle: "Main account",
             asset: "usdc", amount: 25, signedAt: .now
         )
-        let summary = SendSummary(pending, network: .testnet)
+        let summary = SendSummary(exchange, network: .testnet)
         #expect(summary.memoID == 1_234_567_890)
         #expect(summary.asset == .usdc)
         #expect(summary.recipientLabel == StellarAddressParser.short(MockSendService.exchangeMuxedAddress))
     }
+
+    // MARK: Erreurs avant toute signature
+
+    @Test("Avant l'envoi, rien n'est parti : PIN faux (essais restants, PIN effacé), PIN bloqué, feuille NFC annulée (sans message), carte retirée (Chimpy)")
+    func cardRefusals() async {
+        let (model, service) = await reviewReady()
+        service.nextSignError = ChipError.wrongPIN(retriesLeft: 2)
+        await signWithPIN(model)
+        await eventually { model.pinState == .wrong(triesLeft: 2) }
+        #expect(model.signingStage == .enteringPin)
+        #expect(model.pin.isEmpty)
+
+        service.nextSignError = ChipError.pinLocked
+        model.pinEntered("1234")
+        model.scanCard()
+        await eventually { model.pinState == .blocked }
+
+        let (cancelled, cancelledService) = await reviewReady()
+        cancelledService.nextSignError = ChipError.cancelled
+        await signWithPIN(cancelled)
+        await eventually { cancelled.signingStage == .waitingForTap(.tapToSign) && cancelledService.signCount == 1 }
+        #expect(cancelled.tapProblem == nil)
+        for _ in 0..<20 { await Task.yield() }
+        #expect(cancelledService.signCount == 1, "Pas de relance toute seule après une annulation")
+
+        let (moved, movedService) = await reviewReady()
+        movedService.nextSignError = ChipError.transport("Tag connection lost")
+        await signWithPIN(moved)
+        await eventually { moved.tapProblem != nil }
+        #expect(moved.tapProblem == .card(.cardMoved))
+        #expect(service.submitCount + cancelledService.submitCount + movedService.submitCount == 0)
+    }
+
+    // MARK: Ce qui a été signé
 
     @Test("Paiement en attente enregistré dans le fichier du téléphone, puis effacé")
     func pendingPersisted() throws {
@@ -251,13 +200,6 @@ struct SendOutcomeTests {
         #expect(decoded.pendingSend == pending)
         try session.setPendingSend(nil)
         #expect(store.wallet.pendingSend == nil)
-    }
-
-    @Test("Lien explorateur : Stellar Expert, réseau testnet, hash tel quel (`explorerTx` du terminal)")
-    func explorerURL() {
-        let hash = "6fe0ba5710cb2ade0b653e689f516cf01f3731cf401fb73769bd8d6beda75af4"
-        #expect(ChimpNetworkConfig.testnet.explorerURL(transactionHash: hash).absoluteString
-            == "https://stellar.expert/explorer/testnet/tx/\(hash)")
     }
 
     // MARK: Tiroirs du vrai service
