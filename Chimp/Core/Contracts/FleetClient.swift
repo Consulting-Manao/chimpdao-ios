@@ -137,18 +137,11 @@ enum FleetClient {
         var unique: [String] = []
         for address in addresses where !unique.contains(address) { unique.append(address) }
         var byKey: [String: String] = [:]
-        for address in unique {
-            guard let encoded = try instanceKey(address).xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
-            byKey[encoded] = address
-        }
+        for address in unique { byKey[try instanceKey(address).base64Key] = address }
         var out: [String: ContractExecutable] = [:]
         for start in stride(from: 0, to: unique.count, by: keysPerRequest) {
             let chunk = unique[start..<min(start + keysPerRequest, unique.count)]
-            let keys = try chunk.map { address -> String in
-                guard let encoded = try instanceKey(address).xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
-                return encoded
-            }
-            for entry in try await reader.entries(keys) {
+            for entry in try await reader.entries(try chunk.map { try instanceKey($0).base64Key }) {
                 guard let address = byKey[entry.key], let data = entry.data, let executable = executable(from: data) else { continue }
                 out[address] = executable
             }
@@ -159,7 +152,7 @@ enum FleetClient {
     /// Le code de cette version est-il installé et vivant (`wasmState`) ? Demandé avant toute mise à jour : un code absent
     /// ferait échouer la mise à jour **après** le tap. Un TTL de 0 veut dire « pas de TTL rendu », pas « expiré ».
     static func wasmState(_ hash: String, reader: LedgerEntryReading) async throws -> WasmState {
-        guard let encoded = try codeKey(hash).xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
+        let encoded = try codeKey(hash).base64Key
         let latest = try await reader.latestLedger()
         guard let entry = try await reader.entries([encoded]).first else { return .missing }
         if let until = entry.liveUntil, until > 0, until < latest { return .archived }
@@ -182,7 +175,7 @@ struct ChainFleetReader: FleetReading {
 extension ChainFleetReader {
     /// Le factory du réseau de `client`, simulé depuis son adresse de lecture.
     init(_ client: SorobanClient, cache: ReadCache? = nil) {
-        self.init(reader: SimulationReader(client: client, source: client.config.legacyDeployer, cache: cache), factory: client.config.contracts.factory)
+        self.init(reader: SimulationReader(client: client, cache: cache), factory: client.config.contracts.factory)
     }
 }
 

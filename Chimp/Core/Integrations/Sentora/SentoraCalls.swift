@@ -74,7 +74,7 @@ enum SentoraCalls {
             contract: try SCAddressXDR(contractId: vault), key: .vec([.symbol("Deposit"), try ContractArgument.address(holder)]),
             durability: .persistent
         ))
-        guard let encoded = key.xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
+        let encoded = try key.base64Key
         return encoded
     }
 

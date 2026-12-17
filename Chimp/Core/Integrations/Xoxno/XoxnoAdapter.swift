@@ -188,7 +188,7 @@ final class XoxnoAdapter {
         let key = LedgerKeyXDR.contractData(LedgerKeyContractDataXDR(
             contract: try SCAddressXDR(contractId: controller), key: .vec([.symbol(name), .u64(id)]), durability: .persistent
         ))
-        guard let encoded = key.xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
+        let encoded = try key.base64Key
         return encoded
     }
 

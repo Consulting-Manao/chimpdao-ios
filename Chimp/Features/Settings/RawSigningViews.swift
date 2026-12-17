@@ -185,7 +185,7 @@ struct RawSigningView: View {
         Text("Give this to the app that made the transaction. It pays the fees and sends it within about \(Self.validMinutes) minutes. Nothing was sent from here.")
             .chimpFont(.bodyS)
             .foregroundStyle(.chimpTextSecondary)
-        if ChimpQRMatrix(message: envelope) != nil {
+        if ChimpQRCode.matrix(for: envelope) != nil {
             ChimpQRCode(message: envelope)
                 .frame(maxWidth: .infinity)
         }

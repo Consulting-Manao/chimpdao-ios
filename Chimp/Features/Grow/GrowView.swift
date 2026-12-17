@@ -280,18 +280,10 @@ struct GrowView: View {
         decimals(value, digits: SendAsset.displayedDigits(code: asset.code), locale: locale)
     }
 
-    /// Deux décimales, séparateur de milliers, tronqué (jamais arrondi vers le haut).
-    static func twoDecimals(_ value: Decimal, locale: Locale) -> String {
-        decimals(value, digits: 2, locale: locale)
-    }
-
     /// `digits` décimales, séparateur de milliers, tronqué (jamais arrondi vers le haut).
     static func decimals(_ value: Decimal, digits: Int, locale: Locale) -> String {
-        var source = value
-        var truncated = Decimal()
-        NSDecimalRound(&truncated, &source, digits, .down)
         // L'espace fine des milliers (français) n'existe pas dans Luckiest Guy : une espace normale à la place.
-        return NSDecimalNumber(decimal: truncated).doubleValue.formatted(.number.precision(.fractionLength(digits)).grouping(.automatic).locale(locale))
+        return NSDecimalNumber(decimal: value.truncated(to: digits)).doubleValue.formatted(.number.precision(.fractionLength(digits)).grouping(.automatic).locale(locale))
             .replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ")
     }
 

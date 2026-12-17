@@ -70,11 +70,7 @@ struct PaymentClient {
         var keys = [LedgerKeyXDR.account(LedgerKeyAccountXDR(accountID: id))]
         let line = asset?.issuer?.accountId != account ? asset : nil
         if let line { keys.append(.trustline(LedgerKeyTrustLineXDR(accountID: id, asset: try line.toTrustlineAssetXDR()))) }
-        let encoded = try keys.map { key -> String in
-            guard let value = key.xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
-            return value
-        }
-        let entries = try await client.ledgerEntries(encoded)
+        let entries = try await client.ledgerEntries(try keys.map { try $0.base64Key })
         let kinds = entries.compactMap(\.valueXdr)
         guard kinds.contains(where: { if case .account = $0 { true } else { false } }) else { throw PaymentError.destinationNotOpen }
         if let line, !kinds.contains(where: { if case .trustline = $0 { true } else { false } }) {

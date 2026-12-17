@@ -11,7 +11,7 @@ struct LendingServiceTests {
 
 
     private func adapter() -> XoxnoAdapter {
-        XoxnoAdapter(market: market, asset: IntegrationAsset(code: "USDC", contract: usdc), reader: SimulationReader(client: SorobanClient(config: .testnet), source: ChimpNetworkConfig.testnet.legacyDeployer), ledger: SorobanXoxnoLedger(client: SorobanClient(config: .testnet)))
+        XoxnoAdapter(market: market, asset: IntegrationAsset(code: "USDC", contract: usdc), reader: SimulationReader(client: SorobanClient(config: .testnet)), ledger: SorobanXoxnoLedger(client: SorobanClient(config: .testnet)))
     }
 
     private func state(cash: Int128 = 16_316_920_593, paused: Bool = false, frozen: Bool = false, capLeft: Int128 = 70_000_000_000) -> XoxnoMarketState {

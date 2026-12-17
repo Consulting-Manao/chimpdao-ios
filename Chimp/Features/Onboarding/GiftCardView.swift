@@ -59,7 +59,7 @@ final class GiftCardModel {
             return Line(
                 code: asset.code,
                 amount: known?.displayedWithCode(asset.amount) ?? "\(SendAsset.displayed(asset.amount, code: asset.code)) \(asset.code)",
-                value: prices[asset.code].map { NetWorth.truncatedToCents(asset.amount * $0).formatted(currency) }
+                value: prices[asset.code].map { (asset.amount * $0).truncated(to: 2).formatted(currency) }
             )
         }
     }

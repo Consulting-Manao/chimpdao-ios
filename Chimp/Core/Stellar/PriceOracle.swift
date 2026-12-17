@@ -100,15 +100,7 @@ enum NetWorth {
             guard let price = prices[holding.code.uppercased()] else { return nil }
             total += holding.amount * price
         }
-        return truncatedToCents(total)
-    }
-
-    /// Tronque vers zéro au centime (`fromUnits(…, 2)` du terminal coupe, il n'arrondit pas).
-    static func truncatedToCents(_ value: Decimal) -> Decimal {
-        var input = value
-        var result = Decimal()
-        NSDecimalRound(&result, &input, 2, value < 0 ? .up : .down)
-        return result
+        return total.truncated(to: 2)
     }
 }
 

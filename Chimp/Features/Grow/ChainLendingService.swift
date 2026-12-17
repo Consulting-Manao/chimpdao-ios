@@ -37,7 +37,7 @@ final class ChainLendingService: VaultService {
         self.drawers = drawers ?? ChainSendService(session: session, signer: signer)
         client = SorobanClient(config: config)
         integrations = IntegrationCallClient(client: client, config: config)
-        let reader = SimulationReader(client: client, source: config.legacyDeployer, cache: .shared)
+        let reader = SimulationReader(client: client, cache: .shared)
         let assets = (try? SACClient.stellarAssets(config: config)) ?? []
         self.mark = mark
         // Le marché de ce pot ; aucun (pot d'un autre protocole, ou marché absent de ce réseau) : `noVault`.

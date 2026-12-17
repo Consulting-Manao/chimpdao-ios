@@ -33,7 +33,7 @@ struct StablebondControl {
     /// Drapeaux du compte émetteur (`getLedgerEntries`).
     func issuerPowers(_ issuer: String) async throws -> IssuerPowers {
         let key = LedgerKeyXDR.account(LedgerKeyAccountXDR(accountID: try KeyPair(accountId: issuer).publicKey))
-        guard let encoded = key.xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
+        let encoded = try key.base64Key
         guard let entry = try await client.ledgerEntries([encoded]).first else { throw StellarError.invalidResponse("issuer account not found") }
         guard case .account(let account)? = entry.valueXdr else { throw StellarError.invalidResponse("issuer entry is not an account") }
         return IssuerPowers(flags: account.flags)

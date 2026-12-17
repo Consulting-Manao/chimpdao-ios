@@ -16,7 +16,7 @@ final class AppSession {
     let activity: ActivityStore
     /// Derniers soldes lus, pour afficher le Wallet tout de suite au lancement (affichage seulement).
     let balances: BalanceStore
-    /// Réglages du téléphone (apparence, devise, Face ID), à part du `LocalWallet`.
+    /// Réglages du téléphone (apparence, devise), à part du `LocalWallet`.
     let preferences: AppPreferences
     private let store: LocalWalletStore
     /// Efface ce que le téléphone garde hors des fichiers (`PhoneData.eraseAll` dans l'app ; rien dans les tests, qui ne
@@ -88,18 +88,8 @@ final class AppSession {
     /// Un autre compte déjà affiché (« + Add an account », I6) **reste ouvert** : il rejoint les autres comptes du
     /// téléphone. Refusé si un paiement de ce compte-là attend encore son issue.
     func signIn(account: String, card: SavedCard, firstName: String? = nil, at date: Date = .now) throws {
-        if let current = wallet.account, current.address != account, wallet.pendingSend != nil {
-            throw SettingsError.pendingPayment
-        }
-        var next = wallet
-        next.firstName = firstName ?? wallet.firstName(for: account)
-        var cards = Self.knownCards(of: account, in: wallet)
-        next.disconnectedAccounts = Self.removing(account, from: next.disconnectedAccounts)
-        next.otherAccounts = Self.removing(account, from: next.otherAccounts)
-        if var previous = wallet.account, previous.address != account {
-            previous.firstName = wallet.firstName
-            next.otherAccounts = [previous] + (next.otherAccounts ?? [])
-        }
+        var next = try opening(account, firstName: firstName)
+        var cards = wallet.knownAccount(account)?.cards ?? []
         if let index = cards.firstIndex(where: { $0.publicKey == card.publicKey }) {
             // Garder le nom et la couleur déjà choisis sur ce téléphone.
             var merged = card
@@ -119,6 +109,24 @@ final class AppSession {
     /// liste des cartes est celle que ce téléphone connaît déjà, souvent vide. Les passkeys passées
     /// viennent de la **chaîne** ; elles ne sont gardées que comme indice d'affichage.
     func signIn(account: String, passkeys: [PasskeySigner], firstName: String? = nil) throws {
+        var next = try opening(account, firstName: firstName)
+        let known = wallet.knownAccount(account)
+        // Garder les noms déjà donnés aux passkeys de ce compte sur ce téléphone.
+        let saved = passkeys.map { signer in
+            SavedPasskey(signer, name: known?.passkeys?.first { $0.credentialID == signer.credentialID.hexString }?.name)
+        }
+        next.account = SavedAccount(
+            address: account,
+            cards: known?.cards ?? [],
+            passkeys: saved.isEmpty ? nil : saved
+        )
+        try persist(next)
+    }
+
+    /// Le `LocalWallet` d'un compte qui s'ouvre : son prénom (donné, sinon celui que le téléphone connaît), retiré des
+    /// comptes fermés et des autres, et le compte affiché jusque-là rangé en tête des autres. Refusé si un paiement de
+    /// celui-ci attend encore son issue.
+    private func opening(_ account: String, firstName: String?) throws -> LocalWallet {
         if let current = wallet.account, current.address != account, wallet.pendingSend != nil {
             throw SettingsError.pendingPayment
         }
@@ -130,17 +138,7 @@ final class AppSession {
             previous.firstName = wallet.firstName
             next.otherAccounts = [previous] + (next.otherAccounts ?? [])
         }
-        let known = wallet.knownAccount(account)
-        // Garder les noms déjà donnés aux passkeys de ce compte sur ce téléphone.
-        let saved = passkeys.map { signer in
-            SavedPasskey(signer, name: known?.passkeys?.first { $0.credentialID == signer.credentialID.hexString }?.name)
-        }
-        next.account = SavedAccount(
-            address: account,
-            cards: Self.knownCards(of: account, in: wallet),
-            passkeys: saved.isEmpty ? nil : saved
-        )
-        try persist(next)
+        return next
     }
 
     // MARK: Plusieurs comptes (I6 « Switch account »)
@@ -190,7 +188,7 @@ final class AppSession {
         var next = wallet
         next.firstName = firstName
         // Un compte déjà ouvert puis fermé sur ce téléphone (rejoindre) garde les noms de ses autres cartes.
-        let known = SavedAccount(address: account, cards: Self.knownCards(of: account, in: next))
+        let known = SavedAccount(address: account, cards: next.knownAccount(account)?.cards ?? [])
         next.account = Self.upserting(card, into: known)
         next.disconnectedAccounts = Self.removing(account, from: next.disconnectedAccounts)
         next.otherAccounts = Self.removing(account, from: next.otherAccounts)
@@ -330,11 +328,6 @@ final class AppSession {
         try erasePhoneData()
         wallet = LocalWallet()
         isFinishingOnboarding = false
-    }
-
-    /// Cartes connues de ce téléphone pour ce compte : compte affiché, autre compte ouvert, ou compte fermé.
-    private static func knownCards(of account: String, in wallet: LocalWallet) -> [SavedCard] {
-        wallet.knownAccount(account)?.cards ?? []
     }
 
     private static func removing(_ account: String, from accounts: [SavedAccount]?) -> [SavedAccount]? {

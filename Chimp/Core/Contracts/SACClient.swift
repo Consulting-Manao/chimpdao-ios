@@ -86,7 +86,7 @@ struct SACClient {
     }
 
     private static func encoded(_ key: LedgerKeyXDR) throws -> String {
-        guard let encoded = key.xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
+        let encoded = try key.base64Key
         return encoded
     }
 
@@ -164,19 +164,12 @@ struct SACClient {
     static func units(of amount: Decimal, keypadDecimals: Int, chainDecimals: Int = decimals) throws(AmountError) -> UInt64 {
         guard amount > 0 else { throw .notPositive }
         let keypadScaled = amount * pow(Decimal(10), keypadDecimals)
-        guard isWhole(keypadScaled) else { throw .tooManyDecimals(allowed: keypadDecimals) }
+        guard keypadScaled.isWhole else { throw .tooManyDecimals(allowed: keypadDecimals) }
         let scaled = amount * pow(Decimal(10), chainDecimals)
-        guard isWhole(scaled), scaled <= Decimal(UInt64.max) else { throw .tooLarge }
+        guard scaled.isWhole, scaled <= Decimal(UInt64.max) else { throw .tooLarge }
         // `Decimal` → texte (toujours avec « . » et sans séparateur) → entier : aucune perte possible.
         guard let units = UInt64(NSDecimalNumber(decimal: scaled).stringValue) else { throw .tooLarge }
         return units
-    }
-
-    private static func isWhole(_ value: Decimal) -> Bool {
-        var input = value
-        var rounded = Decimal()
-        NSDecimalRound(&rounded, &input, 0, .down)
-        return rounded == value
     }
 
     /// `i128` → entier décimal exact (`hi · 2⁶⁴ + lo`), sans passer par un `Double`.

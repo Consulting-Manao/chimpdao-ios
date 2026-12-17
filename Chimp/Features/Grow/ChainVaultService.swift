@@ -31,7 +31,7 @@ final class ChainVaultService: VaultService {
         self.drawers = drawers ?? ChainSendService(session: session, signer: signer)
         client = SorobanClient(config: config)
         integrations = IntegrationCallClient(client: client, config: config)
-        let reader = SimulationReader(client: client, source: config.legacyDeployer, cache: .shared)
+        let reader = SimulationReader(client: client, cache: .shared)
         // Un seul vault pour l'instant (décision du 2026-10-14) : le vault XLM de DeFindex.
         vaultConfig = config.integrations?.defindexVaults.first
         let assets = (try? SACClient.stellarAssets(config: config)) ?? []

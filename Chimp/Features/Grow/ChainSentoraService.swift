@@ -78,7 +78,7 @@ final class ChainSentoraService: VaultService {
     /// L'instance du vault et le dépôt de chaque adresse, dans une seule requête `getLedgerEntries`.
     private func readVault(_ vault: String, holders: [String]) async throws -> (SentoraCalls.VaultState, [String: Int128]) {
         // L'instance du vault : son stockage porte `Paused` et `TotalPrincipal`.
-        guard let instanceKey = try FleetClient.instanceKey(vault).xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
+        let instanceKey = try FleetClient.instanceKey(vault).base64Key
         let depositKeys = try holders.map { (holder: $0, key: try SentoraCalls.depositKey(vault: vault, holder: $0)) }
         let entries = try await client.ledgerEntries([instanceKey] + depositKeys.map(\.key))
         func value(of key: String) throws -> SCValXDR? {

@@ -45,7 +45,7 @@ final class ChainSwapService: SwapService {
 
     private static func registry(for config: ChimpNetworkConfig, client: SorobanClient) -> IntegrationRegistry {
         if let known = registries[config.passphrase] { return known }
-        let reader = SimulationReader(client: client, source: config.legacyDeployer)
+        let reader = SimulationReader(client: client)
         // Actif pivot d'Aquarius : l'USDC de Circle (un saut au plus, décision du 2026-10-14).
         let usdc = (try? SACClient.stellarAssets(config: config))?.first { $0.code == SendAsset.usdc.code }?.contract
         let registry = IntegrationRegistry(

@@ -2,7 +2,7 @@
 import Foundation
 import stellarsdk
 
-/// Durée de vie (TTL) des contrats dont l'app dépend sur **testnet**, mode admin uniquement (Debug et Testing).
+/// Durée de vie (TTL) des contrats dont l'app dépend sur **testnet**, mode admin uniquement (Debug et Admin).
 ///
 /// Sur Soroban, l'instance et le code d'un contrat expirent s'ils ne sont pas prolongés ; le vault DeFindex XLM et sa
 /// stratégie Blend arrivent à échéance vers la mi-novembre 2026 (relevé du 2026-10-15 : instance du vault jusqu'au ledger
@@ -112,7 +112,7 @@ struct ContractLifetime {
     }
 
     private func ledgerEntry(_ key: LedgerKeyXDR) async throws -> LedgerEntry {
-        guard let encoded = key.xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
+        let encoded = try key.base64Key
         let entries = try await client.ledgerEntries([encoded])
         guard let entry = entries.first else { throw StellarError.invalidResponse("ledger entry not found (expired?)") }
         return entry

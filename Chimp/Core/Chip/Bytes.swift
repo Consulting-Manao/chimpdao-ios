@@ -7,7 +7,7 @@ extension Data {
     }
 
     /// Lit une chaîne hexadécimale (majuscules ou minuscules, sans séparateur). `nil` si elle est invalide.
-    init?(hex: String) {
+    nonisolated init?(hex: String) {
         guard hex.count.isMultiple(of: 2), hex.allSatisfy(\.isHexDigit) else { return nil }
         var bytes = [UInt8]()
         bytes.reserveCapacity(hex.count / 2)

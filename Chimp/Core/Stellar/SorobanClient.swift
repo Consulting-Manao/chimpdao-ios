@@ -9,6 +9,16 @@ extension Error {
     }
 }
 
+extension LedgerKeyXDR {
+    /// La clé en XDR base64, comme `getLedgerEntries` la demande.
+    var base64Key: String {
+        get throws {
+            guard let encoded = xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
+            return encoded
+        }
+    }
+}
+
 /// Erreurs réseau Stellar. Toutes remontent à l'écran avec leur texte d'origine.
 enum StellarError: Error, Equatable {
     /// Le serveur RPC n'a pas répondu correctement.
@@ -143,11 +153,7 @@ struct SorobanClient {
             key: .ledgerKeyContractInstance,
             durability: .persistent
         ))
-        guard let encoded = key.xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
-        switch await server.getLedgerEntries(base64EncodedKeys: [encoded]) {
-        case .success(let response): return !response.entries.isEmpty
-        case .failure(let error): throw StellarError.rpc(Self.describe(error))
-        }
+        return try await !ledgerEntries([key.base64Key]).isEmpty
     }
 
     /// Transaction à une seule opération d'appel de contrat, valable `transactionTimeout` secondes.
@@ -348,68 +354,60 @@ struct SorobanClient {
     }
 
     /// `getTransaction` une fois, sans attendre.
-    func lookUpTransaction(_ hash: String) async throws -> TransactionLookup {
+    private func transaction(_ hash: String) async throws -> GetTransactionResponse {
         switch await server.getTransaction(transactionHash: hash) {
-        case .success(let response):
-            guard let closeTime = UInt64(response.latestLedgerCloseTime), response.latestLedger >= 0 else {
-                throw StellarError.invalidResponse("getTransaction latest ledger \(response.latestLedger) closed at \(response.latestLedgerCloseTime)")
-            }
-            let status: TransactionLookup.Status = switch response.status {
-            case GetTransactionResponse.STATUS_SUCCESS: .success
-            case GetTransactionResponse.STATUS_FAILED: .failed(response.resultXdr ?? "no result")
-            default: .notFound
-            }
-            return TransactionLookup(status: status, latestLedger: try Self.plausibleLedger(response.latestLedger), latestLedgerCloseTime: closeTime)
-        case .failure(let error):
-            throw StellarError.rpc(Self.describe(error))
+        case .success(let response): return response
+        case .failure(let error): throw StellarError.rpc(Self.describe(error))
         }
+    }
+
+    /// L'état d'une transaction, lu une fois, sans attendre.
+    func lookUpTransaction(_ hash: String) async throws -> TransactionLookup {
+        let response = try await transaction(hash)
+        guard let closeTime = UInt64(response.latestLedgerCloseTime), response.latestLedger >= 0 else {
+            throw StellarError.invalidResponse("getTransaction latest ledger \(response.latestLedger) closed at \(response.latestLedgerCloseTime)")
+        }
+        let status: TransactionLookup.Status = switch response.status {
+        case GetTransactionResponse.STATUS_SUCCESS: .success
+        case GetTransactionResponse.STATUS_FAILED: .failed(response.resultXdr ?? "no result")
+        default: .notFound
+        }
+        return TransactionLookup(status: status, latestLedger: try Self.plausibleLedger(response.latestLedger), latestLedgerCloseTime: closeTime)
     }
 
     /// Enveloppe (base64) d'une transaction incluse, `nil` si le RPC ne la connaît pas.
     func transactionEnvelope(_ hash: String) async throws -> String? {
-        switch await server.getTransaction(transactionHash: hash) {
-        case .success(let response):
-            return response.status == GetTransactionResponse.STATUS_NOT_FOUND ? nil : response.envelopeXdr
-        case .failure(let error):
-            throw StellarError.rpc(Self.describe(error))
-        }
+        let response = try await transaction(hash)
+        return response.status == GetTransactionResponse.STATUS_NOT_FOUND ? nil : response.envelopeXdr
     }
 
     /// Valeur rendue par l'appel d'une transaction confirmée (par exemple les montants d'un swap), `nil` si elle n'est
     /// pas (ou plus) lisible. Ne sert qu'à l'affichage : l'issue d'une transaction se lit avec `lookUpTransaction`.
     func transactionReturnValue(_ hash: String) async throws -> SCValXDR? {
-        switch await server.getTransaction(transactionHash: hash) {
-        case .success(let response):
-            return response.status == GetTransactionResponse.STATUS_SUCCESS ? response.resultValue : nil
-        case .failure(let error):
-            throw StellarError.rpc(Self.describe(error))
-        }
+        let response = try await transaction(hash)
+        return response.status == GetTransactionResponse.STATUS_SUCCESS ? response.resultValue : nil
     }
 
     /// Arguments du premier appel de contrat d'une transaction réussie (`getTransaction`), enveloppe « fee bump » comprise.
     /// Sert à relire le message CCTP passé à `mint_and_forward` (Activity, D4). `nil` : transaction introuvable, échouée,
     /// ou qui n'appelle pas de contrat.
     func invocationArguments(_ hash: String) async throws -> [SCValXDR]? {
-        switch await server.getTransaction(transactionHash: hash) {
-        case .success(let response):
-            guard response.status == GetTransactionResponse.STATUS_SUCCESS, let envelope = response.transactionEnvelope else { return nil }
-            let transaction: TransactionXDR
-            switch envelope {
-            case .v1(let v1): transaction = v1.tx
-            case .feeBump(let bump):
-                guard case .v1(let inner) = bump.tx.innerTx else { return nil }
-                transaction = inner.tx
-            default: return nil
-            }
-            for operation in transaction.operations {
-                if case .invokeHostFunctionOp(let invoke) = operation.body, case .invokeContract(let call) = invoke.hostFunction {
-                    return call.args
-                }
-            }
-            return nil
-        case .failure(let error):
-            throw StellarError.rpc(Self.describe(error))
+        let response = try await transaction(hash)
+        guard response.status == GetTransactionResponse.STATUS_SUCCESS, let envelope = response.transactionEnvelope else { return nil }
+        let body: TransactionXDR
+        switch envelope {
+        case .v1(let v1): body = v1.tx
+        case .feeBump(let bump):
+            guard case .v1(let inner) = bump.tx.innerTx else { return nil }
+            body = inner.tx
+        default: return nil
         }
+        for operation in body.operations {
+            if case .invokeHostFunctionOp(let invoke) = operation.body, case .invokeContract(let call) = invoke.hostFunction {
+                return call.args
+            }
+        }
+        return nil
     }
 
     /// Dernier ledger fermé et son heure de fermeture (secondes depuis 1970).

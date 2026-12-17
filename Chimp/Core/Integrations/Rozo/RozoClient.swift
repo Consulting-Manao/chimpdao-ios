@@ -159,10 +159,7 @@ final class RozoClient: RozoPaying {
 
     /// « 0.10 », « 1.00 » (point décimal, toujours deux décimales).
     static func amountText(_ amount: Decimal) -> String {
-        var value = amount
-        var rounded = Decimal()
-        NSDecimalRound(&rounded, &value, 2, .down)
-        let text = NSDecimalNumber(decimal: rounded).stringValue
+        let text = NSDecimalNumber(decimal: amount.truncated(to: 2)).stringValue
         let parts = text.split(separator: ".", maxSplits: 1)
         let fraction = parts.count > 1 ? String(parts[1]) : ""
         return "\(parts[0]).\(fraction.padding(toLength: 2, withPad: "0", startingAt: 0))"

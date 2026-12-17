@@ -72,16 +72,21 @@ nonisolated struct ChimpQRMatrix: Equatable {
 ///
 /// Sans message (`nil`) : la carte vide avec une roue d'attente (chargement).
 struct ChimpQRCode: View {
-    private let matrix: ChimpQRMatrix?
-    private let isLoading: Bool
+    let message: String?
     var side: CGFloat = ChimpSize.qrCode
 
     @Environment(\.displayScale) private var displayScale
 
-    init(message: String?, side: CGFloat = ChimpSize.qrCode) {
-        matrix = message.flatMap(ChimpQRMatrix.init(message:))
-        isLoading = message == nil
-        self.side = side
+    /// Les grilles déjà calculées : la vue est recréée à chaque rendu de son parent, Core Image ne tourne qu'une fois par
+    /// message (`nil` : un message que Core Image ne sait pas encoder).
+    private static var matrices: [String: ChimpQRMatrix?] = [:]
+
+    static func matrix(for message: String) -> ChimpQRMatrix? {
+        if let known = matrices[message] { return known }
+        if matrices.count >= 16 { matrices.removeAll() }
+        let matrix = ChimpQRMatrix(message: message)
+        matrices[message] = matrix
+        return matrix
     }
 
     var body: some View {
@@ -97,9 +102,9 @@ struct ChimpQRCode: View {
 
     @ViewBuilder
     private var content: some View {
-        if let matrix {
+        if let matrix = message.flatMap({ Self.matrix(for: $0) }) {
             symbol(matrix)
-        } else if isLoading {
+        } else if message == nil {
             ProgressView()
                 .tint(Color(.chimpQRModule))
                 .accessibilityLabel(Text("Loading"))

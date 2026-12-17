@@ -17,9 +17,9 @@ struct GrowTextsTests {
 
     @Test("Deux décimales tronquées (jamais arrondies vers le haut), séparateur de milliers, sans espace fine")
     func twoDecimals() {
-        #expect(GrowView.twoDecimals(Decimal(string: "1820.409")!, locale: us) == "1,820.40")
-        #expect(GrowView.twoDecimals(Decimal(string: "0.999")!, locale: us) == "0.99")
-        let french = GrowView.twoDecimals(Decimal(string: "1820.4")!, locale: fr)
+        #expect(GrowView.potNumber(Decimal(string: "1820.409")!, asset: .usdc, locale: us) == "1,820.40")
+        #expect(GrowView.potNumber(Decimal(string: "0.999")!, asset: .usdc, locale: us) == "0.99")
+        let french = GrowView.potNumber(Decimal(string: "1820.4")!, asset: .usdc, locale: fr)
         #expect(french == "1 820,40")
         #expect(!french.contains("\u{202F}") && !french.contains("\u{00A0}"), "Luckiest Guy n'a pas l'espace fine")
     }

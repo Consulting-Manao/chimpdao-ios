@@ -303,7 +303,7 @@ extension SorobanClient {
     /// L'état du compte de frais, `nil` s'il n'existe pas encore.
     func feeAccountState(_ address: String) async throws -> FeeAccountState? {
         let key = LedgerKeyXDR.account(LedgerKeyAccountXDR(accountID: try KeyPair(accountId: address).publicKey))
-        guard let encoded = key.xdrEncoded else { throw StellarError.invalidResponse("could not encode ledger key") }
+        let encoded = try key.base64Key
         guard let entry = try await ledgerEntries([encoded]).first else { return nil }
         guard case .account(let account)? = entry.valueXdr else { throw StellarError.invalidResponse("fee account entry is not an account") }
         return FeeAccountState(

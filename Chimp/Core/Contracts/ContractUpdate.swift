@@ -220,7 +220,7 @@ struct ContractUpdateClient: UpdateChainReading {
     let client: SorobanClient
     let config: ChimpNetworkConfig
 
-    private var reader: SimulationReader { SimulationReader(client: client, source: config.legacyDeployer) }
+    private var reader: SimulationReader { SimulationReader(client: client) }
     private var ledger: SorobanLedgerEntryReader { SorobanLedgerEntryReader(client: client) }
 
     // MARK: Lectures
