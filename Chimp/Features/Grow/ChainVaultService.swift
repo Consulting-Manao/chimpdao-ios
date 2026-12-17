@@ -1,9 +1,9 @@
 import Foundation
 import stellarsdk
 
-/// Le vrai service du vault, sur le réseau de la session : tiroirs et cartes lus comme Envoyer (`ChainSendService`),
-/// vault lu et appels construits par `DeFindexAdapter`, signature par la carte, frais par le compte de frais
-/// (`IntegrationCallClient`). Ne fait aucune crypto lui-même.
+/// Le vrai service d'un vault DeFindex (un par pot, `mark`), sur le réseau de la session : tiroirs et cartes lus comme
+/// Envoyer (`ChainSendService`), vault lu et appels construits par `DeFindexAdapter`, signature par la carte, frais par le
+/// compte de frais (`IntegrationCallClient`). Ne fait aucune crypto lui-même.
 ///
 /// L'arbre déclaré est signé avant toute simulation, par le Main account (ses cartes et passkeys) ou par la seule carte
 /// d'un wallet.
@@ -14,14 +14,18 @@ final class ChainVaultService: VaultService {
     private let drawers: ChainSendService
     private let client: SorobanClient
     private let integrations: IntegrationCallClient
-    private let adapter: DeFindexAdapter?
+    /// L'adaptateur de ce seul vault : la forme qu'il déclare ne revendique que ce vault et son actif.
+    let adapter: DeFindexAdapter?
     private let venue: YieldVenue?
+    /// Le pot de ce vault (`.defindex` pour l'XLM, `.defindexUSDC`).
+    let mark: ChimpPotProtocol
     private let vaultConfig: IntegrationConfig.DeFindexVault?
     private let signer: ChipSigner
     private let payer: FeePayer
 
     init(
         session: AppSession,
+        mark: ChimpPotProtocol,
         drawers: ChainSendService? = nil,
         signer: ChipSigner = NFCChipSigner(),
         payer: FeePayer? = nil
@@ -32,8 +36,9 @@ final class ChainVaultService: VaultService {
         client = SorobanClient(config: config)
         integrations = IntegrationCallClient(client: client, config: config)
         let reader = SimulationReader(client: client, cache: .shared)
-        // Un seul vault pour l'instant (décision du 2026-10-14) : le vault XLM de DeFindex.
-        vaultConfig = config.integrations?.defindexVaults.first
+        self.mark = mark
+        // Le vault de ce pot ; aucun (pot d'un autre protocole, ou vault absent de ce réseau) : `noVault`.
+        vaultConfig = config.integrations?.defindexVaults.first { ChimpPotProtocol.defindex($0.assetCode) == mark }
         let assets = (try? SACClient.stellarAssets(config: config)) ?? []
         venue = vaultConfig.flatMap { vault in
             assets.first { $0.code == vault.assetCode }.map { asset in
@@ -46,6 +51,12 @@ final class ChainVaultService: VaultService {
         adapter = venue.map { DeFindexAdapter(vaults: [$0], reader: reader) }
         self.signer = signer
         self.payer = payer ?? FeeAccounts.live(config).payer
+    }
+
+    /// Un service par vault DeFindex du réseau que Grow sait montrer, par pot.
+    static func vaults(session: AppSession) -> [ChimpPotProtocol: any VaultService] {
+        let marks = (session.config.integrations?.defindexVaults ?? []).compactMap { ChimpPotProtocol.defindex($0.assetCode) }
+        return Dictionary(uniqueKeysWithValues: marks.map { ($0, ChainVaultService(session: session, mark: $0)) })
     }
 
     private func vault() throws -> (DeFindexAdapter, YieldVenue, SendAsset) {
@@ -73,9 +84,10 @@ final class ChainVaultService: VaultService {
         do {
             found = try await withThrowingTaskGroup(of: (Int, [YieldPosition]).self) { group in
                 for (index, drawer) in context.drawers.enumerated() {
-                    // Clé du terminal : `defi:{réseau}:{adresse}` (`ReadCache`, vidée après chaque envoi).
+                    // Clé du terminal : `defi:{réseau}:{adresse}` (`ReadCache`, vidée après chaque envoi), plus le vault :
+                    // chaque pot lit le sien.
                     group.addTask { [config] in
-                        (index, try await ReadCache.shared.read("defi:defindex:\(config.passphrase):\(drawer.address)") {
+                        (index, try await ReadCache.shared.read("defi:defindex:\(config.passphrase):\(venue.id):\(drawer.address)") {
                             try await adapter.discover(holder: drawer.address)
                         })
                     }
@@ -101,7 +113,8 @@ final class ChainVaultService: VaultService {
             network: context.network, drawers: context.drawers,
             vault: VaultInfo(
                 id: venue.id, name: venue.name, protocols: venue.underlyingProtocols, asset: asset,
-                invested: SwapUnits.amount(fromUnits: state.invested), totalManaged: SwapUnits.amount(fromUnits: state.totalManaged)
+                invested: SwapUnits.amount(fromUnits: state.invested), totalManaged: SwapUnits.amount(fromUnits: state.totalManaged),
+                mark: mark
             ),
             holdings: holdings
         )
@@ -307,16 +320,19 @@ final class ChainVaultService: VaultService {
 }
 
 extension ChainVaultService {
+    /// Le service d'un pot à positions : vault DeFindex, prêt XOXNO, Sentora, Solv.
+    static func service(_ mark: ChimpPotProtocol, session: AppSession) -> any VaultService {
+        switch mark {
+        case .xoxno, .xoxnoXLM: ChainLendingService(session: session, mark: mark)
+        case .sentora: ChainSentoraService(session: session)
+        case .solv: ChainSolvService(session: session)
+        default: ChainVaultService(session: session, mark: mark)
+        }
+    }
+
     /// Le service du lieu d'une opération en attente (son vault, `PendingSend.recipient`) : celui qui écrit sa ligne
     /// d'historique quand elle se révèle partie. Le Wallet et l'Activity reprennent ainsi la même que Grow.
     static func resuming(_ pending: PendingSend, session: AppSession) -> any VaultService {
-        let integrations = session.config.integrations
-        if pending.recipient == integrations?.xoxno?.pool,
-           let mark = SendAsset(rawValue: pending.asset).flatMap({ ChimpPotProtocol.xoxno($0.code) }) {
-            return ChainLendingService(session: session, mark: mark)
-        }
-        if pending.recipient == integrations?.sentora?.vault { return ChainSentoraService(session: session) }
-        if pending.recipient == integrations?.solv?.vault { return ChainSolvService(session: session) }
-        return ChainVaultService(session: session)
+        service(session.config.potMark(place: pending.recipient, assetCode: SendAsset(rawValue: pending.asset)?.code), session: session)
     }
 }

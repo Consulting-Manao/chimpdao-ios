@@ -90,11 +90,9 @@ struct SentoraTests {
     func pot() async throws {
         let context = try await MockLendingService(delay: .zero, mark: .sentora).fetchContext()
         #expect(context.vault.mark == .sentora && context.vault.name == "Sentora USDC")
-        let pot = try #require(GrowPots.build(vault: nil, lending: [], savings: [], sentora: context).first)
+        let pot = try #require(GrowPots.build(places: [], savings: [], sentora: context).first)
         #expect(pot.mark == .sentora && pot.value == 20 && pot.growth == 0)
-        #expect(MainTabView.addRoute(.sentora, drawerID: "main") == .sentoraDeposit(drawerID: "main"))
-        #expect(MainTabView.takeOutRoute(.sentora, drawerID: "main") == .sentoraWithdraw(drawerID: "main"))
-        #expect(GrowView.plantRoute(.sentora, drawer: nil, fallbackAddress: nil) == .sentoraDeposit(drawerID: nil))
+        #expect(GrowView.plantRoute(.sentora, drawer: nil, fallbackAddress: nil) == .deposit(.sentora, drawerID: nil))
         #expect(ChimpNetworkConfig.testnet.vaultLabels[Self.vault]?.name == "Sentora USDC")
     }
 }

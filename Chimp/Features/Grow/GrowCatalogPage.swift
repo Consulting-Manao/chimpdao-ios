@@ -77,7 +77,7 @@ struct GrowDemoRoot: View {
         let lendingService = MockLendingService(scenario: lending, cardSetup: SendMockSettings.cardSetup)
         self.lendingService = lendingService
         _model = State(initialValue: GrowModel(
-            service: service, savingsService: MockSavingsService(scenario: savings), lendingServices: [.xoxno: lendingService],
+            service: service, savingsService: MockSavingsService(scenario: savings), places: [.xoxno: lendingService],
             sentoraService: sentoraService, priceOracle: MockPriceOracle(), history: MemoryPotHistoryStore(),
             rateReader: MockGrowRates()
         ))
@@ -104,36 +104,35 @@ struct GrowDemoRoot: View {
         case .pot(let mark, let address):
             PotView(
                 model: model, mark: mark, drawerAddress: address, onBack: pop,
-                onAdd: { path.append(MainTabView.addRoute(mark, drawerID: $0)) },
-                onTakeOut: { path.append(MainTabView.takeOutRoute(mark, drawerID: $0)) },
+                onAdd: { path.append(.deposit(mark, drawerID: $0)) },
+                onTakeOut: { path.append(.withdraw(mark, drawerID: $0)) },
                 onSwap: { path.append(.swap($0)) }
             )
-        case .deposit(let drawerID):
-            VaultFlowRoot(service: service, action: .deposit, drawerID: drawerID, onSeePosition: showPosition, onExit: pop)
-        case .withdraw(let drawerID):
-            VaultFlowRoot(service: service, action: .withdraw, drawerID: drawerID, onSeePosition: showPosition, onExit: pop)
+        case .deposit(let mark, let drawerID):
+            flow(mark, action: .deposit, drawerID: drawerID)
+        case .withdraw(let mark, let drawerID):
+            flow(mark, action: .withdraw, drawerID: drawerID)
         case .swap(let prefill):
             SwapFlowRoot(service: MockSwapService(), prefill: prefill, onExit: pop)
-        case .lendingDeposit(let mark, let drawerID):
-            VaultFlowRoot(service: lendingService, action: .deposit, drawerID: drawerID, onSeePosition: { path = [.pot(mark, drawerAddress: $0)] }, onExit: pop)
-        case .lendingWithdraw(let mark, let drawerID):
-            VaultFlowRoot(service: lendingService, action: .withdraw, drawerID: drawerID, onSeePosition: { path = [.pot(mark, drawerAddress: $0)] }, onExit: pop)
-        case .sentoraDeposit(let drawerID):
-            VaultFlowRoot(service: sentoraService, action: .deposit, drawerID: drawerID, onSeePosition: { path = [.pot(.sentora, drawerAddress: $0)] }, onExit: pop)
-        case .sentoraWithdraw(let drawerID):
-            VaultFlowRoot(service: sentoraService, action: .withdraw, drawerID: drawerID, onSeePosition: { path = [.pot(.sentora, drawerAddress: $0)] }, onExit: pop)
-        case .solvDeposit:
-            // La démo n'a pas de Solv factice : son pot n'y apparaît pas.
-            EmptyView()
+        }
+    }
+
+    /// Le parcours du lieu de ce pot. La démo n'a pas de Solv factice : son pot n'y apparaît pas.
+    @ViewBuilder
+    private func flow(_ mark: ChimpPotProtocol, action: VaultAction, drawerID: String?) -> some View {
+        let place: (any VaultService)? = switch mark {
+        case .defindex: service
+        case .xoxno, .xoxnoXLM: lendingService
+        case .sentora: sentoraService
+        default: nil
+        }
+        if let place {
+            VaultFlowRoot(service: place, action: action, drawerID: drawerID, onSeePosition: { path = [.pot(mark, drawerAddress: $0)] }, onExit: pop)
         }
     }
 
     private func pop() {
         if !path.isEmpty { path.removeLast() }
-    }
-
-    private func showPosition(_ address: String) {
-        path = [.pot(.defindex, drawerAddress: address)]
     }
 }
 
@@ -168,13 +167,13 @@ struct VaultDemoLaunch: ViewModifier {
 
     private static func start(_ screen: String?) -> [GrowRoute] {
         switch screen {
-        case "deposit": [.deposit(drawerID: nil)]
-        case "withdraw": [.withdraw(drawerID: "main")]
+        case "deposit": [.deposit(.defindex, drawerID: nil)]
+        case "withdraw": [.withdraw(.defindex, drawerID: "main")]
         case "position": [.pot(.defindex, drawerAddress: MockReceiveDataSource.mainAddress)]
         case "savings": [.pot(.etherfuse, drawerAddress: MockReceiveDataSource.mainAddress)]
         case "lendingPosition": [.pot(.xoxno, drawerAddress: MockReceiveDataSource.mainAddress)]
-        case "lendingDeposit": [.lendingDeposit(.xoxno, drawerID: nil)]
-        case "lendingWithdraw": [.lendingWithdraw(.xoxno, drawerID: "main")]
+        case "lendingDeposit": [.deposit(.xoxno, drawerID: nil)]
+        case "lendingWithdraw": [.withdraw(.xoxno, drawerID: "main")]
         default: []
         }
     }

@@ -5,7 +5,10 @@ import SwiftUI
 
 /// Le protocole d'un pot, tel que l'écran le dessine : logo et nom.
 enum ChimpPotProtocol: String, CaseIterable, Identifiable, Hashable, Sendable {
+    /// Vault DeFindex, un pot par vault (par actif) : l'XLM garde le nom d'origine (clé de l'historique des pots), l'USDC
+    /// (vault de Meru, 2026-12-17).
     case defindex
+    case defindexUSDC
     /// Prêt XOXNO, un pot par marché : l'USDC garde le nom d'origine (clé de l'historique des pots), l'XLM (2026-12-14).
     case xoxno
     case xoxnoXLM
@@ -32,9 +35,18 @@ enum ChimpPotProtocol: String, CaseIterable, Identifiable, Hashable, Sendable {
         }
     }
 
+    /// Le pot du vault DeFindex d'un actif (code) ; `nil` pour un actif que Grow ne sait pas montrer.
+    nonisolated static func defindex(_ assetCode: String) -> ChimpPotProtocol? {
+        switch assetCode {
+        case SendAsset.xlm.code: .defindex
+        case SendAsset.usdc.code: .defindexUSDC
+        default: nil
+        }
+    }
+
     var name: String {
         switch self {
-        case .defindex: "DeFindex"
+        case .defindex, .defindexUSDC: "DeFindex"
         case .xoxno, .xoxnoXLM: "XOXNO"
         case .etherfuse: "Etherfuse"
         case .ondo: "Ondo"
@@ -45,7 +57,7 @@ enum ChimpPotProtocol: String, CaseIterable, Identifiable, Hashable, Sendable {
 
     var logo: ImageResource {
         switch self {
-        case .defindex: .protocolDefindex
+        case .defindex, .defindexUSDC: .protocolDefindex
         case .xoxno, .xoxnoXLM: .protocolXoxno
         case .etherfuse: .protocolEtherfuse
         case .ondo: .protocolOndo

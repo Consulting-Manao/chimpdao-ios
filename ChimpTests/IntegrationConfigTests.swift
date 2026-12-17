@@ -38,11 +38,16 @@ struct IntegrationConfigTests {
         #expect(integrations.soroswap?.factory == "CA4HEQTL2WPEUYKYKCDOHCDNIV4QHNJ7EL4J4NQ6VADP7SYHVRYZ7AW2")
         #expect(integrations.soroswap != IntegrationConfig.testnet.soroswap)
 
-        // Un seul vault, en XLM : les textes de Grow (« Grows XLM ») restent vrais, et Blend est nommé.
-        #expect(integrations.defindexVaults.map(\.vault) == ["CCB2AR5X3KP4WQKE7HNSUSDS7SHFMC2WPVSZ2ZXJ6DHXOKHFFKOZE6GK"])
-        #expect(integrations.defindexVaults.map(\.assetCode) == ["XLM"])
-        #expect(integrations.defindexVaults[0].underlyingProtocols == ["DeFindex", "Blend"])
-        #expect(mainnet.vaultLabels[integrations.defindexVaults[0].vault]?.name == "DeFindex XLM")
+        // Deux vaults, un pot chacun : l'XLM d'abord (Peridot, sur Blend ; l'admin du testnet garde le premier), puis
+        // l'USDC de Meru, avec chaque protocole où ses stratégies peuvent placer l'argent, nommés dans l'avertissement.
+        #expect(integrations.defindexVaults.map(\.vault) == [
+            "CCB2AR5X3KP4WQKE7HNSUSDS7SHFMC2WPVSZ2ZXJ6DHXOKHFFKOZE6GK", "CB2THYH3SMWJQJUIDTZ6IJU5GJHIIBVBI4SI5NCNBG6BPQJL6UJSWGKE",
+        ])
+        #expect(integrations.defindexVaults.map(\.assetCode) == ["XLM", "USDC"])
+        #expect(try SACClient.stellarAssets(config: mainnet).first { $0.code == "USDC" }?.contract == "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75")
+        #expect(mainnet.vaultLabels[integrations.defindexVaults[0].vault] == .init(name: "DeFindex XLM", protocols: "DeFindex → Blend"))
+        #expect(mainnet.vaultLabels[integrations.defindexVaults[1].vault]
+            == .init(name: "DeFindex USDC", protocols: "DeFindex → Sentora, Gami, Blend, Precept"))
 
         // CETES : le contrat est bien le SAC de cet émetteur sur ce réseau, et le prix vient de la production.
         #expect(integrations.etherfuse?.issuer == "GCRYUGD5NVARGXT56XEZI5CIFCQETYHAPQQTHO2O3IQZTHDH4LATMYWC")
@@ -106,13 +111,16 @@ struct IntegrationConfigTests {
         }
     }
 
-    @Test("Problèmes détectés : adresse mal formée, adresse répétée ou de ChimpDAO, actif inconnu, SAC qui ne correspond pas")
+    @Test("Problèmes détectés : adresse mal formée, adresse répétée ou de ChimpDAO, actif inconnu, deux vaults du même actif, SAC qui ne correspond pas")
     func problemsAreReported() {
         let base = IntegrationConfig.testnet
         let broken = IntegrationConfig(
             soroswap: .init(router: "not-an-address", factory: config.contracts.router),
             aquarius: .init(router: config.contracts.nfcNft),
-            defindexVaults: [.init(vault: base.defindexVaults[0].vault, assetCode: "EURC", name: "EURC vault", underlyingProtocols: [])],
+            defindexVaults: [
+                .init(vault: base.defindexVaults[0].vault, assetCode: "EURC", name: "EURC vault", underlyingProtocols: []),
+                .init(vault: base.aquarius!.router, assetCode: "EURC", name: "EURC again", underlyingProtocols: ["DeFindex"]),
+            ],
             etherfuse: .init(
                 issuer: base.etherfuse!.issuer,
                 stablebonds: [.init(code: "CETES", contract: base.defindexVaults[0].vault)],
@@ -146,6 +154,7 @@ struct IntegrationConfigTests {
         #expect(problems.contains("aquarius.router repeats an address used elsewhere"))
         #expect(problems.contains("defindexVaults[EURC vault] names unknown asset \"EURC\""))
         #expect(problems.contains("defindexVaults[EURC vault] names no underlying protocol"))
+        #expect(problems.contains("defindexVaults[EURC again] repeats asset \"EURC\""), "Un pot par actif : deux vaults du même actif se confondraient")
         #expect(problems.contains("etherfuse.CETES repeats an address used elsewhere"))
         #expect(problems.contains { $0.hasPrefix("etherfuse.CETES is not the SAC of CETES:") })
         #expect(problems.contains("etherfuse.priceAPI is not https"))

@@ -34,8 +34,8 @@ struct NetworkConfigTests {
     func receiptButtons() {
         let swapAgain = ReceiptAgain.swapAgain(SwapPrefill(drawerAddress: "C", given: .xlm, received: .usdc, amount: nil))
         #expect(swapAgain.isOffered(.all) && !swapAgain.isOffered(.none))
-        #expect(ReceiptAgain.seePosition(drawerAddress: "C").isOffered(.all))
-        #expect(!ReceiptAgain.seePosition(drawerAddress: "C").isOffered(.none))
+        #expect(ReceiptAgain.seePosition(PositionLink(drawerAddress: "C", place: "V", assetCode: "XLM")).isOffered(.all))
+        #expect(!ReceiptAgain.seePosition(PositionLink(drawerAddress: "C", place: "V", assetCode: "XLM")).isOffered(.none))
         let payAgain = ReceiptAgain.payAgain(SendPrefill(address: MockSendService.mayaAddress, asset: .xlm, amount: 1))
         #expect(payAgain.isOffered(.none), "Envoyer existe sur tous les réseaux")
     }

@@ -13,8 +13,8 @@ struct ActivityView: View {
     var onSendPrefilled: (SendPrefill) -> Void = { _ in }
     /// « Swap again » du reçu : la coque ouvre Swap prérempli.
     var onSwapPrefilled: (SwapPrefill) -> Void = { _ in }
-    /// « See my position » d'un reçu du vault : la coque ouvre F6 (adresse du tiroir).
-    var onPosition: (String) -> Void = { _ in }
+    /// « See my position » d'un reçu du vault : la coque ouvre F6, dans le pot de ce lieu.
+    var onPosition: (PositionLink) -> Void = { _ in }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -61,9 +61,9 @@ private struct ActivityReceiptSheetModifier: ViewModifier {
     @Bindable var model: ActivityViewModel
     let onSendPrefilled: (SendPrefill) -> Void
     let onSwapPrefilled: (SwapPrefill) -> Void
-    let onPosition: (String) -> Void
+    let onPosition: (PositionLink) -> Void
     /// « See my position » : F6 s'ouvre une fois la feuille refermée.
-    @State private var chosenPosition: String?
+    @State private var chosenPosition: PositionLink?
     /// Envoi choisi dans le reçu : Envoyer s'ouvre une fois la feuille refermée.
     @State private var chosenSend: SendPrefill?
     /// « Swap again » : Swap s'ouvre une fois la feuille refermée.
@@ -80,9 +80,9 @@ private struct ActivityReceiptSheetModifier: ViewModifier {
                     chosenSwap = nil
                     onSwapPrefilled(prefill)
                 }
-                if let address = chosenPosition {
+                if let position = chosenPosition {
                     chosenPosition = nil
-                    onPosition(address)
+                    onPosition(position)
                 }
             }) {
                 if let record = model.selectedRecord, let receipt = model.receipt(for: record) {
@@ -90,7 +90,7 @@ private struct ActivityReceiptSheetModifier: ViewModifier {
                         // Chaque action ouvre son parcours : Envoyer (Pay again, Send back) ou Swap (Swap again).
                         chosenSend = again.sendPrefill
                         chosenSwap = again.swapPrefill
-                        chosenPosition = again.positionDrawer
+                        chosenPosition = again.position
                         model.selectedRecord = nil
                     }
                 }
@@ -109,7 +109,7 @@ extension View {
         model: ActivityViewModel,
         onSendPrefilled: @escaping (SendPrefill) -> Void,
         onSwapPrefilled: @escaping (SwapPrefill) -> Void = { _ in },
-        onPosition: @escaping (String) -> Void = { _ in }
+        onPosition: @escaping (PositionLink) -> Void = { _ in }
     ) -> some View {
         modifier(ActivityReceiptSheetModifier(
             model: model, onSendPrefilled: onSendPrefilled, onSwapPrefilled: onSwapPrefilled, onPosition: onPosition

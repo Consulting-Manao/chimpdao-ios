@@ -16,10 +16,14 @@ final class MainModels {
     init(session: AppSession) {
         let config = session.config
         address = session.wallet.account?.address
+        // Le vault XLM est Grow lui-même ; les autres vaults DeFindex et les marchés XOXNO, un pot chacun à côté.
+        let places = config.features.grow
+            ? ChainLendingService.markets(session: session).merging(ChainVaultService.vaults(session: session).filter { $0.key != .defindex }) { $1 }
+            : [:]
         let grow = GrowModel(
-            service: ChainVaultService(session: session),
+            service: ChainVaultService(session: session, mark: .defindex),
             savingsService: config.features.grow && !config.issuedAssets.isEmpty ? ChainSavingsService(session: session) : nil,
-            lendingServices: config.features.grow ? ChainLendingService.markets(session: session) : [:],
+            places: places,
             sentoraService: config.features.grow && config.integrations?.sentora != nil ? ChainSentoraService(session: session) : nil,
             solvService: config.solv != nil ? ChainSolvService(session: session) : nil,
             solvPricing: config.solv != nil ? StablebondWalletPrices(config: config) : nil,

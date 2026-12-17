@@ -313,7 +313,7 @@ struct WalletTests {
     @MainActor func growPositions() async throws {
         let grow = GrowModel(
             service: MockVaultService(delay: .zero), savingsService: MockSavingsService(delay: .zero),
-            lendingServices: [.xoxno: MockLendingService(delay: .zero)]
+            places: [.xoxno: MockLendingService(delay: .zero)]
         )
         await grow.refresh()
         let vault = AssetAmount(code: "XLM", amount: Decimal(string: "50.12")!)
@@ -339,7 +339,7 @@ struct WalletTests {
         }
 
         // Prêt XOXNO à renouveler : sa valeur est inconnue, le vault compte quand même (100 + 50,12 × 0,25 = 112,53 $).
-        let renewal = GrowModel(service: MockVaultService(delay: .zero), lendingServices: [.xoxno: MockLendingService(scenario: .needsRenewal, delay: .zero)])
+        let renewal = GrowModel(service: MockVaultService(delay: .zero), places: [.xoxno: MockLendingService(scenario: .needsRenewal, delay: .zero)])
         await renewal.refresh()
         #expect(renewal.positions == GrowPositions(read: [MockReceiveDataSource.mainAddress: [vault]], isComplete: false))
         let (partial, session) = await wallet(usdc: 100, renewal)

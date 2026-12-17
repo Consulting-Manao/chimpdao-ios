@@ -426,13 +426,13 @@ struct ActivityViewModelTests {
                 #expect(receipt.total == nil)
                 #expect(receipt.stamp == .deposited)
                 #expect(receipt.stampAmounts.map(\.text) == ["\u{2212}\(SendAsset.displayed(50, code: "XLM")) XLM"])
-                #expect(receipt.again == .seePosition(drawerAddress: Self.main), "« See my position » (validé le 2026-10-15)")
+                #expect(receipt.again == .seePosition(PositionLink(drawerAddress: Self.main, place: vault, assetCode: "XLM")), "« See my position » (validé le 2026-10-15), dans le pot de ce vault")
                 #expect(receipt.vaultProtocols == ["DeFindex", "Blend"] && receipt.vaultAsset == "XLM", "L'avertissement sous le reçu")
                 #expect(!receipt.shareText.contains("%"), "Aucun taux, même dans le partage")
             }),
             ("retrait", withdrawal, ["backTo", "gaveBack", "got", "vault", "protocols", "status"], { receipt in
                 #expect(receipt.stamp == .withdrawn)
-                #expect(receipt.again == .seePosition(drawerAddress: Self.main), "La position du tiroir où l'argent est revenu")
+                #expect(receipt.again == .seePosition(PositionLink(drawerAddress: Self.main, place: vault, assetCode: "XLM")), "La position du tiroir où l'argent est revenu")
                 #expect(receipt.again?.sendPrefill == nil && receipt.again?.swapPrefill == nil, "Ni Envoyer ni Swap")
             }),
             ("clawback", clawback, ["by", "from", "amount", "status"], { receipt in

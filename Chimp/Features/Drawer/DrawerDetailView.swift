@@ -229,8 +229,11 @@ struct DrawerDetailView: View {
                 .buttonStyle(ChimpPressableStyle())
                 .accessibilityHint(Text("Opens your savings bonds"))
             }
-            if pots.contains(where: { $0.mark == .defindex }), let vault = grow?.vault {
-                ChimpVaultNotice(asset: vault.asset.code, protocols: vault.protocols)
+            // L'avertissement de chaque vault DeFindex de ce tiroir (ses protocoles à lui).
+            ForEach(pots.filter { $0.mark == .defindex($0.asset.code) }) { pot in
+                if let vault = grow?.place(pot.mark)?.vault {
+                    ChimpVaultNotice(asset: vault.asset.code, protocols: vault.protocols)
+                }
             }
         }
     }
@@ -244,7 +247,7 @@ struct DrawerDetailView: View {
             }
         }
         return ChimpHoldingRow(
-            name: pot.mark == .defindex ? String(localized: "\(pot.asset.code) vault") : pot.mark.name,
+            name: pot.mark == .defindex(pot.asset.code) ? String(localized: "\(pot.asset.code) vault") : pot.mark.name,
             detail: change ?? GrowView.subtitle(pot),
             detailColor: change == nil ? Color(.chimpTextSecondary) : (pot.growth ?? 0) < 0 ? Color(.chimpNegative) : Color(.chimpPositive),
             amount: pot.value.map { pot.asset.displayedWithCode($0, locale: locale) } ?? "—"

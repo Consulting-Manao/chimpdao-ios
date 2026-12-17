@@ -2,22 +2,14 @@ import SwiftUI
 
 /// Où l'onglet Grow emmène.
 enum GrowRoute: Hashable {
-    /// F3 · mettre, depuis un tiroir (ou le premier).
-    case deposit(drawerID: String?)
-    /// F7 · retirer, vers le tiroir qui détient la position.
-    case withdraw(drawerID: String)
+    /// F3 · mettre dans le lieu de ce pot (vault DeFindex, marché XOXNO, Sentora, Solv), depuis un tiroir (ou le premier).
+    case deposit(ChimpPotProtocol, drawerID: String?)
+    /// F7 · retirer du lieu de ce pot, vers le tiroir qui détient la position (Solv : on sort par un swap).
+    case withdraw(ChimpPotProtocol, drawerID: String)
     /// Swap prérempli depuis G1 ou G2 (« Get some », « Get more », « Swap back ») : la paire seule, montant vide.
     case swap(SwapPrefill)
     /// G2 · la page d'un pot (protocole, adresse du tiroir).
     case pot(ChimpPotProtocol, drawerAddress: String)
-    /// Prêt XOXNO (phase 7) : mettre, retirer, dans le marché de ce pot (`.xoxno`, `.xoxnoXLM`).
-    case lendingDeposit(ChimpPotProtocol, drawerID: String?)
-    case lendingWithdraw(ChimpPotProtocol, drawerID: String)
-    /// Vault Sentora (2026-11-05) : mettre, retirer.
-    case sentoraDeposit(drawerID: String?)
-    case sentoraWithdraw(drawerID: String)
-    /// Vault xSolvBTC de Solv (2026-11-05) : mettre (on sort par un swap).
-    case solvDeposit(drawerID: String?)
 }
 
 /// G1 · Grow (maquette « Chimp Grow Final », Claude Design, 2026-10-18) : en-tête vert « Grow », ce qui a poussé en tout
@@ -129,7 +121,7 @@ struct GrowView: View {
     }
 
     private var isLoadingFirst: Bool {
-        pots.isEmpty && (model.phase == .loading || model.savingsPhase == .loading || model.lending.values.contains { $0.phase == .loading } || model.sentora?.phase == .loading
+        pots.isEmpty && (model.phase == .loading || model.savingsPhase == .loading || model.places.values.contains { $0.phase == .loading } || model.sentora?.phase == .loading
             || model.solv?.phase == .loading)
             && drawers.isEmpty
     }
@@ -137,9 +129,10 @@ struct GrowView: View {
     /// Un protocole qui ne répond pas : une ligne, avec « Retry ».
     @ViewBuilder
     private var problems: some View {
-        let silent: [String] = [
-            model.phase == .unavailable ? "DeFindex" : nil,
-            model.lending.values.contains { $0.phase == .unavailable } ? "XOXNO" : nil,
+        // Un protocole nommé une fois, même si plusieurs de ses vaults ou marchés se taisent.
+        let places = ChimpPotProtocol.allCases.filter { model.place($0)?.phase == .unavailable }
+            .reduce(into: [String]()) { names, mark in if !names.contains(mark.name) { names.append(mark.name) } }
+        let silent: [String] = places + [
             model.sentora?.phase == .unavailable ? "Sentora" : nil,
             model.solv?.phase == .unavailable ? "Solv" : nil,
             model.savingsService != nil && model.savingsPhase == .unavailable
@@ -226,13 +219,10 @@ struct GrowView: View {
         .padding(.horizontal, ChimpSpacing.xxl)
     }
 
-    /// Où mène « planter » un protocole : le dépôt du vault ou du prêt, ou le swap USDC → CETES (ou USDY).
+    /// Où mène « planter » un protocole : le dépôt de son lieu, ou le swap USDC → CETES (ou USDY).
     static func plantRoute(_ mark: ChimpPotProtocol, drawer: SendDrawer?, fallbackAddress: String?) -> GrowRoute {
         switch mark {
-        case .defindex: .deposit(drawerID: drawer?.id)
-        case .xoxno, .xoxnoXLM: .lendingDeposit(mark, drawerID: drawer?.id)
-        case .sentora: .sentoraDeposit(drawerID: drawer?.id)
-        case .solv: .solvDeposit(drawerID: drawer?.id)
+        case .defindex, .defindexUSDC, .xoxno, .xoxnoXLM, .sentora, .solv: .deposit(mark, drawerID: drawer?.id)
         case .etherfuse: .swap(SwapPrefill(drawerAddress: drawer?.address ?? fallbackAddress ?? "", given: .usdc, received: .cetes, amount: nil))
         case .ondo: .swap(SwapPrefill(drawerAddress: drawer?.address ?? fallbackAddress ?? "", given: .usdc, received: .usdy, amount: nil))
         }
@@ -244,7 +234,7 @@ struct GrowView: View {
     static func grows(_ mark: ChimpPotProtocol) -> String {
         switch mark {
         case .defindex: String(localized: "Grows XLM")
-        case .xoxno: String(localized: "Grows USDC")
+        case .defindexUSDC, .xoxno: String(localized: "Grows USDC")
         case .xoxnoXLM: String(localized: "Grows XLM")
         case .sentora: String(localized: "USDC · rewards each term")
         case .solv: String(localized: "SolvBTC · Bitcoin yield")

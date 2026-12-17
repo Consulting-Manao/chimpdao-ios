@@ -6,7 +6,7 @@ enum VaultAction: String, Codable, Equatable, Sendable {
     case withdraw
 }
 
-/// Le vault proposé (un seul pour l'instant : le vault XLM de DeFindex), tel que l'écran le nomme.
+/// Le lieu proposé (un vault DeFindex, un marché XOXNO…), tel que l'écran le nomme.
 struct VaultInfo: Equatable {
     /// Adresse du vault.
     let id: String

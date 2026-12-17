@@ -628,7 +628,8 @@ final class ActivityViewModel {
             stampAmounts: kind == .swapped ? Self.swapAmounts(of: record, locale: locale)
                 : (kind == .deposited || kind == .withdrawn ? Self.vaultAmounts(of: record, kind: kind, locale: locale) : []),
             swap: kind == .swapped ? Self.swapPrefill(for: record) : nil,
-            position: kind == .deposited ? record.from : (kind == .withdrawn ? record.to : nil),
+            position: kind == .deposited ? PositionLink(drawerAddress: record.from, place: record.to, assetCode: record.assetCode)
+                : (kind == .withdrawn ? PositionLink(drawerAddress: record.to, place: record.from, assetCode: record.assetCode) : nil),
             vaultProtocols: kind == .deposited || kind == .withdrawn
                 ? (record.protocolName ?? "DeFindex → Blend").components(separatedBy: " → ") : nil,
             vaultAsset: record.assetCode
@@ -818,8 +819,8 @@ struct ActivityReceipt: Identifiable, Equatable {
     /// Swap : les deux quantités à côté du tampon (à la place du total), et « Swap again ».
     var stampAmounts: [StampAmount] = []
     var swap: SwapPrefill? = nil
-    /// Vault (I1g) : le tiroir de la position (adresse), pour « See my position ».
-    var position: String? = nil
+    /// Vault (I1g) : la position, pour « See my position ».
+    var position: PositionLink? = nil
     /// Vault (I1g) : les protocoles traversés, pour l'avertissement sous le reçu.
     var vaultProtocols: [String]? = nil
     var vaultAsset: String? = nil
@@ -832,7 +833,7 @@ struct ActivityReceipt: Identifiable, Equatable {
     /// Le bouton « again » de ce reçu : « Swap again » pour un swap, « Send back » pour un paiement reçu, « Pay again »
     /// pour un envoi ; `nil` sinon (Move, carte ajoutée).
     var again: ReceiptAgain? {
-        if let position { return .seePosition(drawerAddress: position) }
+        if let position { return .seePosition(position) }
         if let swap { return .swapAgain(swap) }
         guard let send else { return nil }
         return send.isSendBack ? .sendBack(send) : .payAgain(send)
@@ -855,8 +856,8 @@ enum ReceiptAgain: Equatable {
     case sendBack(SendPrefill)
     /// Swap : refaire le même swap au prix du moment.
     case swapAgain(SwapPrefill)
-    /// Vault (dépôt, retrait) : ouvrir la position de ce tiroir (F6), adresse du tiroir.
-    case seePosition(drawerAddress: String)
+    /// Vault (dépôt, retrait) : ouvrir la position de ce tiroir (F6) dans le pot de ce lieu.
+    case seePosition(PositionLink)
 
     /// Le bouton n'est proposé que si sa destination existe sur ce réseau (Swap, Grow).
     func isOffered(_ features: NetworkFeatures) -> Bool {
@@ -892,8 +893,16 @@ enum ReceiptAgain: Equatable {
     }
 
     /// Position à ouvrir (« See my position »), `nil` sinon.
-    var positionDrawer: String? {
-        if case .seePosition(let address) = self { return address }
+    var position: PositionLink? {
+        if case .seePosition(let link) = self { return link }
         return nil
     }
+}
+
+/// « See my position » : le tiroir (adresse), et le lieu (vault, réserve XOXNO) et l'actif qui disent le pot
+/// (`ChimpNetworkConfig.potMark`).
+struct PositionLink: Equatable {
+    let drawerAddress: String
+    let place: String
+    let assetCode: String?
 }

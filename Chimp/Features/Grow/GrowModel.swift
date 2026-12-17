@@ -21,11 +21,12 @@ final class GrowModel {
     /// Un contexte par actif dont le prix pousse, dans l'ordre du service (CETES, USDY).
     private(set) var savings: [SavingsContext] = []
 
+    /// Le premier vault DeFindex (`.defindex`, l'XLM) : ce modèle lui-même.
     let service: any VaultService
     let savingsService: SavingsService?
-    /// Prêt XOXNO (phase 7) : le même modèle, un par marché (`.xoxno`, `.xoxnoXLM`), sur son service de prêt ; lu à part,
-    /// une panne de l'un ne cache pas l'autre.
-    let lending: [ChimpPotProtocol: GrowModel]
+    /// Les autres lieux à positions, un pot chacun, sur le même modèle : les autres vaults DeFindex (`.defindexUSDC`) et
+    /// les marchés de prêt XOXNO (`.xoxno`, `.xoxnoXLM`, phase 7) ; lus à part, une panne de l'un ne cache pas l'autre.
+    let places: [ChimpPotProtocol: GrowModel]
     /// Vault Sentora (2026-11-05) : le même modèle, sur son service ; lu à part lui aussi.
     let sentora: GrowModel?
     /// Vault xSolvBTC de Solv (2026-11-05) : le même modèle, sur son service.
@@ -47,13 +48,13 @@ final class GrowModel {
     var selectedDrawerID: String?
 
     init(
-        service: any VaultService, savingsService: SavingsService? = nil, lendingServices: [ChimpPotProtocol: any VaultService] = [:],
+        service: any VaultService, savingsService: SavingsService? = nil, places: [ChimpPotProtocol: any VaultService] = [:],
         sentoraService: (any VaultService)? = nil, solvService: (any VaultService)? = nil, solvPricing: StablebondWalletPrices? = nil,
         priceOracle: PriceOracle? = nil, history: PotHistoryStore? = nil, rateReader: GrowRateReading? = nil
     ) {
         self.service = service
         self.savingsService = savingsService
-        lending = lendingServices.mapValues { GrowModel(service: $0) }
+        self.places = places.mapValues { GrowModel(service: $0) }
         sentora = sentoraService.map { GrowModel(service: $0) }
         solv = solvService.map { GrowModel(service: $0) }
         self.solvPricing = solvPricing
@@ -67,15 +68,20 @@ final class GrowModel {
     /// Taux du moment par protocole. DeFindex n'en publie pas sans clé ; un vault qui n'investit rien rapporte 0 %.
     var rates: [ChimpPotProtocol: Decimal] {
         var values = publishedRates
-        if context?.vault.invested == 0 { values[.defindex] = 0 }
+        for vault in placeModels.compactMap(\.vault) where vault.kind == .vault && vault.invested == 0 { values[vault.mark] = 0 }
         return values
+    }
+
+    /// Le modèle d'un lieu à positions (vault DeFindex, marché XOXNO), s'il existe sur ce réseau.
+    func place(_ mark: ChimpPotProtocol) -> GrowModel? {
+        mark == .defindex ? self : places[mark]
     }
 
     // MARK: Pots (maquette « Chimp Grow Final »)
 
     /// Un pot par protocole et par tiroir.
     var pots: [GrowPot] {
-        GrowPots.build(vault: context, lending: lendingContexts, savings: savings, sentora: sentora?.context, solv: solv?.context)
+        GrowPots.build(places: placeModels.compactMap(\.context), savings: savings, sentora: sentora?.context, solv: solv?.context)
     }
 
     /// Le contexte d'un pot d'actif d'émetteur (`.etherfuse`, `.ondo`).
@@ -85,18 +91,18 @@ final class GrowModel {
 
     /// Les tiroirs, Main d'abord.
     var potDrawers: [SendDrawer] {
-        GrowPots.drawers(vault: context, lending: lendingContexts, savings: savings, sentora: sentora?.context, solv: solv?.context)
+        GrowPots.drawers(places: placeModels.compactMap(\.context), savings: savings, sentora: sentora?.context, solv: solv?.context)
     }
 
-    /// Les marchés XOXNO lus, dans l'ordre des pots.
-    private var lendingContexts: [VaultContext] {
-        ChimpPotProtocol.allCases.compactMap { lending[$0]?.context }
+    /// Les vaults DeFindex et les marchés XOXNO, dans l'ordre des pots.
+    private var placeModels: [GrowModel] {
+        [self] + ChimpPotProtocol.allCases.compactMap { places[$0] }
     }
 
-    /// Les lieux où un tiroir détient une position, pas un solde : vault DeFindex, prêt XOXNO, Sentora. Les CETES, l'USDY
+    /// Les lieux où un tiroir détient une position, pas un solde : vaults DeFindex, prêt XOXNO, Sentora. Les CETES, l'USDY
     /// et les xSolvBTC sont des jetons du tiroir, que le Wallet lit déjà avec ses soldes : les compter ici les doublerait.
     private var positionModels: [GrowModel] {
-        [self] + ChimpPotProtocol.allCases.compactMap { lending[$0] } + [sentora].compactMap { $0 }
+        placeModels + [sentora].compactMap { $0 }
     }
 
     /// Ce que chaque tiroir (adresse) a mis à pousser hors de ses soldes, dans l'actif du pot : la part de Grow du total
@@ -141,9 +147,7 @@ final class GrowModel {
 
     /// Les protocoles qu'on peut planter : ceux dont le service a répondu.
     var plantable: [ChimpPotProtocol] {
-        var marks: [ChimpPotProtocol] = []
-        if context != nil { marks.append(.defindex) }
-        marks += ChimpPotProtocol.allCases.filter { lending[$0]?.context != nil && lending[$0]?.vault?.depositsBlocked != true }
+        var marks = placeModels.compactMap(\.vault).filter { !$0.depositsBlocked }.map(\.mark)
         if sentora?.context != nil, sentora?.vault?.depositsBlocked != true { marks.append(.sentora) }
         if solv?.context != nil { marks.append(.solv) }
         marks += savings.map(\.mark)
@@ -213,7 +217,7 @@ final class GrowModel {
             async let vault: Void = loadVault()
             async let bonds: Void = loadSavings()
             async let lent: Void = withTaskGroup(of: Void.self) { group in
-                for model in self.lending.values { group.addTask { await model.refresh() } }
+                for model in self.places.values { group.addTask { await model.refresh() } }
             }
             async let escrowed: Void = sentora?.refresh() ?? ()
             async let bitcoin: Void = solv?.refresh() ?? ()

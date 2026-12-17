@@ -43,15 +43,20 @@ final class MockVaultService: VaultService {
     static let xlmPerShare = Decimal(string: "1.0024")!
     static let depositDate = Date(timeIntervalSince1970: 1_790_067_720) // 22 sept. 2026, 09:02 UTC
 
+    /// Le vault montré : le vault XLM, ou un autre (un second vault DeFindex à côté).
+    let place: VaultInfo
+
     init(
         scenario: Scenario = .normal,
         cardSetup: MockSendService.CardSetup = .allWithPin,
         resultScenario: MockSendService.ResultScenario = .sent,
-        delay: Duration = .milliseconds(600)
+        delay: Duration = .milliseconds(600),
+        vault: VaultInfo = MockVaultService.vault
     ) {
         send = MockSendService(dataScenario: .standard, cardSetup: cardSetup, resultScenario: resultScenario, delay: delay, nfcDelay: delay)
         self.scenario = scenario
         self.delay = delay
+        place = vault
     }
 
     static let vault = VaultInfo(
@@ -63,10 +68,10 @@ final class MockVaultService: VaultService {
     static let availableWhenLentOut: Decimal = 30
 
     private var vault: VaultInfo {
-        guard scenario == .lentOut else { return Self.vault }
+        guard scenario == .lentOut else { return place }
         return VaultInfo(
-            id: Self.vault.id, name: Self.vault.name, protocols: Self.vault.protocols, asset: Self.vault.asset,
-            invested: Self.vault.totalManaged - Self.availableWhenLentOut, totalManaged: Self.vault.totalManaged
+            id: place.id, name: place.name, protocols: place.protocols, asset: place.asset,
+            invested: place.totalManaged - Self.availableWhenLentOut, totalManaged: place.totalManaged, mark: place.mark
         )
     }
 
@@ -90,7 +95,7 @@ final class MockVaultService: VaultService {
         quoteCount += 1
         try await Task.sleep(for: delay)
         if scenario == .vaultUnavailable { throw VaultServiceError.vaultUnavailable }
-        let shares = try SwapUnits.units(of: (amount / Self.xlmPerShare).truncated(to: 7), asset: .xlm)
+        let shares = try SwapUnits.units(of: (amount / Self.xlmPerShare).truncated(to: 7), asset: place.asset)
         return VaultQuote(action: .deposit, amount: amount, shares: TokenAmount(shares), expectedOut: nil, minimumOut: nil, all: false)
     }
 
@@ -101,8 +106,8 @@ final class MockVaultService: VaultService {
         let value = all ? Decimal(string: "50.12")! : amount
         // Après « le vault a bougé » : il rend un peu moins (0,2 %).
         let paid = priceHasMoved ? (value * Decimal(string: "0.998")!).truncated(to: 7) : value
-        let expected = try SwapUnits.units(of: paid, asset: .xlm)
-        let shares = try SwapUnits.units(of: (value / Self.xlmPerShare).truncated(to: 7), asset: .xlm)
+        let expected = try SwapUnits.units(of: paid, asset: place.asset)
+        let shares = try SwapUnits.units(of: (value / Self.xlmPerShare).truncated(to: 7), asset: place.asset)
         return VaultQuote(
             action: .withdraw, amount: value, shares: TokenAmount(shares), expectedOut: TokenAmount(expected),
             minimumOut: TokenAmount(Slippage.minimum(of: expected, basisPoints: DeFindexAdapter.withdrawSlippageBasisPoints)), all: all

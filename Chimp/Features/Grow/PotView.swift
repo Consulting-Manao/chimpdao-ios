@@ -27,8 +27,7 @@ struct PotView: View {
     /// La lecture du service de ce protocole.
     private var phase: GrowModel.Phase {
         switch mark {
-        case .defindex: model.phase
-        case .xoxno, .xoxnoXLM: model.lending[mark]?.phase ?? .unavailable
+        case .defindex, .defindexUSDC, .xoxno, .xoxnoXLM: model.place(mark)?.phase ?? .unavailable
         case .sentora: model.sentora?.phase ?? .unavailable
         case .solv: model.solv?.phase ?? .unavailable
         case .etherfuse, .ondo: model.savingsPhase
@@ -37,8 +36,7 @@ struct PotView: View {
 
     private var place: VaultInfo? {
         switch mark {
-        case .defindex: model.vault
-        case .xoxno, .xoxnoXLM: model.lending[mark]?.vault
+        case .defindex, .defindexUSDC, .xoxno, .xoxnoXLM: model.place(mark)?.vault
         case .sentora: model.sentora?.vault
         case .solv: model.solv?.vault
         case .etherfuse, .ondo: nil
@@ -379,6 +377,7 @@ enum PotText {
     static func info(_ mark: ChimpPotProtocol) -> String {
         switch mark {
         case .defindex: String(localized: "DeFindex puts your XLM to work and gives you back what it earns. You can add more or take it out whenever you want.")
+        case .defindexUSDC: String(localized: "DeFindex puts your USDC in curated USDC vaults and gives you back what they earn. You can add more or take it out whenever you want.")
         case .xoxno: String(localized: "XOXNO lends your USDC to borrowers, who pay it back with a little extra. You can add more or take it out whenever you want.")
         case .xoxnoXLM: String(localized: "XOXNO lends your XLM to borrowers, who pay it back with a little extra. You can add more or take it out whenever you want.")
         case .etherfuse: String(localized: "CETES are tokens for short-term Mexican government bonds, issued by Etherfuse. You get them with a swap, and swap them back the same way.")

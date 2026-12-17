@@ -178,12 +178,12 @@ struct MainTabView: View {
                             pendingFirst(onExit: closeFlow) {
                                 SwapFlowRoot(service: ChainSwapService(session: session), prefill: prefill, onExit: closeFlow)
                             }
-                        case .vault(let action, let drawerID):
-                            // F3 / F7 : mettre ou retirer, depuis ce tiroir. Un envoi en attente : F3c.
+                        case .vault(let action, let mark, let drawerID):
+                            // F3 / F7 : mettre ou retirer dans le lieu de ce pot, depuis ce tiroir. Un envoi en attente : F3c.
                             pendingFirst(onExit: closeFlow) {
                                 VaultFlowRoot(
-                                    service: ChainVaultService(session: session), action: action, drawerID: drawerID,
-                                    onSeePosition: showPositionFromWallet, onExit: closeFlow
+                                    service: ChainVaultService.service(mark, session: session), action: action, drawerID: drawerID,
+                                    onSeePosition: { showPotFromWallet(mark, address: $0) }, onExit: closeFlow
                                 )
                             }
                         case .pot(let address, let mark):
@@ -276,7 +276,8 @@ struct MainTabView: View {
             NavigationStack {
                 ActivityView(
                     model: models.activity, onPending: { isShowingPendingSend = true }, onSendPrefilled: { prefilledSend = $0 },
-                    onSwapPrefilled: { prefilledSwap = $0 }, onPosition: showPositionInGrow
+                    onSwapPrefilled: { prefilledSwap = $0 },
+                    onPosition: { showPotInGrow(config.potMark(place: $0.place, assetCode: $0.assetCode), address: $0.drawerAddress) }
                 )
                     .toolbar(.hidden, for: .navigationBar)
                     .swipesBack()
@@ -332,22 +333,22 @@ struct MainTabView: View {
             // G2 : la page d'un pot.
             PotView(
                 model: models.grow, mark: mark, drawerAddress: address, onBack: popGrow,
-                onAdd: { growPath.append(Self.addRoute(mark, drawerID: $0)) },
-                onTakeOut: { growPath.append(Self.takeOutRoute(mark, drawerID: $0)) },
+                onAdd: { growPath.append(.deposit(mark, drawerID: $0)) },
+                onTakeOut: { growPath.append(.withdraw(mark, drawerID: $0)) },
                 onSwap: { growPath.append(.swap($0)) }
             )
-        case .deposit(let drawerID):
+        case .deposit(let mark, let drawerID):
             pendingFirst(onExit: closeGrowFlow) {
                 VaultFlowRoot(
-                    service: ChainVaultService(session: session), action: .deposit, drawerID: drawerID,
-                    onSeePosition: showPositionInGrow, onExit: closeGrowFlow
+                    service: ChainVaultService.service(mark, session: session), action: .deposit, drawerID: drawerID,
+                    onSeePosition: { showPotInGrow(mark, address: $0) }, onExit: closeGrowFlow
                 )
             }
-        case .withdraw(let drawerID):
+        case .withdraw(let mark, let drawerID):
             pendingFirst(onExit: closeGrowFlow) {
                 VaultFlowRoot(
-                    service: ChainVaultService(session: session), action: .withdraw, drawerID: drawerID,
-                    onSeePosition: showPositionInGrow, onExit: closeGrowFlow
+                    service: ChainVaultService.service(mark, session: session), action: .withdraw, drawerID: drawerID,
+                    onSeePosition: { showPotInGrow(mark, address: $0) }, onExit: closeGrowFlow
                 )
             }
         case .swap(let prefill):
@@ -355,60 +356,6 @@ struct MainTabView: View {
             pendingFirst(onExit: closeGrowFlow) {
                 SwapFlowRoot(service: ChainSwapService(session: session), prefill: prefill, onExit: closeGrowFlow)
             }
-        case .lendingDeposit(let mark, let drawerID):
-            pendingFirst(onExit: closeGrowFlow) {
-                VaultFlowRoot(
-                    service: ChainLendingService(session: session, mark: mark), action: .deposit,
-                    drawerID: drawerID, onSeePosition: { showPotInGrow(mark, address: $0) }, onExit: closeGrowFlow
-                )
-            }
-        case .lendingWithdraw(let mark, let drawerID):
-            pendingFirst(onExit: closeGrowFlow) {
-                VaultFlowRoot(
-                    service: ChainLendingService(session: session, mark: mark), action: .withdraw,
-                    drawerID: drawerID, onSeePosition: { showPotInGrow(mark, address: $0) }, onExit: closeGrowFlow
-                )
-            }
-        case .sentoraDeposit(let drawerID):
-            pendingFirst(onExit: closeGrowFlow) {
-                VaultFlowRoot(
-                    service: ChainSentoraService(session: session), action: .deposit, drawerID: drawerID,
-                    onSeePosition: { showPotInGrow(.sentora, address: $0) }, onExit: closeGrowFlow
-                )
-            }
-        case .sentoraWithdraw(let drawerID):
-            pendingFirst(onExit: closeGrowFlow) {
-                VaultFlowRoot(
-                    service: ChainSentoraService(session: session), action: .withdraw, drawerID: drawerID,
-                    onSeePosition: { showPotInGrow(.sentora, address: $0) }, onExit: closeGrowFlow
-                )
-            }
-        case .solvDeposit(let drawerID):
-            pendingFirst(onExit: closeGrowFlow) {
-                VaultFlowRoot(
-                    service: ChainSolvService(session: session), action: .deposit, drawerID: drawerID,
-                    onSeePosition: { showPotInGrow(.solv, address: $0) }, onExit: closeGrowFlow
-                )
-            }
-        }
-    }
-
-    /// « Add » sur la page d'un pot : le dépôt de son protocole.
-    static func addRoute(_ mark: ChimpPotProtocol, drawerID: String) -> GrowRoute {
-        switch mark {
-        case .xoxno, .xoxnoXLM: .lendingDeposit(mark, drawerID: drawerID)
-        case .sentora: .sentoraDeposit(drawerID: drawerID)
-        case .solv: .solvDeposit(drawerID: drawerID)
-        default: .deposit(drawerID: drawerID)
-        }
-    }
-
-    /// « Take out » sur la page d'un pot : le retrait de son protocole.
-    static func takeOutRoute(_ mark: ChimpPotProtocol, drawerID: String) -> GrowRoute {
-        switch mark {
-        case .xoxno, .xoxnoXLM: .lendingWithdraw(mark, drawerID: drawerID)
-        case .sentora: .sentoraWithdraw(drawerID: drawerID)
-        default: .withdraw(drawerID: drawerID)
         }
     }
 
@@ -431,8 +378,8 @@ struct MainTabView: View {
     private func walletPot(_ mark: ChimpPotProtocol, address: String) -> some View {
         PotView(
             model: models.grow, mark: mark, drawerAddress: address, onBack: { if !walletPath.isEmpty { walletPath.removeLast() } },
-            onAdd: { walletPath.append(.vault(.deposit, drawerID: $0)) },
-            onTakeOut: { walletPath.append(.vault(.withdraw, drawerID: $0)) },
+            onAdd: { walletPath.append(.vault(.deposit, mark, drawerID: $0)) },
+            onTakeOut: { walletPath.append(.vault(.withdraw, mark, drawerID: $0)) },
             onSwap: { walletPath.append(.prefilledSwap($0)) }
         )
         .toolbar(.hidden, for: .navigationBar)
@@ -448,23 +395,15 @@ struct MainTabView: View {
         refreshAll()
     }
 
-    /// « See my position » (F5, reçu) : F6 du tiroir dans l'onglet Grow, positions relues.
-    private func showPositionInGrow(_ address: String) {
-        refreshAll()
-        guard config.features.grow else { return }
-        growPath = [.pot(.defindex, drawerAddress: address)]
-        selection = .grow
-    }
-
     /// « See my position » (F5) d'un parcours ouvert depuis le Wallet : F6, à la place du parcours.
-    private func showPositionFromWallet(_ address: String) {
+    private func showPotFromWallet(_ mark: ChimpPotProtocol, address: String) {
         if let index = walletPath.lastIndex(where: { if case .drawer = $0 { true } else { false } }) {
             walletPath.removeSubrange((index + 1)...)
         } else {
             walletPath.removeAll()
         }
         refreshAll()
-        walletPath.append(.pot(address, .defindex))
+        walletPath.append(.pot(address, mark))
     }
 
     private func closePendingFromActivity() {
@@ -577,7 +516,9 @@ struct MainTabView: View {
             if let pending = session.wallet.pendingSend, pending.vault != nil {
                 VaultFlowRoot(
                     service: ChainVaultService.resuming(pending, session: session), action: .deposit,
-                    onSeePosition: showPositionInGrow, onExit: onExit
+                    onSeePosition: {
+                        showPotInGrow(config.potMark(place: pending.recipient, assetCode: SendAsset(rawValue: pending.asset)?.code), address: $0)
+                    }, onExit: onExit
                 )
             } else if hasPendingSwap {
                 SwapFlowRoot(service: ChainSwapService(session: session), onExit: onExit)
@@ -687,8 +628,8 @@ enum WalletRoute: Hashable {
     case unlockCard(String)
     /// Ajouter une passkey à Main, ou en retirer une.
     case passkey(PasskeyChangeModel.Mode)
-    /// F3 (mettre) ou F7 (retirer), depuis ce tiroir (identifiant).
-    case vault(VaultAction, drawerID: String?)
+    /// F3 (mettre) ou F7 (retirer), dans le lieu de ce pot, depuis ce tiroir (identifiant).
+    case vault(VaultAction, ChimpPotProtocol, drawerID: String?)
     /// G2 : un pot de ce tiroir (adresse) : vault, prêt, CETES…
     case pot(String, ChimpPotProtocol)
     /// « Add money » (D4).

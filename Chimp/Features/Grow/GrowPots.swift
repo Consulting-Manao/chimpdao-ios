@@ -74,41 +74,35 @@ struct GrowPot: Identifiable, Equatable {
     var canMove: Bool { state == .growing || (mark.tracksPrice && state != .frozen) }
 }
 
-/// Les pots d'un compte, construits à partir des trois services (vault, prêt, CETES).
+/// Les pots d'un compte, construits à partir des services (vaults DeFindex et prêt, Sentora, Solv, CETES et USDY).
 enum GrowPots {
     /// Les tiroirs dans l'ordre de l'app (Main, puis les cartes), tels qu'au moins un service les a lus.
     static func drawers(
-        vault: VaultContext?, lending: [VaultContext], savings: [SavingsContext], sentora: VaultContext? = nil, solv: VaultContext? = nil
+        places: [VaultContext], savings: [SavingsContext], sentora: VaultContext? = nil, solv: VaultContext? = nil
     ) -> [SendDrawer] {
-        for context in [vault?.drawers] + lending.map(\.drawers) + [sentora?.drawers, solv?.drawers] + savings.map(\.drawers) {
+        for context in places.map(\.drawers) + [sentora?.drawers, solv?.drawers] + savings.map(\.drawers) {
             if let drawers = context, !drawers.isEmpty { return drawers }
         }
         return []
     }
 
+    /// `places` : les vaults DeFindex (une position par tiroir) et les marchés XOXNO (une par dépôt), dans l'ordre des pots.
     static func build(
-        vault: VaultContext?, lending: [VaultContext], savings: [SavingsContext], sentora: VaultContext? = nil, solv: VaultContext? = nil
+        places: [VaultContext], savings: [SavingsContext], sentora: VaultContext? = nil, solv: VaultContext? = nil
     ) -> [GrowPot] {
         var pots: [GrowPot] = []
-        for drawer in drawers(vault: vault, lending: lending, savings: savings, sentora: sentora, solv: solv) {
-            if let vault, let holding = vault.holdings.first(where: { $0.drawerID == drawer.id }) {
-                pots.append(GrowPot(
-                    mark: .defindex, drawerID: drawer.id, drawerAddress: drawer.address, asset: vault.vault.asset, state: .growing,
-                    value: holding.value, putIn: holding.basis?.putIn, since: holding.basis?.since, basisPriceUSD: nil, priceUSD: nil,
-                    withdrawableNow: min(holding.value, vault.vault.availableNow)
-                ))
-            }
-            for lending in lending {
-                let mine = lending.holdings.filter { $0.drawerID == drawer.id }
+        for drawer in drawers(places: places, savings: savings, sentora: sentora, solv: solv) {
+            for place in places {
+                let mine = place.holdings.filter { $0.drawerID == drawer.id }
                 if !mine.isEmpty {
                     let movable = mine.filter { $0.condition == .movable }
                     let state: GrowPot.State = !movable.isEmpty ? .growing : mine.contains { $0.condition == .needsRenewal } ? .needsRenewal : .hasDebt
                     let value = movable.isEmpty ? nil : movable.map(\.value).reduce(0, +)
                     let largest = movable.map(\.value).max()
                     pots.append(GrowPot(
-                        mark: lending.vault.mark, drawerID: drawer.id, drawerAddress: drawer.address, asset: lending.vault.asset, state: state,
+                        mark: place.vault.mark, drawerID: drawer.id, drawerAddress: drawer.address, asset: place.vault.asset, state: state,
                         value: value, putIn: movable.first?.basis?.putIn, since: movable.first?.basis?.since, basisPriceUSD: nil, priceUSD: nil,
-                        withdrawableNow: largest.map { min($0, lending.vault.availableNow) }, positions: mine.count
+                        withdrawableNow: largest.map { min($0, place.vault.availableNow) }, positions: mine.count
                     ))
                 }
             }

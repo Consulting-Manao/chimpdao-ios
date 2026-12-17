@@ -112,12 +112,11 @@ struct SolvTests {
                                     basis: VaultBasis(putIn: Decimal(string: "0.001")!, since: .now), readAt: .now)]
         )
         #expect(context.vault.mark == .solv && context.vault.asset == .solvbtc && context.vault.withdrawalsBlocked)
-        let pot = try #require(GrowPots.build(vault: nil, lending: [], savings: [], solv: context).first)
+        let pot = try #require(GrowPots.build(places: [], savings: [], solv: context).first)
         #expect(pot.mark == .solv && pot.growth == Decimal(string: "0.00005"))
         #expect(GrowPots.totalUSD([pot], xlmUSD: nil, btcUSD: 80_000) == 4)
         #expect(GrowPots.totalUSD([pot], xlmUSD: nil, btcUSD: nil) == nil, "Jamais de total partiel")
-        #expect(MainTabView.addRoute(.solv, drawerID: "main") == .solvDeposit(drawerID: "main"))
-        #expect(GrowView.plantRoute(.solv, drawer: nil, fallbackAddress: nil) == .solvDeposit(drawerID: nil))
+        #expect(GrowView.plantRoute(.solv, drawer: nil, fallbackAddress: nil) == .deposit(.solv, drawerID: nil))
     }
 
     @Test("Payé en USDC : on dépose le minimum de l'échange (− 0,5 %, 1 173 → 1 167 unités relevé sur testnet), l'historique garde le SolvBTC déposé et l'écran dit ce qui est parti")

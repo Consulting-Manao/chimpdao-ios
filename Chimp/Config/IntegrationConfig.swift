@@ -289,7 +289,8 @@ struct IntegrationConfig: Equatable, Sendable {
     /// - Sentora : les campagnes que l'app sait utiliser (vault USDC `CAHEWHOP…`, même wasm que le testnet) sont finies, et
     ///   leurs récompenses se réclament avec une preuve du serveur de Sentora, ce que l'app ne fait pas. Aucune liste sur la
     ///   chaîne pour en découvrir de nouvelles (dates et statut viennent de l'API de Sentora). Le vault « Evergreen » USDC
-    ///   d'Upshift (`CALFCZ4T…`) est un autre contrat, que l'app ne sait pas encore utiliser.
+    ///   d'Upshift (`CALFCZ4T…`) est un autre contrat, que l'app ne sait pas encore utiliser. Le vault DeFindex de Meru
+    ///   (ci-dessous) place en revanche de l'USDC chez Sentora par une stratégie DeFindex : l'app n'y parle qu'au vault.
     /// - Solv : le vault `CATBHFGH…` et l'autre frappeur d'xSolvBTC sont sur la liste noire des deux jetons (erreur #156 au
     ///   dépôt), et la NAV vaut 1,0 sans avoir bougé depuis le 2026-08-18 : un pot ne montrerait jamais rien.
     /// - yXLM (Ultra Capital) : les intérêts partent chaque jour en paiements classiques, qui ne peuvent pas atteindre un
@@ -319,6 +320,19 @@ struct IntegrationConfig: Equatable, Sendable {
                 vault: "CCB2AR5X3KP4WQKE7HNSUSDS7SHFMC2WPVSZ2ZXJ6DHXOKHFFKOZE6GK",
                 assetCode: "XLM", name: "XLM vault", underlyingProtocols: ["DeFindex", "Blend"],
                 strategy: "CDPWNUW7UMCSVO36VAJSQHQECISPJLCVPDASKHRC5SEROAAZDUQ5DG2Z"
+            ),
+            // « DeFindex-Vault-Meru Earn USDC » (Pamphile, 2026-12-17), relu le 2026-12-17 par simulations : créé par l'usine
+            // officielle (`CDKFHFJI…`), même code que le vault XLM (`ae3409a4…`), actif l'USDC (SAC `CCW67TSZ…`). ≈ 7,58 M
+            // d'USDC gérés, répartis entre cinq stratégies : USDC Sentora (`CDVA4UOZ…`, ≈ 7,41 M) et USDC Gami (`CCQYCHE4…`,
+            // ≈ 135 k), au code publié par DeFindex (`41f0b0…`) ; Blend USDC v2.1 (`CBOOMLVN…`), Precept deJAAA
+            // (`CABL7D4I…`) et Precept XLM (`CCQIXK6N…`), vides ce jour-là. Frais `[1058, 3500]` : le vault garde 10,58 %
+            // du gain, dont DeFindex prend 35 %. Gérant `CBXBQ7SI…` (un contrat), gérant d'urgence `GAYBFYMA…`, gérant du
+            // rééquilibrage `GCNTZMIA…THINDEX`. Un dépôt de 10 USDC simulé demande exactement `DeFindexAuthShape`
+            // (`deposit` → `USDC.transfer(from → vault)`) ; les retraits des stratégies sortent tout de suite (Sentora
+            // rend même 1 000 000 d'USDC, Gami ≈ 137 k au plus). Pas de `strategy` : elle ne sert qu'à l'admin du testnet.
+            DeFindexVault(
+                vault: "CB2THYH3SMWJQJUIDTZ6IJU5GJHIIBVBI4SI5NCNBG6BPQJL6UJSWGKE",
+                assetCode: "USDC", name: "USDC vault", underlyingProtocols: ["DeFindex", "Sentora", "Gami", "Blend", "Precept"]
             ),
         ],
         // Les CETES d'Etherfuse, échangés sur Aquarius (leur pool Soroswap est vide). L'émetteur est celui du `stellar.toml`
@@ -357,9 +371,9 @@ struct IntegrationConfig: Equatable, Sendable {
     }
 
     /// Tout ce qui doit être vrai de la table entière (`contractsProblems` du terminal) : adresses C et G valides, aucune
-    /// adresse répétée (ni ici ni parmi `reserved`, les contrats de ChimpDAO), actifs de vault connus, et chaque
-    /// stablebond au SAC calculé depuis son code et son émetteur. Un protocole absent n'est pas un problème. Vide = rien
-    /// à signaler.
+    /// adresse répétée (ni ici ni parmi `reserved`, les contrats de ChimpDAO), actifs de vault connus (un vault par actif),
+    /// et chaque stablebond au SAC calculé depuis son code et son émetteur. Un protocole absent n'est pas un problème.
+    /// Vide = rien à signaler.
     func problems(passphrase: String, knownAssetCodes: Set<String>, reserved: [String]) -> [String] {
         var problems: [String] = []
         var seen = Set(reserved)
@@ -377,8 +391,11 @@ struct IntegrationConfig: Equatable, Sendable {
         if let aquarius {
             address("aquarius.router", aquarius.router)
         }
+        // Un pot par vault, choisi par son actif (`ChimpPotProtocol.defindex`) : deux vaults du même actif se confondraient.
+        var vaultAssets = Set<String>()
         for vault in defindexVaults {
             address("defindexVaults[\(vault.name)]", vault.vault)
+            if !vaultAssets.insert(vault.assetCode).inserted { problems.append("defindexVaults[\(vault.name)] repeats asset \"\(vault.assetCode)\"") }
             if let strategy = vault.strategy { address("defindexVaults[\(vault.name)].strategy", strategy) }
             if !knownAssetCodes.contains(vault.assetCode) {
                 problems.append("defindexVaults[\(vault.name)] names unknown asset \"\(vault.assetCode)\"")

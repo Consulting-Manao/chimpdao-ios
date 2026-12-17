@@ -9,9 +9,11 @@ struct ChimpVaultNotice: View {
     /// Sur un fond de couleur (F5, F7s) : texte de cette encre, pastilles blanches translucides.
     var ink: Color?
 
+    /// `protocols` : celui qui gère, puis ceux qui reçoivent l'argent (« Sentora, Gami, Blend, Precept » pour un vault à
+    /// plusieurs stratégies, comme `VaultLabel.protocols`).
     init(asset: String, protocols: [String], ink: Color? = nil) {
         let runner = protocols.first ?? "DeFindex"
-        let lender = protocols.last ?? "Blend"
+        let lender = protocols.count > 1 ? protocols.dropFirst().joined(separator: ", ") : protocols.last ?? "Blend"
         sentence = "This vault lends your \(asset) on \(lender) through \(runner)"
         self.ink = ink
     }
