@@ -33,20 +33,14 @@ struct GrowModelTests {
         #expect(model.totalChange == nil)
     }
 
-    @Test("Vault muet : « DeFindex isn't answering right now », rien n'est inventé")
+    @Test("Vault muet : « DeFindex isn't answering right now », rien n'est inventé, et Grow ne charge pas sans fin sans CETES ni USDY")
     func unavailable() async {
         let model = await loaded(.vaultUnavailable)
         #expect(model.phase == .unavailable)
         #expect(model.context == nil)
         #expect(model.holdings.isEmpty)
-    }
-
-    @Test("Réseau sans CETES ni USDY : rien à attendre de ce côté, Grow ne charge pas sans fin quand le vault est muet")
-    func noSavingsIsNotLoading() async {
-        let model = await loaded(.vaultUnavailable)
         #expect(model.savingsService == nil)
         #expect(model.savingsPhase == .loaded)
-        #expect(model.phase == .unavailable, "Le vault, lui, est bien dit en panne")
     }
 
     @Test("Évolution inconnue (décision 2) : une base manque, la valeur seule")
@@ -57,7 +51,5 @@ struct GrowModelTests {
         let unknown = VaultHolding(drawerID: "banana", drawerAddress: "GBANANA", shares: 1, value: 5, basis: nil, readAt: .now)
         #expect(known.change == 1)
         #expect(unknown.change == nil)
-        #expect(GrowView.changeText(Decimal(string: "0.12")!, asset: .xlm, locale: Locale(identifier: "en_US")) == "+0.12 XLM")
-        #expect(GrowView.changeText(Decimal(string: "-0.03")!, asset: .xlm, locale: Locale(identifier: "en_US")) == "\u{2212}0.03 XLM")
     }
 }

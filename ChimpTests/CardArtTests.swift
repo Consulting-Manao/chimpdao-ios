@@ -9,23 +9,19 @@ import Testing
 struct CardArtTests {
     // MARK: Adresses
 
-    @Test("ipfs:// passe par Filebase")
-    func ipfsScheme() {
-        #expect(CardArtGateway.httpURL("ipfs://bafyabc")?.absoluteString == "https://ipfs.filebase.io/ipfs/bafyabc")
-    }
-
-    @Test("Une adresse d'une autre passerelle est ramenée sur Filebase (ipfs.io ne sert plus les fichiers)")
-    func otherGateway() {
-        // Ce que rend vraiment `token_uri(7)` de la campagne chi4.
-        let uri = "https://ipfs.io/ipfs/bafybeihfqx4pstq4au6ueuzj4ns2ovmw237zfh2z2qvz6rxssdjzlnpcna/7"
-        #expect(CardArtGateway.httpURL(uri)?.absoluteString
-            == "https://ipfs.filebase.io/ipfs/bafybeihfqx4pstq4au6ueuzj4ns2ovmw237zfh2z2qvz6rxssdjzlnpcna/7")
-        #expect(CardArtGateway.httpURL("http://dweb.link/ipfs/bafy/3")?.absoluteString == "https://ipfs.filebase.io/ipfs/bafy/3")
-    }
-
-    @Test("Une adresse qui n'est pas IPFS est gardée telle quelle")
-    func otherURL() {
-        #expect(CardArtGateway.httpURL("https://nft.chimpdao.xyz/card/7")?.absoluteString == "https://nft.chimpdao.xyz/card/7")
+    @Test("Adresses : ipfs:// et toute autre passerelle passent par Filebase (ipfs.io ne sert plus les fichiers) ; une adresse qui n'est pas IPFS est gardée")
+    func addresses() {
+        let table: [(input: String, expected: String)] = [
+            ("ipfs://bafyabc", "https://ipfs.filebase.io/ipfs/bafyabc"),
+            // Ce que rend vraiment `token_uri(7)` de la campagne chi4.
+            ("https://ipfs.io/ipfs/bafybeihfqx4pstq4au6ueuzj4ns2ovmw237zfh2z2qvz6rxssdjzlnpcna/7",
+             "https://ipfs.filebase.io/ipfs/bafybeihfqx4pstq4au6ueuzj4ns2ovmw237zfh2z2qvz6rxssdjzlnpcna/7"),
+            ("http://dweb.link/ipfs/bafy/3", "https://ipfs.filebase.io/ipfs/bafy/3"),
+            ("https://nft.chimpdao.xyz/card/7", "https://nft.chimpdao.xyz/card/7"),
+        ]
+        for row in table {
+            #expect(CardArtGateway.httpURL(row.input)?.absoluteString == row.expected, "\(row.input)")
+        }
     }
 
     // MARK: Métadonnées
@@ -45,41 +41,31 @@ struct CardArtTests {
     }
     """.utf8)
 
-    @Test("Métadonnées d'une carte OG : la face, le dos, le dessin et l'édition")
-    func decodeOG() throws {
-        let metadata = try CardArtGateway.decode(Self.ogMetadata)
-        #expect(metadata.name == "Chimp · Hamac")
-        #expect(metadata.image == "ipfs://bafybeiglve7xqybzoc5f6u6gd7x2aweithamlgy42bxyyhbi6k6vex65ay")
-        #expect(metadata.backImage == "ipfs://bafybeibou66hxyyczkvyp5vzrmmjsmgcq4wlfp74jyuzpdhjgrhqp7sdkq")
-        #expect(metadata.design == "Hamac")
-        #expect(metadata.edition == "OG")
-        #expect(metadata.attributes["Code"] == "1a")
-    }
+    @Test("Métadonnées : carte OG (la face, le dos, le dessin, l'édition), carte de collection sans dessin ni dos, attribut numérique lu, illisible = erreur et jamais un dessin vide")
+    func metadata() throws {
+        let og = try CardArtGateway.decode(Self.ogMetadata)
+        #expect(og.name == "Chimp · Hamac")
+        #expect(og.image == "ipfs://bafybeiglve7xqybzoc5f6u6gd7x2aweithamlgy42bxyyhbi6k6vex65ay")
+        #expect(og.backImage == "ipfs://bafybeibou66hxyyczkvyp5vzrmmjsmgcq4wlfp74jyuzpdhjgrhqp7sdkq")
+        #expect(og.design == "Hamac")
+        #expect(og.edition == "OG")
+        #expect(og.attributes["Code"] == "1a")
 
-    @Test("Métadonnées d'une carte de collection (Palta Chimpy, chi4) : pas de dessin ni de dos")
-    func decodeCollection() throws {
-        let data = Data("""
+        // Palta Chimpy, campagne chi4.
+        let collection = try CardArtGateway.decode(Data("""
         {"attributes": [{"trait_type": "Background", "value": "pink"}, {"trait_type": "Headwear", "value": "stellar_cap"}],
          "image": "https://ipfs.io/ipfs/bafybeihen2ofzjprjcbpw7aopvcbcxg7opeugdoebix4rsa3b3xh3fqwve/7.png",
          "name": "Palta Chimpy #7"}
-        """.utf8)
-        let metadata = try CardArtGateway.decode(data)
-        #expect(metadata.name == "Palta Chimpy #7")
-        #expect(metadata.design == nil)
-        #expect(metadata.backImage == nil)
-        #expect(metadata.attributes["Background"] == "pink")
-    }
+        """.utf8))
+        #expect(collection.name == "Palta Chimpy #7")
+        #expect(collection.design == nil)
+        #expect(collection.backImage == nil)
+        #expect(collection.attributes["Background"] == "pink")
 
-    @Test("Des métadonnées illisibles sont une erreur, jamais un dessin vide")
-    func decodeRefuses() {
+        let numeric = try CardArtGateway.decode(Data(#"{"attributes":[{"trait_type":"Code","value":12},{"value":"orphan"},{"trait_type":"X","value":{"a":1}}]}"#.utf8))
+        #expect(numeric.attributes == ["Code": "12"])
+
         #expect(throws: CardArtError.malformedMetadata) { try CardArtGateway.decode(Data("[1,2]".utf8)) }
-    }
-
-    @Test("Un attribut qui n'est pas du texte est lu quand même (nombre), les autres sont ignorés")
-    func decodeAttributes() throws {
-        let data = Data(#"{"attributes":[{"trait_type":"Code","value":12},{"value":"orphan"},{"trait_type":"X","value":{"a":1}}]}"#.utf8)
-        let metadata = try CardArtGateway.decode(data)
-        #expect(metadata.attributes == ["Code": "12"])
     }
 
     // MARK: Forme
@@ -109,51 +95,37 @@ struct CardArtTests {
         }
     }
 
-    @Test("Le fond du dessin est relevé sur ses bords, pas sur le personnage au milieu")
+    @Test("Le fond du dessin est relevé sur ses bords : ni le personnage au milieu, ni des traits de motif ; une image trop petite : pas de couleur")
     func backgroundColor() throws {
         // Le brun des cartes OG, à peu près.
         let taupe = UIColor(red: 0.42, green: 0.37, blue: 0.31, alpha: 1)
-        let found = try #require(CardArtGateway.backgroundColor(of: drawing(background: taupe, subject: .black)))
-        var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
-        found.getRed(&r, green: &g, blue: &b, alpha: &a)
-        #expect(abs(r - 0.42) < 0.02 && abs(g - 0.37) < 0.02 && abs(b - 0.31) < 0.02)
-    }
+        func channels(_ color: UIColor) -> (r: CGFloat, g: CGFloat, b: CGFloat) {
+            var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+            color.getRed(&r, green: &g, blue: &b, alpha: &a)
+            return (r, g, b)
+        }
 
-    @Test("Des traits de motif sur le fond ne changent pas la couleur relevée")
-    func backgroundIgnoresPattern() throws {
-        let taupe = UIColor(red: 0.42, green: 0.37, blue: 0.31, alpha: 1)
+        let found = channels(try #require(CardArtGateway.backgroundColor(of: drawing(background: taupe, subject: .black))))
+        #expect(abs(found.r - 0.42) < 0.02 && abs(found.g - 0.37) < 0.02 && abs(found.b - 0.31) < 0.02)
+
+        // Quelques traits plus sombres, comme le motif imprimé sur une vraie carte : le fond l'emporte, les traits sont minoritaires.
         let size = CGSize(width: 200, height: 126)
         let patterned = UIGraphicsImageRenderer(size: size).image { context in
             taupe.setFill()
             context.fill(CGRect(origin: .zero, size: size))
-            // Quelques traits plus sombres, comme le motif imprimé sur une vraie carte.
             UIColor.black.withAlphaComponent(0.5).setFill()
             for x in stride(from: 0, to: 200, by: 24) {
                 context.fill(CGRect(x: x, y: 0, width: 3, height: 126))
             }
         }
-        let found = try #require(CardArtGateway.backgroundColor(of: patterned))
-        var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
-        found.getRed(&r, green: &g, blue: &b, alpha: &a)
-        #expect(abs(r - 0.42) < 0.06 && abs(g - 0.37) < 0.06 && abs(b - 0.31) < 0.06,
-                "Le fond l'emporte : les traits sont minoritaires")
-    }
+        let striped = channels(try #require(CardArtGateway.backgroundColor(of: patterned)))
+        #expect(abs(striped.r - 0.42) < 0.06 && abs(striped.g - 0.37) < 0.06 && abs(striped.b - 0.31) < 0.06)
 
-    @Test("Image trop petite pour être échantillonnée : pas de couleur, le bandeau garde celle de la carte")
-    func backgroundRefuses() {
-        #expect(CardArtGateway.backgroundColor(of: drawing(background: .brown, subject: .black), side: 2) == nil)
+        #expect(CardArtGateway.backgroundColor(of: drawing(background: .brown, subject: .black), side: 2) == nil,
+                "Trop petite pour être échantillonnée : le bandeau garde la couleur de la carte")
     }
 
     // MARK: Lecture complète
-
-    /// Une fausse passerelle : chaque adresse rend ce qu'on lui a donné.
-    struct FakeFetcher: CardArtFetching {
-        let files: [String: Data]
-        func data(from url: URL) async throws -> Data {
-            guard let found = files[url.absoluteString] else { throw StellarError.rpc("404") }
-            return found
-        }
-    }
 
     @Test("Le bandeau d'un tiroir : le fond du dessin quand il est affiché, la couleur de la carte sinon")
     @MainActor

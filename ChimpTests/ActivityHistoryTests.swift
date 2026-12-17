@@ -8,13 +8,13 @@ import Testing
 /// `addrTopic` du terminal) ; événements réels lus sur testnet le 2026-09-30 ; `card_added` : événement rendu par la
 /// simulation de `add_card` sur le Main account `CCDO6J…DDYB` (rien d'envoyé).
 struct ActivityHistoryTests {
-    static let account = "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"
+    static let account = Fixture.account
     static let pocket = "CCGYGX2HBP464WZWXHHFOMS25CMIBKH3PUKOKRESOM3Z2W4UJRLLJ72Q"
     static let admin = "GBLWPGXVH47YGMODIUHZJ7FETRISFU3TB7JGADTRIMU36OLWJ7PYEZ6M"
-    static let xlmSAC = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
-    static let usdcSAC = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
+    static let xlmSAC = Fixture.xlmSAC
+    static let usdcSAC = Fixture.usdcSAC
     static let assets: [(code: String, contract: String)] = [("XLM", xlmSAC), ("USDC", usdcSAC)]
-    static let assetMap = ["CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC": "XLM", "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA": "USDC"]
+    static let assetMap = [xlmSAC: "XLM", usdcSAC: "USDC"]
 
     static let transferTopic = "AAAADwAAAAh0cmFuc2Zlcg=="
     static let accountTopic = "AAAAEgAAAAGG7yf2cZ81ZB/ZbEEJCf9nNzDsFZZDPxZBRNkhrPbokQ=="
@@ -67,40 +67,21 @@ struct ActivityHistoryTests {
         )
     }
 
-    // MARK: Classement (classifyTransfer, chain-history.test.ts)
-
-    @Test("classifyTransfer : « falls back to plain payments » (envoyé, reçu), plus Move et carte ajoutée")
-    func classification() {
-        let drawers: Set<String> = [Self.account, Self.pocket]
-        #expect(Self.record("a", from: Self.account, to: Self.admin).kind(drawers: drawers) == .sent)
-        #expect(Self.record("b", from: Self.admin, to: Self.account).kind(drawers: drawers) == .received)
-        #expect(Self.record("c", from: Self.account, to: Self.pocket).kind(drawers: drawers) == .moved)
-        #expect(Self.record("d", from: Self.pocket, to: Self.account).kind(drawers: drawers) == .moved)
-        #expect(Self.record("e", from: Self.admin, to: "GOTHER").kind(drawers: drawers) == nil)
-        var card = Self.record("f")
-        card.event = .cardAdded
-        #expect(card.kind(drawers: drawers) == .cardAdded)
-    }
-
     // MARK: Requête
 
-    @Test("Sujets identiques à symTopic et addrTopic du terminal (SDK JS 17.0.1)")
-    func topics() throws {
+    @Test("La requête : sujets identiques à symTopic et addrTopic du terminal (SDK JS 17.0.1), filtres par tiroir, au plus 5 par requête")
+    func query() throws {
         #expect(ChainActivityHistory.transferTopic == Self.transferTopic)
         #expect(ChainActivityHistory.cardAddedTopic == Self.cardAddedTopic)
         #expect(ChainActivityHistory.addCardTopic == Self.addCardTopic)
         #expect(try ChainActivityHistory.addressTopic(Self.account) == Self.accountTopic)
         #expect(try ChainActivityHistory.addressTopic(Self.pocket) == Self.pocketTopic)
         #expect(try ChainActivityHistory.addressTopic(Self.admin) == Self.adminTopic)
-    }
 
-    @Test("Filtres : expéditeur et destinataire par tiroir, 5 motifs par filtre, card_added, 5 filtres par requête")
-    func filterGroups() throws {
         let two = try ChainActivityHistory.filterGroups(drawers: [Self.account, Self.pocket])
         #expect(two.count == 1)
         #expect(two[0].count == 2)
-        let matchers = two[0][0].topics!.map(\.segmentMatchers)
-        #expect(matchers == [
+        #expect(two[0][0].topics!.map(\.segmentMatchers) == [
             [Self.transferTopic, Self.accountTopic, "*", "*"], [Self.transferTopic, "*", Self.accountTopic, "*"],
             [Self.transferTopic, Self.pocketTopic, "*", "*"], [Self.transferTopic, "*", Self.pocketTopic, "*"],
         ])
@@ -120,18 +101,13 @@ struct ActivityHistoryTests {
         #expect(eleven.flatMap { $0 }.allSatisfy { ($0.topics?.count ?? 0) <= 5 })
     }
 
-    @Test("Fenêtre du RPC dépassée : le plus ancien ledger gardé est lu dans le message réel")
-    func retentionMessage() {
-        let error = StellarError.rpc("-32600: startLedger must be within the ledger range: 4826245 - 4947204")
-        #expect(ChainActivityHistory.oldestRetainedLedger(in: error) == 4_826_245)
-        #expect(ChainActivityHistory.oldestRetainedLedger(in: StellarError.rpc("-32001: request exceeded processing limit threshold")) == nil)
-        #expect(ChainActivityHistory.oldestRetainedLedger(in: CancellationError()) == nil)
-    }
-
     // MARK: Lecture des événements
 
-    @Test("Événement réel : 1000 XLM de l'admin vers le Main account, ledger fermé le 2026-09-29 à 15:12:52 UTC")
-    func realFunding() throws {
+    @Test("Lecture de la chaîne : le vrai financement, l'USDC, les faux paiements ignorés, card_added, le N° du reçu, le classement")
+    func chainReading() throws {
+        let drawers: Set<String> = [Self.account, Self.pocket]
+
+        // Événement réel : 1000 XLM de l'admin vers le Main account, ledger fermé le 2026-09-29 à 15:12:52 UTC.
         let rows = records([Self.funding])
         #expect(rows.count == 1)
         let row = try #require(rows.first)
@@ -144,73 +120,65 @@ struct ActivityHistoryTests {
         #expect(row.amount == 1000)
         #expect(row.at == Date(timeIntervalSince1970: 1_790_694_772))
         #expect(!row.isLocal)
-        #expect(row.kind(drawers: [Self.account, Self.pocket]) == .received)
-    }
+        #expect(row.kind(drawers: drawers) == .received)
 
-    @Test("Montant exact en unités de l'actif, actif d'après le contrat émetteur (USDC)")
-    func usdcAmount() throws {
-        var event = Self.transfer(contract: Self.usdcSAC)
-        event = ChimpDAO.SorobanClient.ContractEvent(
-            id: event.id, contractID: event.contractID, ledger: event.ledger, ledgerClosedAt: event.ledgerClosedAt,
-            transactionHash: event.transactionHash, topics: [Self.transferTopic, Self.pocketTopic, Self.adminTopic, Self.usdcAssetTopic],
-            value: event.value
+        // L'actif vient du contrat émetteur, le montant est exact en unités de l'actif.
+        let usdc = ChimpDAO.SorobanClient.ContractEvent(
+            id: "1-0", contractID: Self.usdcSAC, ledger: 100, ledgerClosedAt: "2026-09-30T10:00:00Z", transactionHash: "h1",
+            topics: [Self.transferTopic, Self.pocketTopic, Self.adminTopic, Self.usdcAssetTopic], value: Self.twoAndAHalf
         )
-        let row = try #require(records([event]).first)
-        #expect(row.assetCode == "USDC")
-        #expect(row.amount == Decimal(string: "2.5"))
-        #expect(row.from == Self.pocket)
-    }
+        let usdcRow = try #require(records([usdc]).first)
+        #expect(usdcRow.assetCode == "USDC")
+        #expect(usdcRow.amount == Decimal(string: "2.5"))
+        #expect(usdcRow.from == Self.pocket)
 
-    @Test("Faux paiement : un « transfer » émis par un autre contrat que les SAC XLM et USDC est ignoré")
-    func unknownContractIgnored() {
+        // Ignorés : un « transfer » d'un autre contrat que les SAC XLM et USDC (faux paiement), une valeur en map
+        // (adresse M, comme le terminal), une transaction déjà connue, aucun tiroir du compte.
         let fake = Self.transfer(contract: "CAOL3K7VQTDZELQMKTAJB3WUQGL5JLXJKZ2Y44F77NH4CZNLW5I755XI", from: Self.adminTopic, to: Self.accountTopic)
         #expect(records([fake]).isEmpty)
-    }
-
-    @Test("Ignorés : valeur en map (adresse M, comme le terminal), transaction déjà connue, aucun tiroir du compte")
-    func ignoredEvents() {
         #expect(records([Self.transfer(value: Self.muxedValue)]).isEmpty)
         #expect(records([Self.funding], known: [Self.funding.transactionHash]).isEmpty)
         #expect(records([Self.transfer(from: Self.adminTopic, to: Self.adminTopic)]).isEmpty)
-    }
 
-    @Test("card_added (ou add_card) du Main account : clé de la carte ; émis par un autre contrat : ignoré")
-    func cardAdded() throws {
-        let event = ChimpDAO.SorobanClient.ContractEvent(
+        // card_added du Main account : la clé de la carte ; le nouveau contrat de compte l'appelle add_card ; émis par un autre contrat : ignoré.
+        let added = ChimpDAO.SorobanClient.ContractEvent(
             id: "2-0", contractID: Self.account, ledger: 200, ledgerClosedAt: "2026-09-30T11:00:00Z", transactionHash: "hc",
             topics: [Self.cardAddedTopic], value: Self.cardAddedValue
         )
-        let row = try #require(records([event]).first)
-        #expect(row.event == .cardAdded)
-        // Nouveau contrat de compte : le même événement s'appelle `add_card`.
+        let card = try #require(records([added]).first)
+        #expect(card.event == .cardAdded)
+        #expect(card.cardKey == Self.cardAddedKey)
+        #expect(card.from == Self.account)
+        #expect(card.amount == nil)
+        #expect(card.kind(drawers: drawers) == .cardAdded)
         let renamed = ChimpDAO.SorobanClient.ContractEvent(
             id: "2-1", contractID: Self.account, ledger: 201, ledgerClosedAt: "2026-09-30T11:00:00Z", transactionHash: "hc2",
             topics: [Self.addCardTopic], value: Self.cardAddedValue
         )
         #expect(try #require(records([renamed]).first).cardKey == Self.cardAddedKey)
-        #expect(row.cardKey == Self.cardAddedKey)
-        #expect(row.from == Self.account)
-        #expect(row.amount == nil)
         let elsewhere = ChimpDAO.SorobanClient.ContractEvent(
             id: "3-0", contractID: Self.pocket, ledger: 200, ledgerClosedAt: "2026-09-30T11:00:00Z", transactionHash: "hd",
             topics: [Self.cardAddedTopic], value: Self.cardAddedValue
         )
         #expect(records([elsewhere]).isEmpty)
-    }
 
-    @Test("N° du reçu : le ledger ; une ligne du téléphone le reçoit quand la chaîne montre sa transaction")
-    func ledgers() throws {
-        let row = try #require(records([Self.funding]).first)
+        // N° du reçu : le ledger ; une ligne du téléphone le reçoit quand la chaîne montre sa transaction.
         #expect(row.ledger == 4_934_237)
         let local = Self.record("stellar:\(Self.funding.transactionHash)", hash: Self.funding.transactionHash, isLocal: true)
         #expect(local.ledger == nil)
-        let filled = ChainActivityHistory.withLedgers([local, Self.record("other")], from: [Self.funding])
-        #expect(filled.map(\.ledger) == [4_934_237, nil])
+        #expect(ChainActivityHistory.withLedgers([local, Self.record("other")], from: [Self.funding]).map(\.ledger) == [4_934_237, nil])
+
+        // Classement : envoyé, reçu, Move dans les deux sens, étranger, carte ajoutée.
+        #expect(Self.record("a", from: Self.account, to: Self.admin).kind(drawers: drawers) == .sent)
+        #expect(Self.record("b", from: Self.admin, to: Self.account).kind(drawers: drawers) == .received)
+        #expect(Self.record("c", from: Self.account, to: Self.pocket).kind(drawers: drawers) == .moved)
+        #expect(Self.record("d", from: Self.pocket, to: Self.account).kind(drawers: drawers) == .moved)
+        #expect(Self.record("e", from: Self.admin, to: "GOTHER").kind(drawers: drawers) == nil)
     }
 
     // MARK: Stockage (lib/history.ts)
 
-    @Test("mergeRecords : une ligne par identifiant, la plus récente d'abord, 200 au plus")
+    @Test("Une ligne par identifiant, la plus récente d'abord, 200 au plus ; la ligne écrite par le téléphone remplace celle de la chaîne")
     func merging() {
         let merged = ActivityLog.merging([Self.record("a", at: 1)], [Self.record("a", at: 9), Self.record("b", at: 5)])
         #expect(merged.map(\.id) == ["a", "b"])
@@ -220,10 +188,7 @@ struct ActivityHistoryTests {
         #expect(capped.count == 200)
         #expect(capped.first?.id == "r249")
         #expect(capped.last?.id == "r50")
-    }
 
-    @Test("Une ligne écrite par le téléphone remplace celle de la chaîne pour la même transaction")
-    func localIsAuthoritative() {
         let chain = Self.record("stellar:h1:1-0", hash: "h1", to: Self.admin)
         let local = Self.record("stellar:h1", hash: "h1", to: "MAQAA5L65LSYH7CQ3VTJ7F3HHLGCL3DSLAR2Y47263D56MNNGHSQSAAAAAAAAAAE2LP26", isLocal: true)
         let rows = ActivityLog.recordingLocal(local, into: [chain, Self.record("other")])
@@ -231,24 +196,21 @@ struct ActivityHistoryTests {
         #expect(rows.first { $0.hash == "h1" }?.isLocal == true)
     }
 
-    @Test("recordPayment : envoi confirmé écrit par le téléphone, rangé avec son compte, adresse exacte gardée (M)")
-    func recordedPayment() {
+    @Test("Un envoi confirmé est rangé avec son compte (adresse M exacte), relu à l'identique du fichier ; un fichier illisible est mis de côté")
+    func storage() throws {
         let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet)
         let m = "MAQAA5L65LSYH7CQ3VTJ7F3HHLGCL3DSLAR2Y47263D56MNNGHSQSAAAAAAAAAAE2LP26"
         session.recordActivity(.payment(
             hash: "abc", from: Self.pocket, to: m, assetCode: "USDC", amount: Decimal(string: "2.5")!, at: Date(timeIntervalSince1970: 5)
         ), account: Self.account)
-        let rows = session.activity.activity(of: Self.account).records
-        #expect(rows == [ActivityRecord(
+        let sent = session.activity.activity(of: Self.account).records
+        #expect(sent == [ActivityRecord(
             id: "stellar:abc", event: .transfer, hash: "abc", from: Self.pocket, to: m, assetCode: "USDC",
             amount: Decimal(string: "2.5")!, at: Date(timeIntervalSince1970: 5), isLocal: true
         )])
-        #expect(rows.first?.kind(drawers: [Self.account, Self.pocket]) == .sent)
+        #expect(sent.first?.kind(drawers: [Self.account, Self.pocket]) == .sent)
         #expect(session.activity.activity(of: Self.pocket).records.isEmpty)
-    }
 
-    @Test("Fichier : relu à l'identique, rangé par compte ; fichier illisible mis de côté")
-    func fileStore() throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try FileActivityStore(network: .testnet, directory: directory)
@@ -304,8 +266,8 @@ struct ActivityHistoryTests {
         #expect(result.coverage == ActivityCoverage(addresses: [Self.account, Self.pocket].sorted(), fromLedger: 80_001, toLedger: 200_000))
     }
 
-    @Test("Lecture suivante : seulement les ledgers nouveaux, même avec une vieille ligne de la chaîne sans ledger ; une transaction déjà connue n'est pas relue")
-    func incrementalSync() async throws {
+    @Test("Lecture suivante : seulement les ledgers nouveaux, une transaction déjà connue n'est pas relue ; une carte de plus : toute la fenêtre")
+    func nextSync() async throws {
         let source = FakeEventSource(latest: 200_050, events: [
             Self.transfer(id: "a", ledger: 200_010, hash: "ha"),
             Self.transfer(id: "b", ledger: 200_020, hash: "hb"),
@@ -324,17 +286,14 @@ struct ActivityHistoryTests {
         #expect(result.records.map(\.id).sorted() == ["stellar:ha", "stellar:hb:b", "stellar:old:x"])
         #expect(result.coverage?.fromLedger == 80_001)
         #expect(result.coverage?.toLedger == 200_050)
-    }
 
-    @Test("Une carte de plus sur le compte : toute la fenêtre est relue")
-    func newDrawerResets() async throws {
-        let source = FakeEventSource(latest: 200_050, events: [])
-        let before = AccountActivity(records: [], coverage: ActivityCoverage(addresses: [Self.account], fromLedger: 80_001, toLedger: 200_000))
-        _ = try await ChainActivityHistory(source: source, assets: Self.assets).sync(
-            account: Self.account, drawers: [Self.pocket], activity: before
+        let widened = FakeEventSource(latest: 200_050, events: [])
+        let oneDrawer = AccountActivity(records: [], coverage: ActivityCoverage(addresses: [Self.account], fromLedger: 80_001, toLedger: 200_000))
+        _ = try await ChainActivityHistory(source: widened, assets: Self.assets).sync(
+            account: Self.account, drawers: [Self.pocket], activity: oneDrawer
         ) { _ in }
-        #expect(source.requests.count == 12)
-        #expect(source.requests.first?.end == 200_050)
+        #expect(widened.requests.count == 12)
+        #expect(widened.requests.first?.end == 200_050)
     }
 
     @Test("Requête refusée par le RPC : retentée (pauses de 1 s puis 2 s), puis la lecture continue")
@@ -375,8 +334,14 @@ struct ActivityHistoryTests {
         #expect(resumed.coverage?.fromLedger == 80_001)
     }
 
-    @Test("Fenêtre du RPC plus courte que 7 jours : on repart du plus ancien ledger gardé, sans erreur")
-    func retentionMoved() async throws {
+    @Test("Fenêtre du RPC plus courte que 7 jours : le plus ancien ledger gardé est lu dans le message réel, on repart de là sans erreur")
+    func shortWindow() async throws {
+        // Message rendu par le vrai RPC de testnet.
+        let message = StellarError.rpc("-32600: startLedger must be within the ledger range: 4826245 - 4947204")
+        #expect(ChainActivityHistory.oldestRetainedLedger(in: message) == 4_826_245)
+        #expect(ChainActivityHistory.oldestRetainedLedger(in: StellarError.rpc("-32001: request exceeded processing limit threshold")) == nil)
+        #expect(ChainActivityHistory.oldestRetainedLedger(in: CancellationError()) == nil)
+
         let source = FakeEventSource(latest: 200_000, events: [])
         source.oldest = 175_000
         let result = try await ChainActivityHistory(source: source, assets: Self.assets).sync(

@@ -14,7 +14,7 @@ struct EasterEggTests {
         paris.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour, minute: minute))!
     }
 
-    @Test("J1 : 7 taps en moins de 3 s ; 6 taps, ou 7 trop lents, ne suffisent pas")
+    @Test("J1 : 7 taps en moins de 3 s ; 6 taps, ou 7 trop lents, ne suffisent pas, seuls les 7 derniers comptent")
     func bananaTaps() {
         let start = Date(timeIntervalSince1970: 1_000)
         let quick = (0..<7).map { start.addingTimeInterval(Double($0) * 0.4) }
@@ -25,17 +25,14 @@ struct EasterEggTests {
         #expect(EasterEggRules.isBananaMode([start.addingTimeInterval(-60)] + quick), "Seuls les 7 derniers comptent")
     }
 
-    @Test("J2 : seulement entre 3 h 00 et 3 h 59")
-    func nightOwlHour() {
+    @Test("J2 : seulement entre 3 h 00 et 3 h 59, une fois par nuit, de nouveau la nuit suivante, jamais sans préférences (catalogue)")
+    func nightOwl() {
         #expect(EasterEggRules.isNightOwlHour(date(12, 3, 0), calendar: paris))
         #expect(EasterEggRules.isNightOwlHour(date(12, 3, 59), calendar: paris))
         #expect(!EasterEggRules.isNightOwlHour(date(12, 2, 59), calendar: paris))
         #expect(!EasterEggRules.isNightOwlHour(date(12, 4, 0), calendar: paris))
         #expect(!EasterEggRules.isNightOwlHour(date(12, 15, 30), calendar: paris))
-    }
 
-    @Test("J2 : une fois par nuit ; la nuit suivante, de nouveau")
-    func nightOwlOncePerNight() {
         let preferences = AppPreferences(store: InMemoryPreferencesStore())
         let model = WalletViewModel(dataSource: MockWalletDataSource(), preferences: preferences)
         model.openedAt(date(12, 15), calendar: paris)
@@ -52,45 +49,24 @@ struct EasterEggTests {
         #expect(catalog.celebration == nil, "Sans préférences (catalogue) : rien")
     }
 
-    @Test("J3 : passer de moins de 1 000 $ à 1 000 $ ou plus ; jamais sans lecture d'avant, ni en redescendant")
-    func crossing() {
+    @Test("J3 : passer de moins de 1 000 $ à 1 000 $ ou plus, en dollars quelle que soit la devise affichée ; une seule fête par compte, gardée d'un lancement à l'autre")
+    func thousandaire() async {
         #expect(EasterEggRules.crossesThousand(from: 999.99, to: 1_000))
         #expect(EasterEggRules.crossesThousand(from: 10, to: 5_000))
         #expect(!EasterEggRules.crossesThousand(from: nil, to: 5_000), "Première lecture : rien n'a été franchi")
         #expect(!EasterEggRules.crossesThousand(from: 1_200, to: 1_500))
         #expect(!EasterEggRules.crossesThousand(from: 1_200, to: 800))
         #expect(!EasterEggRules.crossesThousand(from: 800, to: nil))
-    }
 
-    @Test("J3 : le total se compte en dollars, quelle que soit la devise affichée ; pas de total sans tous les prix")
-    func usdTotal() {
-        func snapshot(xlm: Decimal, prices: [String: Decimal], currency: DisplayCurrency = .eur) -> WalletSnapshot {
+        func snapshot(xlm: Decimal, prices: [String: Decimal]) -> WalletSnapshot {
             WalletSnapshot(
-                currency: currency, main: DrawerBalance(assets: [AssetAmount(code: "XLM", amount: xlm), AssetAmount(code: "USDC", amount: 100)]),
+                currency: .eur, main: DrawerBalance(assets: [AssetAmount(code: "XLM", amount: xlm), AssetAmount(code: "USDC", amount: 100)]),
                 cards: [], weeklyChange: nil, usdPrices: prices, fetchedAt: .now
             )
         }
         #expect(EasterEggRules.usdTotal(snapshot(xlm: 3_000, prices: ["XLM": Decimal(string: "0.3")!, "USDC": 1, "EUR": Decimal(string: "1.1")!])) == 1_000)
-        #expect(EasterEggRules.usdTotal(snapshot(xlm: 3_000, prices: ["USDC": 1])) == nil)
-    }
+        #expect(EasterEggRules.usdTotal(snapshot(xlm: 3_000, prices: ["USDC": 1])) == nil, "Pas de total sans tous les prix")
 
-    /// Un compte dont les lectures se suivent.
-    private final class Readings: WalletDataSource {
-        var totals: [Decimal]
-        var accountAddress: String? = "CMAIN"
-        var firstName: String? { "Barth" }
-        init(_ totals: [Decimal]) { self.totals = totals }
-        func fetchWallet() async throws -> WalletSnapshot {
-            let usdc = totals.removeFirst()
-            return WalletSnapshot(
-                currency: .usd, main: DrawerBalance(assets: [AssetAmount(code: "USDC", amount: usdc)]), cards: [],
-                weeklyChange: nil, usdPrices: ["USDC": 1], fetchedAt: .now
-            )
-        }
-    }
-
-    @Test("J3 dans le Wallet : une seule fête par compte, gardée d'un lancement à l'autre")
-    func thousandaireOncePerAccount() async {
         let store = InMemoryPreferencesStore()
         let preferences = AppPreferences(store: store)
         let source = Readings([800, 1_200, 700, 1_500])
@@ -111,5 +87,20 @@ struct EasterEggTests {
         await second.refresh()
         await second.refresh()
         #expect(second.celebration == .thousandaire, "Un autre compte a sa propre fête")
+    }
+
+    /// Un compte dont les lectures se suivent.
+    private final class Readings: WalletDataSource {
+        var totals: [Decimal]
+        var accountAddress: String? = "CMAIN"
+        var firstName: String? { "Barth" }
+        init(_ totals: [Decimal]) { self.totals = totals }
+        func fetchWallet() async throws -> WalletSnapshot {
+            let usdc = totals.removeFirst()
+            return WalletSnapshot(
+                currency: .usd, main: DrawerBalance(assets: [AssetAmount(code: "USDC", amount: usdc)]), cards: [],
+                weeklyChange: nil, usdPrices: ["USDC": 1], fetchedAt: .now
+            )
+        }
     }
 }

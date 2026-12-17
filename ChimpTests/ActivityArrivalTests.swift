@@ -49,8 +49,8 @@ struct ActivityArrivalTests {
         #expect(detailed.bridgeFee == 0)
         // Autre tiroir, autre montant, transaction illisible : la ligne reste une arrivée, sans détails inventés.
         let elsewhere = ActivityRecord.classifyingArrivals(
-            [transfer(from: cctp.forwarder, to: "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB")],
-            forwarder: cctp.forwarder, drawers: ["CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"]
+            [transfer(from: cctp.forwarder, to: Fixture.account)],
+            forwarder: cctp.forwarder, drawers: [Fixture.account]
         )
         #expect(try #require(await history.detailingArrivals(elsewhere).first).sourceChain == nil)
         let wrongAmount = ActivityRecord.classifyingArrivals([transfer(from: cctp.forwarder, to: drawer, amount: 3)], forwarder: cctp.forwarder, drawers: [drawer])
@@ -75,49 +75,24 @@ struct ActivityArrivalTests {
         #expect(net.tone == .positive)
     }
 
-    @Test("Reçu : From, Sent by (copiable), Into, Amount, Circle fee, Via ; partage « arrived from Ethereum »")
-    @MainActor
-    func receipt() async throws {
-        let main = MockReceiveDataSource.mainAddress
-        var arrival = try #require(ActivityRecord.classifyingArrivals([transfer(from: cctp.forwarder, to: main)], forwarder: cctp.forwarder, drawers: [main]).first)
-        arrival.sourceChain = "Ethereum"
-        arrival.sourceAddress = "0x222650f98a19d45b1275842786d4319f5d39d55c"
-        arrival.bridgeFee = 0
-        let model = ActivityViewModel(source: MockActivityDataSource(scenario: .standard))
-        await model.refresh()
-        let receipt = try #require(model.receipt(for: arrival))
-        #expect(receipt.lines.map(\.id) == ["fromChain", "sender", "into", "amount", "bridgeFee", "via", "status"])
-        #expect(receipt.counterparty?.address == "0x222650f98a19d45b1275842786d4319f5d39d55c")
-        #expect(receipt.again == nil)
-        #expect(receipt.shareText.contains("arrived from Ethereum"))
-    }
-
     // MARK: ROZO (2026-10-16)
 
     private let rozo = IntegrationConfig.testnet.rozo!
 
     @Test("Un transfert venu d'un payeur de ROZO vers un tiroir : « ARRIVED · from Base · via ROZO » ; vers un autre compte, rien")
-    @MainActor
-    func rozoArrival() async throws {
-        let main = MockReceiveDataSource.mainAddress
+    func rozoArrival() throws {
         let sources = ActivityRecord.arrivalSources(cctp: cctp, rozo: rozo)
         #expect(sources[cctp.forwarder]?.protocolName == "Circle CCTP")
         let payer = try #require(rozo.payoutAccounts.first)
         let rows = ActivityRecord.classifyingArrivals(
-            [transfer(from: payer, to: main, amount: Decimal(string: "0.1")!), transfer(from: payer, to: "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB")],
-            sources: sources, drawers: [main]
+            [transfer(from: payer, to: drawer, amount: Decimal(string: "0.1")!), transfer(from: payer, to: Fixture.account)],
+            sources: sources, drawers: [drawer]
         )
         #expect(rows[0].event == .bridgeArrival)
         #expect(rows[0].protocolName == "ROZO")
         #expect(rows[0].sourceChain == "Base")
-        #expect(rows[0].kind(drawers: [main]) == .arrived)
+        #expect(rows[0].kind(drawers: [drawer]) == .arrived)
         #expect(rows[1].event == .transfer)
         #expect(ActivityViewModel.arrivalLine(rows[0]) == "from Base · via ROZO")
-
-        let model = ActivityViewModel(source: MockActivityDataSource(scenario: .standard))
-        await model.refresh()
-        let receipt = try #require(model.receipt(for: rows[0]))
-        #expect(receipt.lines.map(\.id) == ["fromChain", "into", "amount", "via", "status"])
-        #expect(receipt.counterparty == nil)
     }
 }

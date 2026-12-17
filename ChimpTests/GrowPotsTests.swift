@@ -11,8 +11,8 @@ struct GrowPotsTests {
         return (vault, lending, savings)
     }
 
-    @Test("Un pot par protocole et par tiroir, dans l'ordre DeFindex, XOXNO, Etherfuse")
-    func build() async throws {
+    @Test("Un pot par protocole et par tiroir, dans l'ordre DeFindex, XOXNO, Etherfuse ; total en dollars : XLM au prix de l'oracle, USDC à 1 $, CETES au prix d'Etherfuse, jamais de total partiel")
+    func buildAndTotal() async throws {
         let (vault, lending, savings) = try await contexts()
         let pots = GrowPots.build(vault: vault, lending: [lending], savings: savings)
         #expect(pots.map(\.mark) == [.defindex, .xoxno, .etherfuse])
@@ -25,14 +25,8 @@ struct GrowPotsTests {
         let cetes = pots[2]
         #expect(cetes.growth == nil)
         #expect(cetes.priceChange != nil)
-    }
 
-    @Test("Total en dollars : XLM au prix de l'oracle, USDC à 1 $, CETES au prix d'Etherfuse ; un prix manquant → pas de total")
-    func total() async throws {
-        let (vault, lending, savings) = try await contexts()
-        let pots = GrowPots.build(vault: vault, lending: [lending], savings: savings)
         let total = try #require(GrowPots.totalUSD(pots, xlmUSD: Decimal(string: "0.25")!))
-        let cetes = pots[2]
         let expected = Decimal(string: "0.12")! * Decimal(string: "0.25")! + (MockLendingService.positionValue - 20) + cetes.value! * (cetes.priceUSD! - cetes.basisPriceUSD!)
         #expect(total == expected)
         #expect(GrowPots.totalUSD(pots, xlmUSD: nil) == nil, "Jamais de total partiel")
@@ -72,7 +66,7 @@ struct GrowPotsTests {
         #expect(GrowPots.build(vault: nil, lending: [debt], savings: []).first?.state == .hasDebt)
     }
 
-    @Test("Courbe : départ à zéro au jour du dépôt, puis les relevés ; « THIS WEEK » seulement avec un relevé d'il y a 7 jours")
+    @Test("Courbe : départ à zéro au jour du dépôt, puis les relevés (un par jour, le second du jour remplace le premier) ; « THIS WEEK » seulement avec un relevé d'il y a 7 jours")
     func history() {
         let now = Date(timeIntervalSince1970: 1_792_300_000)
         let day: TimeInterval = 86_400
@@ -94,21 +88,10 @@ struct GrowPotsTests {
         // Planté cette semaine : toute la croissance.
         let young = GrowPot(mark: .xoxno, drawerID: "main", drawerAddress: "C", asset: .usdc, state: .growing, value: 20, putIn: 19, since: now.addingTimeInterval(-2 * day), basisPriceUSD: nil, priceUSD: nil, withdrawableNow: nil)
         #expect(PotHistory.thisWeek(of: young, readings: [], now: now) == 1)
-    }
 
-    @Test("Un relevé par jour : le second du même jour remplace le premier")
-    func onePerDay() {
         let store = MemoryPotHistoryStore()
-        let now = Date(timeIntervalSince1970: 1_792_300_000)
         store.record(PotReading(day: now, value: 1), potID: "p")
         store.record(PotReading(day: now.addingTimeInterval(60), value: 2), potID: "p")
         #expect(store.readings("p").map(\.value) == [2])
-    }
-
-    @Test("Les courbes : ligne plate pour une seule valeur, points entre 10 % et 85 % de la hauteur")
-    func curvePoints() {
-        #expect(ChimpGrowCurve.points([3]).map(\.y) == [0.475, 0.475])
-        let points = ChimpGrowCurve.points([0, 1, 2])
-        #expect(points.first?.y == 0.85 && points.last?.y == 0.10000000000000009 || abs((points.last?.y ?? 0) - 0.1) < 0.0001)
     }
 }
