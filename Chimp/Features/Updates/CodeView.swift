@@ -22,17 +22,23 @@ struct CodeView: View {
 
     private var row: UpdatesModel.Row? { updates.rows.first { $0.address == address } }
 
+    /// Relit chaque contrat, puis ce que ce wallet doit encore (son apply).
+    private func reload() async {
+        await refresh()
+        await updates.readOwedApply(address)
+    }
+
     var body: some View {
         Group {
             if let flow { page.updateSigningSheets(flow) } else { page }
         }
         .blocksSwipeBack(flow?.blocksLeaving == true)
         .toolbar(.hidden, for: .navigationBar)
-        .task { await refresh() }
+        .task { await reload() }
         .onChange(of: flow?.screen) { _, screen in
             guard case .done = screen else { return }
             Task {
-                await refresh()
+                await reload()
                 flow = nil
             }
         }
@@ -116,7 +122,7 @@ struct CodeView: View {
                     } catch {
                         applyFailure = error.technicalDetails
                     }
-                    await refresh()
+                    await reload()
                     isApplying = false
                 }
             }
@@ -137,7 +143,7 @@ struct CodeView: View {
             VStack(alignment: .leading, spacing: ChimpSpacing.xs) {
                 ChimpFieldMessage(text: "Couldn't read this code.", kind: .error)
                 ChimpTechnicalDetails(details: details)
-                ChimpButton("Try again", kind: .link) { Task { await refresh() } }
+                ChimpButton("Try again", kind: .link) { Task { await reload() } }
             }
             .padding(.top, ChimpSpacing.l)
         case .loaded:

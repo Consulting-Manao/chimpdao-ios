@@ -82,6 +82,8 @@ struct UpdatesFlowTests {
         service.failsApply = true
         let model = UpdatesModel(session: session(), service: service)
         await model.refresh(cards: cards)
+        await model.readOwedApply(Self.bananaPocket)
+        await model.readOwedApply(Self.leafPocket)
         #expect(model.rows[1].status == .upToDate(hash: MockUpdatesService.headHash))
         #expect(model.rows[1].owesApply == true)
         #expect(model.rows[2].owesApply == false, "Rien de dû : rien de proposé")
@@ -90,11 +92,13 @@ struct UpdatesFlowTests {
         await #expect(throws: UpdateError.applyOwed(transactionHash: nil)) { try await model.finishApply(model.rows[1]) }
         let relaunched = UpdatesModel(session: session(), service: service)
         await relaunched.refresh(cards: cards)
+        await relaunched.readOwedApply(Self.bananaPocket)
         #expect(relaunched.rows[1].owesApply == true, "Toujours proposé après un relancement")
 
         service.failsApply = false
         try await relaunched.finishApply(relaunched.rows[1])
         await relaunched.refresh(cards: cards)
+        await relaunched.readOwedApply(Self.bananaPocket)
         #expect(relaunched.rows[1].owesApply == false)
         #expect(service.sendCount == 0, "Sans carte : rien n'est signé")
 
@@ -102,6 +106,7 @@ struct UpdatesFlowTests {
         behind.owedApplies = [Self.bananaPocket]
         let outdated = UpdatesModel(session: session(), service: behind)
         await outdated.refresh(cards: cards)
+        await outdated.readOwedApply(Self.bananaPocket)
         #expect(outdated.rows[1].target != nil)
         #expect(outdated.rows[1].owesApply == nil, "Jamais sur un code plus ancien : l'apply le figerait sur une tête que la carte n'a pas acceptée")
     }

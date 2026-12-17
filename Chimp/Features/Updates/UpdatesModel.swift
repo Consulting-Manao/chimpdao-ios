@@ -18,7 +18,7 @@ final class UpdatesModel {
         /// La tête de la flotte pour ce contrat.
         var head: String?
         /// Le wallet d'une carte, à jour, doit encore son `apply_upgrade_policy` (CLIENT-INTEGRATION §6.7) : « Check again »
-        /// le paie, sans carte. `nil` : pas lu (ou lecture ratée).
+        /// le paie, sans carte. `nil` : pas lu (`readOwedApply`), ou lecture ratée.
         var owesApply: Bool?
 
         var id: String { address }
@@ -143,16 +143,17 @@ final class UpdatesModel {
         } catch {
             guard this == reading else { return }
             phase = .failed(details: error.technicalDetails)
-            return
         }
-        // Seulement un wallet qui fait tourner la tête : sur un code plus ancien, l'apply le figerait sur une tête que sa
-        // carte n'a pas acceptée.
-        for row in rows where !row.isAccount {
-            guard case .upToDate = row.status else { continue }
-            let owes = try? await service.owesPolicyApply(row.address)
-            guard this == reading, let index = rows.firstIndex(where: { $0.address == row.address }) else { return }
-            rows[index].owesApply = owes
-        }
+    }
+
+    /// Le wallet de cette carte doit-il encore son apply ? Une simulation, lue pour sa page Code seulement, après
+    /// `refresh`. Seulement un wallet qui fait tourner la tête : sur un code plus ancien, l'apply le figerait sur une tête
+    /// que sa carte n'a pas acceptée.
+    func readOwedApply(_ address: String) async {
+        guard let row = rows.first(where: { $0.address == address }), !row.isAccount, case .upToDate = row.status else { return }
+        let owes = try? await service.owesPolicyApply(address)
+        guard let index = rows.firstIndex(where: { $0.address == address }) else { return }
+        rows[index].owesApply = owes
     }
 
     /// « Check again » sur un wallet qui doit encore son apply : `check` le paie, sans carte ; la ligne se relit ensuite.
