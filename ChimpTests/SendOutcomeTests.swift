@@ -152,7 +152,7 @@ struct SendOutcomeTests {
 
     // MARK: Erreurs avant toute signature
 
-    @Test("Avant l'envoi, rien n'est parti : PIN faux (essais restants, PIN effacé), PIN bloqué, feuille NFC annulée (sans message), carte retirée (Chimpy)")
+    @Test("Avant l'envoi, rien n'est parti : PIN faux (essais restants, PIN effacé), PIN bloqué, carte retirée (Chimpy)")
     func cardRefusals() async {
         let (model, service) = await reviewReady()
         service.nextSignError = ChipError.wrongPIN(retriesLeft: 2)
@@ -166,20 +166,12 @@ struct SendOutcomeTests {
         model.scanCard()
         await eventually { model.pinState == .blocked }
 
-        let (cancelled, cancelledService) = await reviewReady()
-        cancelledService.nextSignError = ChipError.cancelled
-        await signWithPIN(cancelled)
-        await eventually { cancelled.signingStage == .waitingForTap(.tapToSign) && cancelledService.signCount == 1 }
-        #expect(cancelled.tapProblem == nil)
-        for _ in 0..<20 { await Task.yield() }
-        #expect(cancelledService.signCount == 1, "Pas de relance toute seule après une annulation")
-
         let (moved, movedService) = await reviewReady()
         movedService.nextSignError = ChipError.transport("Tag connection lost")
         await signWithPIN(moved)
         await eventually { moved.tapProblem != nil }
         #expect(moved.tapProblem == .card(.cardMoved))
-        #expect(service.submitCount + cancelledService.submitCount + movedService.submitCount == 0)
+        #expect(service.submitCount + movedService.submitCount == 0)
     }
 
     // MARK: Ce qui a été signé

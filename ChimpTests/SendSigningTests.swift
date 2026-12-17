@@ -165,7 +165,8 @@ struct SendSigningTests {
         service.nextSignError = ChipError.cancelled
         model.confirmReview()
         model.pinEntered("1234")
-        await eventually { model.signingStage == .waitingForTap(.tapToSign) }
+        await eventually { model.signingStage == .waitingForTap(.tapToSign) && service.signCount == 1 }
+        for _ in 0..<20 { await Task.yield() }
         #expect(service.signCount == 1, "Pas de nouvelle fenêtre NFC toute seule")
         #expect(model.pin == "1234")
 

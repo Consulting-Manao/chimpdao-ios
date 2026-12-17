@@ -150,6 +150,7 @@ struct VaultFlowTests {
         let quote = try #require(model.currentQuote)
         #expect(quote.all)
         #expect(quote.expected == Decimal(string: "50.12"))
+        #expect(quote.expectedOut?.units == 501_200_000, "Montant 128 bits intact à travers le service")
         #expect(quote.minimum == SwapUnits.amount(fromUnits: Slippage.minimum(of: 501_200_000, basisPoints: 50)))
     }
 

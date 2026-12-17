@@ -202,11 +202,12 @@ struct SwapFlowTests {
         #expect(!model.canReview)
     }
 
-    @Test("Impact de prix au-delà de 5 % : avertissement")
+    @Test("Impact de prix au-delà de 5 % : avertissement ; « Change the amount » (E4i) ramène à la saisie")
     func priceImpactWarning() async {
-        let (model, _) = await model(.bigImpact)
-        await quoted(model, 10)
-        #expect(model.currentQuote?.needsPriceImpactWarning == true)
+        let (model, _) = await reviewReady(.bigImpact, amount: 10)
+        #expect(model.draft?.quote.needsPriceImpactWarning == true)
+        model.changeAmount()
+        #expect(!model.isReviewPresented)
         let (normal, _) = await self.model()
         await quoted(normal, 10)
         #expect(normal.currentQuote?.needsPriceImpactWarning == false)
@@ -279,7 +280,7 @@ struct SwapFlowTests {
         #expect(service.submitCount == 1)
     }
 
-    @Test("E4p · Le prix a bougé à la préparation : rien n'est signé, nouveau devis demandé tout de suite, ancien et nouveau minimum")
+    @Test("E4p · Le prix a bougé à la préparation : rien n'est signé, nouveau devis demandé tout de suite, ancien et nouveau minimum ; impossible, « Try again » le redemande ; « See new price » mène à la vérification complète, jamais à une signature")
     func priceMoved() async throws {
         let (model, service) = await reviewReady(.priceMovesBeforeSigning)
         model.confirmReview()
@@ -290,16 +291,16 @@ struct SwapFlowTests {
         #expect(moved.newDraft?.quote.amountIn == 400)
         #expect(model.stage == .idle)
         #expect(model.preparationIssue == nil)
-        #expect(service.send.signCount == 0)
-    }
 
-    @Test("« See new price » : retour à la vérification complète avec les nouvelles bornes, jamais une signature directe")
-    func seeNewPrice() async throws {
-        let (model, service) = await reviewReady(.priceMovesBeforeSigning)
-        model.confirmReview()
-        await eventually { model.priceMoved?.newDraft != nil }
-        let newDraft = try #require(model.priceMoved?.newDraft)
+        service.quoteScenario = .protocolUnavailable
+        await model.fetchNewPrice()
+        #expect(model.priceMoved?.failed == true && model.priceMoved?.newDraft == nil)
+        model.acceptNewPrice()
+        #expect(model.priceMoved != nil, "Pas de nouveau prix : rien à accepter")
         service.quoteScenario = .normal
+        await model.fetchNewPrice()
+        let newDraft = try #require(model.priceMoved?.newDraft)
+
         model.acceptNewPrice()
         #expect(model.priceMoved == nil)
         #expect(model.draft == newDraft)
@@ -307,22 +308,6 @@ struct SwapFlowTests {
         #expect(model.isReviewPresented)
         #expect(service.prepareCount == 1)
         #expect(service.send.signCount == 0)
-    }
-
-    @Test("E4p · nouveau devis impossible : « Try again » le redemande")
-    func newPriceFails() async throws {
-        let (model, service) = await reviewReady(.priceMovesBeforeSigning)
-        model.confirmReview()
-        await eventually { model.priceMoved?.newDraft != nil }
-        service.quoteScenario = .protocolUnavailable
-        await model.fetchNewPrice()
-        #expect(model.priceMoved?.failed == true)
-        #expect(model.priceMoved?.newDraft == nil)
-        model.acceptNewPrice()
-        #expect(model.priceMoved != nil, "Pas de nouveau prix : rien à accepter")
-        service.quoteScenario = .normal
-        await model.fetchNewPrice()
-        #expect(model.priceMoved?.newDraft != nil)
     }
 
     @Test("E3s · trois tolérances (0,5 %, 1 %, 3 %) avec le minimum de chacune ; taux et soldes après en quantités")
