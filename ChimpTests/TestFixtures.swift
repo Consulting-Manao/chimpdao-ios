@@ -102,14 +102,13 @@ final class FakeInfineon: APDUTransport, @unchecked Sendable {
             verified = false
             return Self.status(0x9000, Data([pinActive ? 0x01 : 0x00, 0x01]))
         }
-        if apdu == Infineon2Go.generateKeyAPDU {
+        switch (bytes[0], bytes[1]) {
+        case (0x00, 0x02):
             if drop == .generateKey { throw ChipError.transport("Tag connection lost") }
             guard generateStatus == 0x9000, let newKey else { return Self.status(generateStatus) }
             generateCount += 1
             keys[generatedSlot] = newKey
             return Self.status(0x9000, Data([generatedSlot]))
-        }
-        switch (bytes[0], bytes[1]) {
         case (0x00, 0x16):
             if drop == .keyInfo { throw ChipError.transport("Tag connection lost") }
             guard let key = keys[bytes[2]] else { return Self.status(emptySlotStatus) }

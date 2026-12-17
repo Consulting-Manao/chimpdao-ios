@@ -20,6 +20,7 @@ struct PasskeyMainSigningStory {
         var birth = PasskeyAccountBirth.live(session: session, authenticator: authenticator)
         birth.fundingPoll = .seconds(1)
         let born = try await birth.run()
+        defer { FeeKeyVault.shared.forget(born.account) }
         let first = born.signer.publicKey
         // Le compte de frais vient de la passkey et a déployé le Main : l'adresse en dépend.
         let fees = FeeAccounts(config: config, authenticator: authenticator)
@@ -66,8 +67,8 @@ struct PasskeyMainSigningStory {
         #expect(remove.problem == nil && remove.feeAtRisk == nil)
         let moved = try #require(try await fees.known(for: born.account))
         #expect(moved.address != fee.address)
-        #expect(try await client.feeAccountState(fee.address) == nil, "l'ancien compte de frais est fondu dans le nouveau")
-        #expect(try #require(try await client.feeAccountState(moved.address)).balance > FeeAccount.keep)
+        #expect(try await TestnetFees.state(client, fee.address) { $0 == nil } == nil, "l'ancien compte de frais est fondu dans le nouveau")
+        #expect(try #require(try await TestnetFees.state(client, moved.address) { $0 != nil }).balance > FeeAccount.keep)
         // La fusion arrivée mais sa confirmation perdue : la graine d'avant est encore gardée. Un nouvel essai garde la
         // nouvelle sans rien renvoyer, au lieu de demander des XLM pour un compte qui n'existe plus.
         try FeeKeyVault.shared.save(seed: oldSeed, credential: Data(), for: born.account)
@@ -180,7 +181,7 @@ struct PasskeyMainSigningStory {
         rescue.recoveryDestination = wallet
         await rescue.recover()
         #expect(rescue.failure == nil && rescue.recoveredTo == wallet)
-        #expect(try await client.feeAccountState(removedFee.address) == nil)
+        #expect(try await TestnetFees.state(client, removedFee.address) { $0 == nil } == nil)
         #expect(try await client.feeAccountState(fee.address) != nil)
     }
 
@@ -225,8 +226,8 @@ struct PasskeyMainSigningStory {
         await model.recover()
         #expect(model.failure == nil)
         #expect(model.recoveredTo == destination)
-        #expect(try await client.feeAccountState(fee.address) == nil)
-        #expect(try #require(try await client.feeAccountState(destination)).balance > FeeAccount.keep)
+        #expect(try await TestnetFees.state(client, fee.address) { $0 == nil } == nil)
+        #expect(try #require(try await TestnetFees.state(client, destination) { $0 != nil }).balance > FeeAccount.keep)
         #expect(FeeKeyStore.item(note.account) == nil, "the seed of a merged fee account is forgotten")
     }
 
@@ -241,6 +242,7 @@ struct PasskeyMainSigningStory {
         await creating.value
         #expect(model.failure == nil && model.createdAccount == nil)
         let note = try #require(session.passkeyBirthNote)
+        defer { FeeKeyVault.shared.forget(note.account) }
 
         await model.create()
         #expect(model.failure == nil)
@@ -256,7 +258,8 @@ struct PasskeyMainSigningStory {
         // Le compte de frais d'une passkey qui n'ouvre aucun compte (création jamais finie, note perdue).
         let authenticator = SoftwarePasskeys()
         let born = PasskeyAccountBirth.live(session: AppSession(store: InMemoryLocalWalletStore(), config: config), authenticator: authenticator)
-        let tiny = try await born.feePasskey(salt: nil).fee
+        let (stuck, tiny, _) = try await born.feePasskey(salt: nil)
+        defer { FeeKeyVault.shared.forget(stuck.account) }
         // Au stroop près : une fusion déclare `classicOperationFee` par opération.
         let fee = Int64(FeeAccount.classicOperationFee)
         func xlm(_ stroops: Int64) -> Decimal { Decimal(stroops) / 10_000_000 }
@@ -282,7 +285,7 @@ struct PasskeyMainSigningStory {
         #expect(rescue.stranded?.fee.address == tiny.address && rescue.stranded?.state.spendable == 0, "\(rescue.phase)")
         // La fusion coûte ses propres frais, pas le plancher d'une transaction de l'app : un millième au-dessus de la réserve suffit.
         _ = try await client.mergeFeeAccount(nearly, into: funder.address)
-        #expect(try await client.feeAccountState(nearly.address) == nil)
+        #expect(try await TestnetFees.state(client, nearly.address) { $0 == nil } == nil)
         // Rien ne se prépare pour un tap de carte quand le compte de frais ne paierait pas : lier, ajouter, retirer une
         // carte, mettre à jour.
         let broke: FeePayer = { _ in tiny }
@@ -306,10 +309,10 @@ struct PasskeyMainSigningStory {
         let fresh = try KeyPair.generateRandomKeyPair().accountId
         await #expect(throws: FeeAccountError.tooLittleToOpen) { try await client.mergeFeeAccount(two, into: fresh) }
         _ = try await client.mergeFeeAccount(enough, into: fresh)
-        #expect(try await client.feeAccountState(enough.address) == nil)
-        #expect(try #require(try await client.feeAccountState(fresh)).balance >= FeeAccount.openingBalance)
+        #expect(try await TestnetFees.state(client, enough.address) { $0 == nil } == nil)
+        #expect(try #require(try await TestnetFees.state(client, fresh) { $0 != nil }).balance >= FeeAccount.openingBalance)
         _ = try await client.mergeFeeAccount(two, into: funder.address)
-        #expect(try await client.feeAccountState(two.address) == nil)
+        #expect(try await TestnetFees.state(client, two.address) { $0 == nil } == nil)
     }
 
     /// Un Main né comme le faisait l'app publiée : une passkey, déployé par un payeur (le compte de frais des histoires)
@@ -372,8 +375,8 @@ struct PasskeyMainSigningStory {
         await #expect(throws: FeeAccountError.notAnAddress) { try await fees.close(other, of: main, into: other.address) }
         let wallet = try KeyPair.generateRandomKeyPair().accountId
         try await fees.close(other, of: main, into: " \(wallet)\n")
-        #expect(try await client.feeAccountState(other.address) == nil)
-        #expect(try #require(try await client.feeAccountState(wallet)).balance > FeeAccount.keep)
+        #expect(try await TestnetFees.state(client, other.address) { $0 == nil } == nil)
+        #expect(try #require(try await TestnetFees.state(client, wallet) { $0 != nil }).balance > FeeAccount.keep)
         #expect(try await fees.known(for: main) == nil)
     }
 
@@ -386,6 +389,7 @@ struct PasskeyMainSigningStory {
         // La passkey du Main est sur un autre appareil ; cet iPhone n'en a aucune.
         let elsewhere = SoftwarePasskeys()
         let main = try await legacyMain(elsewhere.signer(), accounts: accounts, client: client)
+        defer { FeeKeyVault.shared.forget(main) }
         let here = SoftwarePasskeys()
         let fees = FeeAccounts(config: config, authenticator: here)
 

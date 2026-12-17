@@ -23,6 +23,19 @@ enum TestnetFees {
         return try await task.value
     }
 
+    /// Un compte de frais tel que la chaîne le montre une fois `settled` : le RPC peut lire un ledger en retard sur la
+    /// transaction qu'on vient de voir confirmée ; relu 10 s au plus, puis rendu tel quel pour que l'histoire échoue.
+    static func state(
+        _ client: ChimpDAO.SorobanClient, _ address: String, once settled: (FeeAccountState?) -> Bool
+    ) async throws -> FeeAccountState? {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while true {
+            let state = try await client.feeAccountState(address)
+            if settled(state) || ContinuousClock.now > deadline { return state }
+            try await Task.sleep(for: .seconds(1))
+        }
+    }
+
     /// Ouvre `address` par friendbot, et attend de le voir sur la chaîne.
     static func friendbot(_ address: String) async throws {
         let config = ChimpNetworkConfig.testnet

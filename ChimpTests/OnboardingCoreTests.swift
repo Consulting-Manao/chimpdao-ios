@@ -110,6 +110,9 @@ struct OnboardingCoreTests {
     func predictedAccount() throws {
         #expect(try ChimpAccountClient.predictedAddress(deployer: config.legacyDeployer, publicKey: k1Key, network: .testnet) == accountK1)
         #expect(try ChimpAccountClient.predictedAddress(deployer: config.legacyDeployer, publicKey: r1Key, network: .testnet) == accountR1)
+        // Les Mains des cartes déjà nées sur le mainnet dérivent leur adresse de ce payeur (le relayer du Worker,
+        // `chimpdao-contracts/README.md`) : le changer les perdrait tous.
+        #expect(ChimpNetworkConfig.mainnet.legacyDeployer == "GATMYDU4FEPGJUGFPAE4ADAWZPDUVLNSIX5A2QJ2JC67BNQV5LPGPCLW")
         #expect(try PocketFactoryClient.predictedPocket(factory: config.contracts.factory, publicKey: k1Key, network: .testnet) == pocketK1)
 
         let salt = Data(repeating: 0x5a, count: 32)

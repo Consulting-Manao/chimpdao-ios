@@ -117,18 +117,18 @@ struct VaultFlowTests {
         #expect(service.pendingSend == nil)
     }
 
-    @Test("Annuler pendant le PIN, préparation en cours : retour à la vérification, rien n'est signé")
+    @Test("Annuler pendant le PIN, préparation en cours : elle est abandonnée, rien ne se rouvre")
     func cancelDuringPreparation() async {
-        let service = MockVaultService(delay: .milliseconds(200))
-        let model = VaultFlowModel(service: service, action: .deposit, timing: .immediate)
-        await model.loadIfNeeded()
-        await quoted(model, 10)
-        model.continueToReview()
+        let (model, service) = await reviewReady(amount: 10)
         model.confirmReview()
         #expect(model.stage == .enteringPin, "Le PIN s'ouvre pendant la préparation")
         #expect(!model.isSigningLocked)
         model.cancelSigning()
         #expect(model.stage == .idle)
+        // La préparation abandonnée finit quand même (annulée) : on attend qu'elle ait rendu la main.
+        await eventually { service.prepareCount == 1 }
+        for _ in 0..<20 { await Task.yield() }
+        #expect(model.stage == .idle, "La préparation abandonnée ne rouvre rien")
         #expect(model.preparationIssue == nil)
         #expect(service.signCount == 0)
     }
