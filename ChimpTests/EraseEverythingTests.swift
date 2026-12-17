@@ -7,7 +7,7 @@ import Testing
 /// `.serialized` : ces tests touchent les préférences partagées du téléphone.
 @Suite(.serialized)
 struct EraseEverythingTests {
-    @Test("L'historique de Grow et le dernier ledger vu sont effacés ; l'horloge en mémoire est oubliée")
+    @Test("L'historique de Grow et le dernier ledger vu sont effacés ; l'horloge en mémoire et les déverrouillages ratés du compte de frais sont oubliés")
     func growHistoryAndLedgerClock() throws {
         let defaults = UserDefaults.standard
         DefaultsPotHistoryStore().record(PotReading(day: .now, value: 1), potID: "defindex:CTEST")
@@ -15,6 +15,8 @@ struct EraseEverythingTests {
         defaults.set(Data("anchor".utf8), forKey: "ledgerClock.mainnet")
         let clockBefore = LedgerClock.shared(for: .testnet)
         #expect(defaults.data(forKey: DefaultsPotHistoryStore.key) != nil)
+        // Sinon, le même Main rouvert ici ne proposerait plus ses passkeys pour retrouver son compte de frais.
+        FeeAccounts.unlockFailed.insert(ContractUpdateRunTests.account)
 
         // Comme `AppSession.live` : l'effacement complet du téléphone.
         let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet, erasePhoneData: { try PhoneData.eraseAll() })
@@ -25,6 +27,7 @@ struct EraseEverythingTests {
         #expect(defaults.data(forKey: "ledgerClock.testnet") == nil)
         #expect(defaults.data(forKey: "ledgerClock.mainnet") == nil)
         #expect(LedgerClock.shared(for: .testnet) !== clockBefore, "Une horloge neuve, repartie du repère de Config/")
+        #expect(FeeAccounts.unlockFailed.isEmpty)
     }
 
     @Test("Une session de test n'efface pas les préférences partagées (seule `AppSession.live` le fait)")

@@ -119,6 +119,21 @@ struct ContractUpdateRunTests {
         #expect(!UpdateRun.isAmbiguous(StellarError.transactionFailed(hash: "x", detail: "no")))
     }
 
+    @Test("Wallet d'une carte mis à jour, l'apply qu'il pouvait devoir refusé : la mise à jour reste faite et l'erreur le dit ; « Check again » le refait ; un compte ou un choix n'en paie pas")
+    func pocketApplyOwed() async throws {
+        let pocket = UpdateTarget(kind: .pocket, address: Self.pocket, wasmHash: Self.head)
+        let outcome = try await UpdateRun.sendAndConfirm(pocket, chain: FakeChain([.success(.wasm(hash: Self.head))]), send: { "abc" }, sleep: { _ in })
+        #expect(outcome == .updated(transactionHash: "abc"))
+        await #expect(throws: UpdateError.applyOwed(transactionHash: "abc")) {
+            try await UpdateRun.applyOwed(pocket, transactionHash: "abc") { throw StellarError.rpc("timeout") }
+        }
+        var applied = 0
+        try await UpdateRun.applyOwed(pocket, transactionHash: nil) { applied += 1 }
+        try await UpdateRun.applyOwed(target, transactionHash: "abc") { applied += 1 }
+        try await UpdateRun.applyOwed(UpdateTarget(kind: .pocket, address: Self.pocket, wasmHash: "", managed: false), transactionHash: nil) { applied += 1 }
+        #expect(applied == 1)
+    }
+
     // MARK: Routes
 
     static func calls(_ route: PreparedUpdate.Route, kind: UpdateTarget.Kind = .account) throws -> (root: ContractCall, legs: [ContractCall]?) {

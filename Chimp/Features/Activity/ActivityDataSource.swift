@@ -121,10 +121,15 @@ final class ChainActivityDataSource: ActivityDataSource {
     var pendingSend: PendingSend? { session.wallet.pendingSend }
 
     func checkPending(_ pending: PendingSend) async throws -> PaymentCheck {
-        // Un swap en attente se vérifie comme un envoi ; le service du swap écrit sa ligne s'il est parti.
-        let result = pending.swap == nil
-            ? try await ChainSendService(session: session).check(pending.trace)
-            : try await ChainSwapService(session: session).check(pending.trace)
+        // Un swap ou une opération de vault en attente se vérifie comme un envoi ; c'est leur service qui écrit leur ligne
+        // s'ils sont partis.
+        let result = if pending.swap != nil {
+            try await ChainSwapService(session: session).check(pending.trace)
+        } else if pending.vault != nil {
+            try await ChainVaultService.resuming(pending, session: session).check(pending.trace)
+        } else {
+            try await ChainSendService(session: session).check(pending.trace)
+        }
         switch result {
         case .sent, .nothingSent:
             try? session.setPendingSend(nil)

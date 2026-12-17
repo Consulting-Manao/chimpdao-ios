@@ -80,6 +80,9 @@ enum UpdateError: Error, Equatable, LocalizedError {
     case unverified(hash: String, transactionHash: String?)
     /// Le choix est enregistré, mais le code ne le suit pas encore : « Check again » finit sans signature.
     case policyUnverified(transactionHash: String?)
+    /// Le wallet de la carte fait tourner la version, mais l'`apply_upgrade_policy` qu'il pouvait encore devoir n'est pas
+    /// passé (§6.7) : « Check again » le refait, sans carte.
+    case applyOwed(transactionHash: String?)
 
     var errorDescription: String? {
         switch self {
@@ -89,6 +92,7 @@ enum UpdateError: Error, Equatable, LocalizedError {
         case .unexpectedFactory: "This account takes its updates from an unknown source. For your safety, nothing was signed."
         case .unverified: "The update was sent, but the account doesn't run the new version yet."
         case .policyUnverified: "Your choice was saved, but it hasn't taken effect yet."
+        case .applyOwed: "Your card's wallet runs the new version, but one last step didn't go through. Check again to finish it, no card needed."
         }
     }
 }
@@ -136,6 +140,18 @@ enum UpdateRun {
         case .live: return .needed
         case .missing: throw UpdateError.wasmMissing(hash: ContractUpdates.normHash(target.wasmHash))
         case .archived: throw UpdateError.wasmArchived(hash: ContractUpdates.normHash(target.wasmHash))
+        }
+    }
+
+    /// Le wallet d'une carte qui fait tourner la version peut encore devoir un `apply_upgrade_policy` (CLIENT-INTEGRATION
+    /// §6.7) : sans lui, n'importe qui pourrait plus tard le figer sur une tête que sa carte n'a pas acceptée. `apply` le
+    /// paie, sans carte ; refusé, la mise à jour reste faite et l'erreur le dit (« Check again » le refait).
+    static func applyOwed(_ target: UpdateTarget, transactionHash: String?, apply: () async throws -> Void) async throws {
+        guard target.kind == .pocket, target.managed == nil else { return }
+        do {
+            try await apply()
+        } catch {
+            throw UpdateError.applyOwed(transactionHash: transactionHash)
         }
     }
 
@@ -286,7 +302,8 @@ struct ContractUpdateClient: UpdateChainReading {
 
     /// Y a-t-il quelque chose à signer (`checkUpdate`) ? Lit la chaîne. Un compte qui fait déjà tourner la version mais n'a
     /// jamais reçu son factory (saut interrompu) a encore une signature à donner. Une politique déjà enregistrée n'en
-    /// demande pas : si le code ne la suit pas encore, `apply_upgrade_policy` finit sans signature.
+    /// demande pas : si le code ne la suit pas encore, `apply_upgrade_policy` finit sans signature. Un wallet de carte à
+    /// jour paie de même l'apply qu'il peut encore devoir (`UpdateRun.applyOwed`).
     func check(_ target: UpdateTarget, fee: FeeAccount) async throws -> UpdateRun.Preflight {
         if let managed = target.managed {
             guard try await upgradePolicy(target.address) == managed else { return .needed }
@@ -294,6 +311,9 @@ struct ContractUpdateClient: UpdateChainReading {
             return .current
         }
         let preflight = try await UpdateRun.preflight(target, chain: self)
+        if preflight == .current {
+            try await UpdateRun.applyOwed(target, transactionHash: nil) { try await applyUpgradePolicy(target.address, fee: fee) }
+        }
         if preflight == .current, target.kind == .account, try await accountVersion(target.address) >= 2,
            try await accountFactory(target.address) == nil {
             return .needed
@@ -365,7 +385,7 @@ struct ContractUpdateClient: UpdateChainReading {
 
     /// Envoie l'autorisation signée, puis relit le contrat jusqu'à ce qu'il fasse tourner la version (`runUpdate`). Une
     /// politique : `apply_upgrade_policy` aussitôt, puis relecture. Un wallet mis à jour : `apply_upgrade_policy` une fois
-    /// (§6.7), sans qu'un refus ne défasse la mise à jour, déjà vérifiée.
+    /// (§6.7) ; un refus ne défait pas la mise à jour, déjà vérifiée, il est dit (`UpdateRun.applyOwed`).
     func send(
         _ prepared: PreparedUpdate,
         signed: Approval,
@@ -389,14 +409,13 @@ struct ContractUpdateClient: UpdateChainReading {
                 prepared.call, signed: signed, fee: fee, source: try await client.source(paidBy: fee), onProgress: onProgress
             )
         }
+        let hash: String? = if case .updated(let hash) = outcome { hash } else { nil }
         // Le factory n'est pas lu dans le code : une route qui l'enregistre est vérifiée par relecture, elle aussi.
         if prepared.target.kind == .account, prepared.route != .accountUpdate,
            try await accountFactory(prepared.target.address) != config.contracts.factory {
-            throw UpdateError.unverified(hash: ContractUpdates.normHash(prepared.target.wasmHash), transactionHash: {
-                if case .updated(let hash) = outcome { return hash } else { return nil }
-            }())
+            throw UpdateError.unverified(hash: ContractUpdates.normHash(prepared.target.wasmHash), transactionHash: hash)
         }
-        if prepared.route == .pocketUpgrade { try? await applyUpgradePolicy(address, fee: fee) }
+        try await UpdateRun.applyOwed(prepared.target, transactionHash: hash) { try await applyUpgradePolicy(address, fee: fee) }
         return outcome
     }
 }

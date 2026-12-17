@@ -47,10 +47,9 @@ final class AppSession {
     static func live(config: ChimpNetworkConfig) -> AppSession {
         let network = config.network
         do {
-            let activity: ActivityStore = (try? FileActivityStore(network: network)) ?? InMemoryActivityStore()
-            let balances: BalanceStore = (try? FileBalanceStore(network: network)) ?? InMemoryBalanceStore()
             return AppSession(
-                store: try FileLocalWalletStore(network: network), config: config, activity: activity, balances: balances,
+                store: try FileLocalWalletStore(network: network), config: config,
+                activity: try FileActivityStore(network: network), balances: try FileBalanceStore(network: network),
                 preferences: .live(),
                 erasePhoneData: { try PhoneData.eraseAll() }
             )

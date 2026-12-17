@@ -13,5 +13,6 @@ enum PhoneData {
         if let domain { defaults.removePersistentDomain(forName: domain) }
         LedgerClock.forgetShared()
         FeeKeyVault.shared.eraseAll()
+        FeeAccounts.unlockFailed = []
     }
 }

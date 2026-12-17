@@ -606,9 +606,9 @@ struct MainTabView: View {
     @ViewBuilder
     private func pendingFirst(onExit: @escaping () -> Void, @ViewBuilder content: () -> some View) -> some View {
         Group {
-            if hasPendingVault {
+            if let pending = session.wallet.pendingSend, pending.vault != nil {
                 VaultFlowRoot(
-                    service: ChainVaultService(session: session), action: .deposit,
+                    service: ChainVaultService.resuming(pending, session: session), action: .deposit,
                     onSeePosition: showPositionInGrow, onExit: onExit
                 )
             } else if hasPendingSwap {
@@ -636,9 +636,6 @@ struct MainTabView: View {
 
     /// Une opération signée attend son issue, et c'est un swap : Envoyer et Move ouvrent son état.
     private var hasPendingSwap: Bool { session.wallet.pendingSend?.swap != nil }
-
-    /// Une opération signée attend son issue, et c'est un dépôt ou un retrait du vault.
-    private var hasPendingVault: Bool { session.wallet.pendingSend?.vault != nil }
 
     /// Fin d'un parcours (Send, Move…) : retour à la page du tiroir d'où il est parti, sinon au Wallet ; soldes et
     /// historique relus.

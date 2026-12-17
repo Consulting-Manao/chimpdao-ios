@@ -305,3 +305,18 @@ final class ChainVaultService: VaultService {
         config.explorerURL(transactionHash: transactionHash)
     }
 }
+
+extension ChainVaultService {
+    /// Le service du lieu d'une opération en attente (son vault, `PendingSend.recipient`) : celui qui écrit sa ligne
+    /// d'historique quand elle se révèle partie. Le Wallet et l'Activity reprennent ainsi la même que Grow.
+    static func resuming(_ pending: PendingSend, session: AppSession) -> VaultService {
+        let integrations = session.config.integrations
+        if pending.recipient == integrations?.xoxno?.pool,
+           let mark = SendAsset(rawValue: pending.asset).flatMap({ ChimpPotProtocol.xoxno($0.code) }) {
+            return ChainLendingService(session: session, mark: mark)
+        }
+        if pending.recipient == integrations?.sentora?.vault { return ChainSentoraService(session: session) }
+        if pending.recipient == integrations?.solv?.vault { return ChainSolvService(session: session) }
+        return ChainVaultService(session: session)
+    }
+}

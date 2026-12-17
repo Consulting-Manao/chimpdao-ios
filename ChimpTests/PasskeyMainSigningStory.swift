@@ -111,9 +111,25 @@ struct PasskeyMainSigningStory {
         // recharge d'1 XLM n'a pas fait monter le solde une fois (cause non établie : frais du testnet ou lecture en retard).
         let refill = try await payments.prepare(from: .account(born.account), token: xlm, destination: fee.address, units: UInt64(FeeAccount.keep))
         let refillApproval = try await send.approveWithPasskey(digest: refill.digest, approvers: refill.approvers)
-        #expect(try await payments.submit(refill, signed: refillApproval, fee: fee).count == 64)
+        let refillHash = try await payments.submit(refill, signed: refillApproval, fee: fee)
         let refilled = try #require(try await client.feeAccountState(fee.address)).balance
         #expect(refilled > after.balance, "\(after.balance) → \(refilled)")
+
+        // Une opération de vault restée en attente, retrouvée partie depuis l'Activity : c'est le service du vault qui
+        // la vérifie et écrit sa ligne de dépôt (celui d'Envoyer n'en écrit pas pour un vault). La transaction confirmée
+        // est la recharge, présentée comme un dépôt : seul l'aiguillage est en jeu ici.
+        var trace = refill.trace
+        trace.transactionHash = refillHash
+        let vault = try #require(config.integrations?.defindexVaults.first)
+        let pending = PendingSend(
+            trace: trace, recipient: vault.vault, recipientName: vault.name, drawerTitle: "Main account",
+            asset: SendAsset.xlm.rawValue, amount: 5, signedAt: .now,
+            vault: PendingVault(action: VaultAction.deposit.rawValue, vaultName: vault.name, shares: nil, minimumReceived: nil)
+        )
+        try session.setPendingSend(pending)
+        #expect(try await ChainActivityDataSource(session: session).checkPending(pending) == .sent(hash: refillHash))
+        #expect(session.wallet.pendingSend == nil)
+        #expect(session.activity.activity(of: born.account).records.contains { $0.hash == refillHash && $0.event == .vaultDeposit })
 
         // Le choix Managed, approuvé par sa passkey, puis un paiement : un Main qui suit la flotte se signe comme les
         // autres (signer d'abord ; la simulation « recording » échouerait, CLIENT-INTEGRATION §7). Puis retour à Manual.
