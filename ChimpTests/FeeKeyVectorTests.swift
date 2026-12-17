@@ -38,8 +38,8 @@ struct FeeKeyVectorTests {
     }
 
     /// Garde : le compte de frais ne signe que ses propres transactions, et jamais au-dessus du plafond (une RPC qui
-    /// gonflerait les frais viderait le compte de la personne).
-    @Test("Le compte de frais refuse une autre source et des frais au-dessus du plafond")
+    /// gonflerait les frais viderait le compte de la personne) ; il ne dépense pas des frais pour rendre une poussière.
+    @Test("Le compte de frais refuse une autre source et des frais au-dessus du plafond, et ne rend au Main qu'un excédent qui vaut une transaction")
     func feeAccountSignsOnlyItsOwnUnderTheCap() throws {
         let fee = FeeAccount(keyPair: try FeeKey.keyPair(seed: FeeKey.seed(prf: Data(count: 32))), network: .mainnet)
         func transaction(source: String, fee stroops: UInt32) throws -> Transaction {
@@ -56,5 +56,14 @@ struct FeeKeyVectorTests {
         #expect(throws: StellarError.self) {
             try fee.sign(try transaction(source: ChimpNetworkConfig.mainnet.legacyDeployer, fee: 100), network: .public)
         }
+
+        // L'excédent ne part au Main que s'il vaut une transaction, et seulement une fois le compte resté calme.
+        func state(excess: Int64) -> FeeAccountState {
+            FeeAccountState(address: fee.address, sequence: 1, balance: FeeAccount.keep + excess, subentries: 0, lastModifiedLedger: 100)
+        }
+        let quiet = 100 + FeeAccount.quietLedgers
+        #expect(state(excess: FeeAccount.sweepAtLeast - 1).sweep(latestLedger: quiet) == nil)
+        #expect(state(excess: FeeAccount.sweepAtLeast).sweep(latestLedger: quiet) == FeeAccount.sweepAtLeast)
+        #expect(state(excess: FeeAccount.sweepAtLeast).sweep(latestLedger: quiet - 1) == nil)
     }
 }

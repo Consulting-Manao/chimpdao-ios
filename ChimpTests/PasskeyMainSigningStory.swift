@@ -26,7 +26,7 @@ struct PasskeyMainSigningStory {
         var fee = try #require(try await fees.known(for: born.account))
 
         // Une connexion découvrable sur un autre téléphone (trousseau vide) retrouve le compte par la sortie PRF.
-        FeeKeyVault.shared.eraseAll()
+        FeeKeyVault.shared.forget(born.account)
         let outcome = try await PasskeySignIn(
             accounts: ChimpAccountClient(client: client, config: config), client: client, config: config, authenticator: authenticator
         ).run()
@@ -57,8 +57,11 @@ struct PasskeyMainSigningStory {
         // réécrite comme l'a gardée une version d'avant, sans dire de quelle passkey elle vient : à risque aussi.
         let oldSeed = try #require(try await FeeKeyVault.shared.seed(for: born.account))
         try FeeKeyVault.shared.save(seed: oldSeed, credential: Data(), for: born.account)
-        await remove.checkFeeAtRisk()
+        // « Remove it » avant que la revue ait montré le risque (C2) : il est lu et montré, et rien n'est retiré.
+        await remove.start()
         #expect(remove.feeAtRisk != nil && remove.canMoveFee)
+        #expect(remove.screen != .done && !remove.isShowingPINSheet && !remove.isShowingTapSheet)
+        #expect(authenticator.signedWith.last == first, "nothing approved")
         await remove.moveFeeAccount()
         #expect(remove.problem == nil && remove.feeAtRisk == nil)
         let moved = try #require(try await fees.known(for: born.account))
@@ -309,6 +312,16 @@ struct PasskeyMainSigningStory {
         #expect(try await client.feeAccountState(two.address) == nil)
     }
 
+    /// Un Main né comme le faisait l'app publiée : une passkey, déployé par un payeur (le compte de frais des histoires)
+    /// que ce téléphone ne connaît pas.
+    private func legacyMain(_ passkey: PasskeySigner, accounts: ChimpAccountClient, client: ChimpDAO.SorobanClient) async throws -> String {
+        let fleet = try await FleetClient.readFleet(ChainFleetReader(client))
+        return try await accounts.ensureAccount(
+            passkeys: [passkey], salt: SorobanAuth.randomBytes(count: 32),
+            wasmHash: try PasskeyAccountBirth.birthWasmHash(fleet: fleet), fee: try await TestnetFees.account()
+        ).address
+    }
+
     @Test("Main d'avant les comptes de frais : sa passkey déverrouille son compte de frais, l'ajout d'une passkey attend ses XLM avant toute approbation, puis il paie, et le même compte sur un autre téléphone, jusqu'à sa fermeture vers un portefeuille de la personne")
     func mainFromBeforeFeeAccountsSetsUpItsFeeAccount() async throws {
         let config = ChimpNetworkConfig.testnet
@@ -316,14 +329,8 @@ struct PasskeyMainSigningStory {
         let accounts = ChimpAccountClient(client: client, config: config)
         let session = AppSession(store: InMemoryLocalWalletStore(), config: config)
         let authenticator = SoftwarePasskeys()
-        // Né comme le faisait l'app publiée : une passkey, déployé par un autre payeur que ce téléphone ne connaît pas.
         let original = authenticator.signer()
-        let fleet = try await FleetClient.readFleet(ChainFleetReader(client))
-        let (main, _) = try await accounts.ensureAccount(
-            passkeys: [original], salt: SorobanAuth.randomBytes(count: 32),
-            wasmHash: try PasskeyAccountBirth.birthWasmHash(fleet: fleet), fee: try await TestnetFees.account()
-        )
-        FeeKeyVault.shared.eraseAll()
+        let main = try await legacyMain(original, accounts: accounts, client: client)
         let fees = FeeAccounts(config: config, authenticator: authenticator)
         #expect(try await fees.known(for: main) == nil)
 
@@ -348,7 +355,7 @@ struct PasskeyMainSigningStory {
         #expect(authenticator.signedWith.last == original.publicKey)
 
         // Un autre téléphone où la passkey d'origine est synchronisée : « Set up » y retrouve le même compte, déjà financé.
-        FeeKeyVault.shared.eraseAll()
+        FeeKeyVault.shared.forget(main)
         authenticator.answerWith = original.publicKey
         let other = try await fees.payer(for: main)
         #expect(other.address == fee.address)
@@ -378,13 +385,7 @@ struct PasskeyMainSigningStory {
         let session = AppSession(store: InMemoryLocalWalletStore(), config: config)
         // La passkey du Main est sur un autre appareil ; cet iPhone n'en a aucune.
         let elsewhere = SoftwarePasskeys()
-        let original = elsewhere.signer()
-        let fleet = try await FleetClient.readFleet(ChainFleetReader(client))
-        let (main, _) = try await accounts.ensureAccount(
-            passkeys: [original], salt: SorobanAuth.randomBytes(count: 32),
-            wasmHash: try PasskeyAccountBirth.birthWasmHash(fleet: fleet), fee: try await TestnetFees.account()
-        )
-        FeeKeyVault.shared.eraseAll()
+        let main = try await legacyMain(elsewhere.signer(), accounts: accounts, client: client)
         let here = SoftwarePasskeys()
         let fees = FeeAccounts(config: config, authenticator: here)
 

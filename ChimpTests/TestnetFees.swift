@@ -3,20 +3,24 @@ import stellarsdk
 import Testing
 @testable import ChimpDAO
 
-/// Le compte de frais des histoires testnet : une clé tirée au hasard, ouverte par friendbot une fois par lancement.
-/// C'est un vrai compte de frais, signé comme dans l'app ; seule sa clé ne vient pas d'une passkey.
+/// Le compte de frais des histoires testnet : une clé tirée au hasard, ouverte par friendbot une fois par lancement et
+/// partagée par toutes les histoires, même lancées ensemble. C'est un vrai compte de frais, signé comme dans l'app ;
+/// seule sa clé ne vient pas d'une passkey.
 @MainActor
 enum TestnetFees {
-    private static let fee = FeeAccount(keyPair: try! KeyPair.generateRandomKeyPair(), network: .testnet)
-    private static var opened = false
+    private static var opening: Task<FeeAccount, any Error>?
 
     /// Friendbot, redemandé pendant 60 s au plus (il lui arrive de couper la connexion) ; au-delà, l'histoire échoue en
-    /// le disant.
+    /// le disant, et la suivante redemande.
     static func account() async throws -> FeeAccount {
-        guard !opened else { return fee }
-        try await friendbot(fee.address)
-        opened = true
-        return fee
+        if let opening, let fee = try? await opening.value { return fee }
+        let task = Task {
+            let fee = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair(), network: .testnet)
+            try await friendbot(fee.address)
+            return fee
+        }
+        opening = task
+        return try await task.value
     }
 
     /// Ouvre `address` par friendbot, et attend de le voir sur la chaîne.
