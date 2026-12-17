@@ -117,7 +117,9 @@ struct PasskeyMainSigningStory {
 
         // Une opération de vault restée en attente, retrouvée partie depuis l'Activity : c'est le service du vault qui
         // la vérifie et écrit sa ligne de dépôt (celui d'Envoyer n'en écrit pas pour un vault). La transaction confirmée
-        // est la recharge, présentée comme un dépôt : seul l'aiguillage est en jeu ici.
+        // est la recharge, présentée comme un dépôt : seul l'aiguillage est en jeu ici. La ligne s'écrit dans l'historique
+        // du compte ouvert sur le téléphone.
+        try session.signIn(account: born.account, passkeys: [])
         var trace = refill.trace
         trace.transactionHash = refillHash
         let vault = try #require(config.integrations?.defindexVaults.first)
