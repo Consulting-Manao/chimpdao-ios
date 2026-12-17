@@ -60,18 +60,7 @@ struct SwapReviewView: View {
                 .padding(.bottom, screenInsets.hasHomeIndicator ? ChimpSpacing.bottomBar.bottom : ChimpSpacing.xl)
                 .background(Color(.chimpBackground))
         }
-        .blocksSwipeBack(model.isSigningLocked)
-        .chimpSheet(
-            isPresented: Binding(
-                get: { model.isSigningSheetPresented },
-                set: { isPresented in if !isPresented { model.cancelSigning() } }
-            ),
-            height: model.currentSigningStep == .pin ? ChimpSize.sheetHeight : ChimpSize.cardTapSheetHeight,
-            fitsContent: model.stage == .choosingApprover,
-            isDismissDisabled: model.isSigningLocked
-        ) {
-            signingSheet
-        }
+        .signingSheets(model, what: whatIsSigned)
     }
 
     static func shortTitle(_ drawer: SendDrawer) -> String {
@@ -252,80 +241,11 @@ struct SwapReviewView: View {
         }
     }
 
-    // MARK: Feuilles de signature (reprises d'Envoyer)
-
-    @ViewBuilder
-    private var signingSheet: some View {
-        if model.stage == .choosingApprover, let draft = model.draft {
-            ApproveWithSheet(what: whatIsSigned(draft), onPasskey: model.choosePasskey, onCard: model.chooseCard, onCancel: model.cancelSigning)
-        } else if let draft = model.draft, let step = model.currentSigningStep {
-            switch step {
-            case .pin:
-                PinSheet(
-                    stepLabel: stepLabel(for: .pin),
-                    title: pinTitle(draft),
-                    subtitle: whatIsSigned(draft),
-                    pin: $model.pin,
-                    length: model.pinLength,
-                    state: $model.pinState,
-                    saysNothingWasSent: true,
-                    onCancel: { model.cancelSigning() },
-                    onComplete: model.pinEntered
-                )
-            case .tapToRead, .tapToSign:
-                let card = tapCard(draft)
-                CardTapSheet(
-                    cardName: card.name,
-                    cardColor: card.color,
-                    cardDesign: draft.drawer.design,
-                    stepLabel: stepLabel(for: step),
-                    title: tapTitle(draft, step: step),
-                    what: whatIsSigned(draft),
-                    isScanning: model.isSigningLocked,
-                    isGettingReady: model.isGettingReady,
-                    problem: model.tapProblem.map { SendReviewView.message(for: $0) },
-                    problemDetails: model.tapProblem == nil ? nil : model.technicalDetails,
-                    onScan: model.scanCard,
-                    onCancel: model.isSigningLocked ? nil : { model.cancelSigning() }
-                )
-            }
-        }
-    }
+    // MARK: Feuilles de signature (`signingSheets`)
 
     /// « Swapping 400 XLM for at least 99.18 USDC » (maquette E4k) : le minimum, à 2 décimales dans la feuille.
     private func whatIsSigned(_ draft: SwapDraft) -> LocalizedStringKey {
         "Swapping \(draft.given.formattedWithCode(draft.amount, locale: locale)) for at least \(draft.received.displayedWithCode(draft.minimumOut, locale: locale))"
-    }
-
-    private func stepLabel(for step: SigningStep) -> LocalizedStringKey {
-        let steps = model.signingSteps
-        let isPin = step == .pin
-        guard steps.count > 1, let index = steps.firstIndex(of: step) else {
-            return isPin ? "Last step · PIN" : "Last step · Tap"
-        }
-        return isPin ? "Step \(index + 1) of \(steps.count) · PIN" : "Step \(index + 1) of \(steps.count) · Tap"
-    }
-
-    private func pinTitle(_ draft: SwapDraft) -> LocalizedStringKey {
-        if let check = model.cardCheck { return "\(check.cardName)'s PIN" }
-        switch draft.drawer.kind {
-        case .card(let name, _): return "\(name)'s PIN"
-        case .main: return "PIN of the card you'll tap"
-        }
-    }
-
-    private func tapCard(_ draft: SwapDraft) -> (name: String, color: ChimpCardColor?) {
-        if let check = model.cardCheck { return (check.cardName, check.cardColor) }
-        switch draft.drawer.kind {
-        case let .card(name, color): return (name, color)
-        case .main: return ("", nil)
-        }
-    }
-
-    private func tapTitle(_ draft: SwapDraft, step: SigningStep) -> LocalizedStringKey? {
-        if step == .tapToSign, let check = model.cardCheck { return "Tap your \(check.cardName) card again" }
-        if case .main = draft.drawer.kind { return "Tap any of your cards" }
-        return nil
     }
 }
 

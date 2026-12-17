@@ -61,18 +61,7 @@ struct VaultReviewView: View {
                 .padding(.bottom, screenInsets.hasHomeIndicator ? ChimpSpacing.bottomBar.bottom : ChimpSpacing.xl)
                 .background(Color(.chimpBackground))
         }
-        .blocksSwipeBack(model.isSigningLocked)
-        .chimpSheet(
-            isPresented: Binding(
-                get: { model.isSigningSheetPresented },
-                set: { isPresented in if !isPresented { model.cancelSigning() } }
-            ),
-            height: model.currentSigningStep == .pin ? ChimpSize.sheetHeight : ChimpSize.cardTapSheetHeight,
-            fitsContent: model.stage == .choosingApprover,
-            isDismissDisabled: model.isSigningLocked
-        ) {
-            signingSheet
-        }
+        .signingSheets(model, what: whatIsSigned)
     }
 
     // MARK: G3r · le ticket
@@ -300,45 +289,7 @@ struct VaultReviewView: View {
         }
     }
 
-    // MARK: Feuilles de signature (reprises d'Envoyer)
-
-    @ViewBuilder
-    private var signingSheet: some View {
-        if model.stage == .choosingApprover, let draft = model.draft {
-            ApproveWithSheet(what: whatIsSigned(draft), onPasskey: model.choosePasskey, onCard: model.chooseCard, onCancel: model.cancelSigning)
-        } else if let draft = model.draft, let step = model.currentSigningStep {
-            switch step {
-            case .pin:
-                PinSheet(
-                    stepLabel: stepLabel(for: .pin),
-                    title: pinTitle(draft),
-                    subtitle: whatIsSigned(draft),
-                    pin: $model.pin,
-                    length: model.pinLength,
-                    state: $model.pinState,
-                    saysNothingWasSent: true,
-                    onCancel: { model.cancelSigning() },
-                    onComplete: model.pinEntered
-                )
-            case .tapToRead, .tapToSign:
-                let card = tapCard(draft)
-                CardTapSheet(
-                    cardName: card.name,
-                    cardColor: card.color,
-                    cardDesign: draft.drawer.design,
-                    stepLabel: stepLabel(for: step),
-                    title: tapTitle(draft, step: step),
-                    what: whatIsSigned(draft),
-                    isScanning: model.isSigningLocked,
-                    isGettingReady: model.isGettingReady,
-                    problem: model.tapProblem.map { SendReviewView.message(for: $0) },
-                    problemDetails: model.tapProblem == nil ? nil : model.technicalDetails,
-                    onScan: model.scanCard,
-                    onCancel: model.isSigningLocked ? nil : { model.cancelSigning() }
-                )
-            }
-        }
-    }
+    // MARK: Feuilles de signature (`signingSheets`)
 
     /// « Putting 50 XLM in the DeFindex vault », « Taking about 50.12 XLM out of the DeFindex vault » (F4k, F7k).
     private func whatIsSigned(_ draft: VaultDraft) -> LocalizedStringKey {
@@ -353,37 +304,6 @@ struct VaultReviewView: View {
             return "Putting \(asset.formattedWithCode(draft.amount, locale: locale)) in the \(runner) vault"
         }
         return "Taking about \(asset.displayedWithCode(draft.quote.expected ?? draft.amount, locale: locale)) out of the \(runner) vault"
-    }
-
-    private func stepLabel(for step: SigningStep) -> LocalizedStringKey {
-        let steps = model.signingSteps
-        let isPin = step == .pin
-        guard steps.count > 1, let index = steps.firstIndex(of: step) else {
-            return isPin ? "Last step · PIN" : "Last step · Tap"
-        }
-        return isPin ? "Step \(index + 1) of \(steps.count) · PIN" : "Step \(index + 1) of \(steps.count) · Tap"
-    }
-
-    private func pinTitle(_ draft: VaultDraft) -> LocalizedStringKey {
-        if let check = model.cardCheck { return "\(check.cardName)'s PIN" }
-        switch draft.drawer.kind {
-        case .card(let name, _): return "\(name)'s PIN"
-        case .main: return "PIN of the card you'll tap"
-        }
-    }
-
-    private func tapCard(_ draft: VaultDraft) -> (name: String, color: ChimpCardColor?) {
-        if let check = model.cardCheck { return (check.cardName, check.cardColor) }
-        switch draft.drawer.kind {
-        case let .card(name, color): return (name, color)
-        case .main: return ("", nil)
-        }
-    }
-
-    private func tapTitle(_ draft: VaultDraft, step: SigningStep) -> LocalizedStringKey? {
-        if step == .tapToSign, let check = model.cardCheck { return "Tap your \(check.cardName) card again" }
-        if case .main = draft.drawer.kind { return "Tap any of your cards" }
-        return nil
     }
 }
 
