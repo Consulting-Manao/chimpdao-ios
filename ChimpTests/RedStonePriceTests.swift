@@ -15,29 +15,31 @@ struct RedStonePriceTests {
         ])
     }
 
-    @Test("La réponse relevée sur le mainnet : 1 USDY = 1,1520412 $, source RedStone, heure du flux")
-    func observedPrice() throws {
-        let result = RedStonePriceClient.result(
-            from: priceData(115_204_120, timestamp: 1_793_847_360), code: "USDY", decimals: 8,
-            now: Self.observedAt.addingTimeInterval(3600), maximumAge: 36 * 3600
-        )
-        let price = try #require(result.price)
-        #expect(price.usd == Decimal(string: "1.1520412"))
-        #expect(price.source == "RedStone")
-        #expect(price.currency == "USD")
-        #expect(price.asOf == Self.observedAt)
-        #expect(price.value(of: 100) == Decimal(string: "115.20412"))
-    }
-
-    @Test("Trop vieux, absent ou nul : aucun prix (jamais un prix inventé)")
-    func noPrice() {
-        let old = RedStonePriceClient.result(
-            from: priceData(115_204_120, timestamp: 1_793_847_360), code: "USDY", decimals: 8,
-            now: Self.observedAt.addingTimeInterval(37 * 3600), maximumAge: 36 * 3600
-        )
-        #expect(old.price == nil)
-        #expect(RedStonePriceClient.result(from: .void, code: "USDY", decimals: 8, now: Self.observedAt, maximumAge: 3600).price == nil)
-        #expect(RedStonePriceClient.result(from: priceData(0, timestamp: 1_793_847_360), code: "USDY", decimals: 8, now: Self.observedAt, maximumAge: 3600).price == nil)
+    @Test("Prix : la réponse relevée sur le mainnet (1 USDY = 1,1520412 $, source RedStone, heure du flux) ; trop vieux, absent ou nul : aucun prix, jamais un prix inventé")
+    func price() throws {
+        // La réponse relevée sur le mainnet : 1 USDY = 1,1520412 $, source RedStone, heure du flux
+        do {
+            let result = RedStonePriceClient.result(
+                from: priceData(115_204_120, timestamp: 1_793_847_360), code: "USDY", decimals: 8,
+                now: Self.observedAt.addingTimeInterval(3600), maximumAge: 36 * 3600
+            )
+            let price = try #require(result.price)
+            #expect(price.usd == Decimal(string: "1.1520412"))
+            #expect(price.source == "RedStone")
+            #expect(price.currency == "USD")
+            #expect(price.asOf == Self.observedAt)
+            #expect(price.value(of: 100) == Decimal(string: "115.20412"))
+        }
+        // Trop vieux, absent ou nul : aucun prix (jamais un prix inventé)
+        do {
+            let old = RedStonePriceClient.result(
+                from: priceData(115_204_120, timestamp: 1_793_847_360), code: "USDY", decimals: 8,
+                now: Self.observedAt.addingTimeInterval(37 * 3600), maximumAge: 36 * 3600
+            )
+            #expect(old.price == nil)
+            #expect(RedStonePriceClient.result(from: .void, code: "USDY", decimals: 8, now: Self.observedAt, maximumAge: 3600).price == nil)
+            #expect(RedStonePriceClient.result(from: priceData(0, timestamp: 1_793_847_360), code: "USDY", decimals: 8, now: Self.observedAt, maximumAge: 3600).price == nil)
+        }
     }
 
     @Test("SEP-40 : l'actif est désigné par son contrat (Asset::Stellar)")

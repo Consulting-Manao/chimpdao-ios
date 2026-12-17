@@ -8,9 +8,9 @@ import Testing
 /// stratégie « XLM Blend Strategy » `CDVLOSPJ…` ; fonds gérés 49 557,2426222 XLM (tout idle, rien d'investi) ;
 /// 29,7164659 parts émises ; 1 part = 1 667,6694593 XLM.
 struct DeFindexAdapterTests {
-    private let account = "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"
+    private let account = Fixture.account
     private let pocket = "CCGYGX2HBP464WZWXHHFOMS25CMIBKH3PUKOKRESOM3Z2W4UJRLLJ72Q"
-    private let xlm = IntegrationAsset(code: "XLM", contract: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC")
+    private let xlm = IntegrationAsset(code: "XLM", contract: Fixture.xlmSAC)
     private let vaultID = "CCLV4H7WTLJQ7ATLHBBQV2WW3OINF3FOY5XZ7VPHZO7NH3D2ZS4GFSF6"
     private var venue: YieldVenue { YieldVenue(id: vaultID, name: "XLM vault", asset: xlm, underlyingProtocols: ["DeFindex", "Blend"]) }
 
@@ -26,17 +26,14 @@ struct DeFindexAdapterTests {
     static let totalSupply: Int128 = 297_164_659
 
     /// Le vault rejoué. `balances` : parts de chaque détenteur ; la valeur des parts suit les fonds (comme le vault).
-    private final class VaultReader: ContractReading {
-        var balances: [String: Int128] = [:]
-        var assets = DeFindexAdapterTests.assets
-        /// Remplace la réponse de `get_asset_amounts_per_shares` (valeur corrompue, par exemple).
-        var valueOverride: Int128?
-        var failure: (String, Error)?
-        private(set) var calls: [String] = []
-
-        func readValue(contract: String, function: String, arguments: [SCValXDR]) async throws -> SCValXDR {
-            calls.append(function)
-            if let failure, failure.0 == function { throw failure.1 }
+    /// `valueOverride` remplace la réponse de `get_asset_amounts_per_shares` (valeur corrompue, par exemple) ; `failing`
+    /// fait échouer une fonction.
+    private func vault(
+        balances: [String: Int128] = [:], assets: String = DeFindexAdapterTests.assets, valueOverride: Int128? = nil, failing: (function: String, error: Error)? = nil
+    ) -> ScriptedReader {
+        let reader = ScriptedReader()
+        reader.script = { _, function, arguments in
+            if let failing, failing.function == function { throw failing.error }
             switch function {
             case "get_assets": return try SCValXDR(xdr: assets)
             case "fetch_total_managed_funds": return try SCValXDR(xdr: DeFindexAdapterTests.funds)
@@ -49,12 +46,13 @@ struct DeFindexAdapterTests {
                 let value = valueOverride ?? shares * DeFindexAdapterTests.totalManaged / DeFindexAdapterTests.totalSupply
                 return .vec([ContractArgument.i128(value)])
             default:
-                throw StellarError.rpc("no scripted reply for \(function)")
+                return nil
             }
         }
+        return reader
     }
 
-    private func adapter(_ reader: VaultReader) -> DeFindexAdapter {
+    private func adapter(_ reader: ScriptedReader) -> DeFindexAdapter {
         DeFindexAdapter(vaults: [venue], reader: reader)
     }
 
@@ -64,54 +62,35 @@ struct DeFindexAdapterTests {
 
     // MARK: Lecture
 
-    @Test("État du vault : fonds gérés, rien d'investi, parts émises ; 1 part ≈ 1 667,67 XLM ; 1 XLM achète 5 996 unités de parts")
-    func vaultState() async throws {
-        let state = try await adapter(VaultReader()).state(of: venue)
+    @Test("Lecture du vault : état (1 part ≈ 1 667,67 XLM, 1 XLM achète 5 996 unités de parts), positions là où il y a des parts, valeur vérifiée ; une panne remonte, jamais « pas de position »")
+    func reading() async throws {
+        let state = try await adapter(vault()).state(of: venue)
         #expect(state == DeFindexAdapter.VaultState(totalManaged: 495_572_426_222, invested: 0, totalSupply: 297_164_659))
         #expect(state.shares(for: 10_000_000) == 5_996, "Comme la valeur rendue par la simulation du dépôt (5 996)")
         #expect(state.value(of: 10_000_000) == 16_676_694_593, "Exactement get_asset_amounts_per_shares(1e7) du testnet")
-    }
 
-    @Test("Positions : seulement là où il y a des parts ; valeur = get_asset_amounts_per_shares, vérifiée")
-    func discover() async throws {
-        let reader = VaultReader()
-        reader.balances = [account: 300_000]
-        let positions = try await adapter(reader).discover(holder: account)
+        let held = vault(balances: [account: 300_000])
+        let positions = try await adapter(held).discover(holder: account)
         #expect(positions == [YieldPosition(protocolID: "defindex", venueID: vaultID, holder: account, shares: 300_000, value: 300_000 * Self.totalManaged / Self.totalSupply)])
-        #expect(try await adapter(reader).discover(holder: pocket).isEmpty)
-    }
+        #expect(try await adapter(held).discover(holder: pocket).isEmpty)
 
-    @Test("Valeur invraisemblable (plus que le vault entier, ou loin du prix d'une part) : refusée")
-    func implausibleValue() async throws {
-        let reader = VaultReader()
-        reader.balances = [account: 300_000]
-        reader.valueOverride = Self.totalManaged + 1
-        await #expect(throws: YieldError.implausibleValue) { _ = try await adapter(reader).discover(holder: account) }
-        reader.valueOverride = 300_000 * Self.totalManaged / Self.totalSupply * 2
-        await #expect(throws: YieldError.implausibleValue) { _ = try await adapter(reader).discover(holder: account) }
-    }
+        // Plus que le vault entier, ou loin du prix d'une part : refusé.
+        for value in [Self.totalManaged + 1, 300_000 * Self.totalManaged / Self.totalSupply * 2] {
+            await #expect(throws: YieldError.implausibleValue) {
+                _ = try await adapter(vault(balances: [account: 300_000], valueOverride: value)).discover(holder: account)
+            }
+        }
 
-    @Test("Actif du vault vérifié une fois : un autre actif est refusé avant tout appel")
-    func assetCheck() async throws {
-        let reader = VaultReader()
-        _ = try await adapter(reader).depositCall(venue: venue, amount: 10_000_000, authorizer: account)
-        let shared = adapter(reader)
-        _ = try await shared.depositCall(venue: venue, amount: 1, authorizer: account)
-        _ = try await shared.depositCall(venue: venue, amount: 2, authorizer: account)
-        #expect(reader.calls.filter { $0 == "get_assets" }.count == 2, "Une fois par adaptateur")
-
-        let foreign = VaultReader()
-        foreign.assets = Data(try XDREncoder.encode(SCValXDR.vec([SCValXDR.map([SCMapEntryXDR(
-            key: .symbol("address"), val: try ContractArgument.address("CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA")
-        )])]))).base64EncodedString()
-        await #expect(throws: YieldError.wrongAsset) { _ = try await adapter(foreign).depositCall(venue: venue, amount: 1, authorizer: account) }
+        let down = vault(failing: ("balance", StellarError.rpc("timeout")))
+        await #expect(throws: StellarError.rpc("timeout")) { _ = try await adapter(down).discover(holder: account) }
     }
 
     // MARK: Arbres confirmés sur testnet
 
-    @Test("Dépôt : deposit → transfer(déposant → vault, montant), octet pour octet comme le testnet (Main)")
-    func depositTree() async throws {
-        let adapter = adapter(VaultReader())
+    @Test("Dépôt et retrait : arbres octet pour octet comme le testnet (deposit → transfer(déposant → vault) ; withdraw seul, sans aucune prise) ; actif du vault vérifié une fois")
+    func trees() async throws {
+        let reader = vault()
+        let adapter = adapter(reader)
         let call = try await adapter.depositCall(venue: venue, amount: 10_000_000, authorizer: account)
         let trees = try DeclaredInvocations.build(root: call, authorizers: [.account(account)], shape: adapter.authShape())
         #expect(trees.count == 1)
@@ -121,24 +100,26 @@ struct DeFindexAdapterTests {
         let pocketTree = try #require(try DeclaredInvocations.build(root: fromPocket, authorizers: [.pocket(pocket)], shape: adapter.authShape()).first)
         #expect(pocketTree.authorizer == CallAuthorizer.pocket(pocket))
         #expect(pocketTree.invocation.subInvocations.count == 1)
-    }
+        #expect(reader.calls.filter { $0 == "get_assets" }.count == 1, "L'actif du vault est vérifié une fois par adaptateur")
 
-    @Test("Retrait : withdraw seul, sans aucune prise, octet pour octet comme le testnet")
-    func withdrawTree() throws {
-        let call = try DeFindexCalls.withdraw(vault: vaultID, from: account, shares: 5_000, minimumOut: 1)
-        let trees = try DeclaredInvocations.build(root: call, authorizers: [.account(account)], shape: adapter(VaultReader()).authShape())
-        #expect(trees.count == 1)
-        #expect(try base64(trees[0].invocation) == Self.withdrawLeg)
-        #expect(trees[0].invocation.subInvocations.isEmpty)
+        // Un autre actif est refusé avant tout appel.
+        let foreign = Data(try XDREncoder.encode(SCValXDR.vec([SCValXDR.map([SCMapEntryXDR(
+            key: .symbol("address"), val: try ContractArgument.address(Fixture.usdcSAC)
+        )])]))).base64EncodedString()
+        await #expect(throws: YieldError.wrongAsset) { _ = try await self.adapter(vault(assets: foreign)).depositCall(venue: venue, amount: 1, authorizer: account) }
+
+        let withdraw = try DeFindexCalls.withdraw(vault: vaultID, from: account, shares: 5_000, minimumOut: 1)
+        let leg = try DeclaredInvocations.build(root: withdraw, authorizers: [.account(account)], shape: adapter.authShape())
+        #expect(leg.count == 1)
+        #expect(try base64(leg[0].invocation) == Self.withdrawLeg)
+        #expect(leg[0].invocation.subInvocations.isEmpty)
     }
 
     // MARK: Retrait
 
-    @Test("Retrait partiel : parts au prorata (vers le bas), minimum = valeur attendue − 0,5 %, bornes relues")
-    func partialWithdraw() async throws {
-        let reader = VaultReader()
-        reader.balances = [account: 300_000]
-        let adapter = adapter(reader)
+    @Test("Retrait : partiel au prorata (parts vers le bas, minimum = valeur attendue − 0,5 %, bornes relues) ; tout retirer prend toutes les parts, aussi à moins de la marge du total ; sans parts, refusé")
+    func withdraw() async throws {
+        let adapter = adapter(vault(balances: [account: 300_000]))
         let position = try #require(try await adapter.discover(holder: account).first)
         let call = try await adapter.withdrawCall(position: position, amount: TokenAmount(position.value / 2), all: false)
         let terms = try adapter.terms(of: call)
@@ -148,26 +129,14 @@ struct DeFindexAdapterTests {
         #expect(terms.minimumOut == Slippage.minimum(of: expected, basisPoints: 50))
         #expect(terms.authorizer == account)
         #expect(terms.assetOut == xlm.contract)
-    }
 
-    @Test("Tout retirer : toutes les parts ; à moins de la marge du total, toutes aussi (pas de poussière)")
-    func withdrawAll() async throws {
-        let reader = VaultReader()
-        reader.balances = [account: 300_000]
-        let adapter = adapter(reader)
-        let position = try #require(try await adapter.discover(holder: account).first)
         #expect(try adapter.terms(of: try await adapter.withdrawCall(position: position, amount: 0, all: true)).amountIn == 300_000)
         // Le Max affiché (tronqué) : à moins d'un cent-millième de la position.
         let nearlyAll = position.value - position.value / 200_000
         #expect(try adapter.terms(of: try await adapter.withdrawCall(position: position, amount: TokenAmount(nearlyAll), all: false)).amountIn == 300_000)
-    }
 
-    @Test("Retrait sans parts : refusé avant de construire l'appel")
-    func withdrawNothing() async throws {
-        let position = YieldPosition(protocolID: "defindex", venueID: vaultID, holder: account, shares: 1, value: 1)
-        await #expect(throws: YieldError.notEnoughShares) {
-            _ = try await adapter(VaultReader()).withdrawCall(position: position, amount: 1, all: false)
-        }
+        let empty = YieldPosition(protocolID: "defindex", venueID: vaultID, holder: account, shares: 1, value: 1)
+        await #expect(throws: YieldError.notEnoughShares) { _ = try await self.adapter(vault()).withdrawCall(position: empty, amount: 1, all: false) }
     }
 
     @Test("dfAmountFor : les vecteurs de defindex.test.ts du terminal, tels quels")
@@ -201,12 +170,5 @@ struct DeFindexAdapterTests {
         #expect(DeFindexAdapter.yieldError(for: error(114)) == .notEnoughLiquidity)
         #expect(DeFindexAdapter.yieldError(for: error(999)) == nil)
         #expect(DeFindexAdapter.yieldError(for: StellarError.rpc("timeout")) == nil)
-    }
-
-    @Test("Panne réseau : remonte telle quelle (jamais « pas de position »)")
-    func network() async throws {
-        let reader = VaultReader()
-        reader.failure = ("balance", StellarError.rpc("timeout"))
-        await #expect(throws: StellarError.rpc("timeout")) { _ = try await adapter(reader).discover(holder: account) }
     }
 }

@@ -21,41 +21,45 @@ struct EtherfusePriceTests {
     /// Une minute après la plus récente des sources.
     static let readAt = Date(timeIntervalSince1970: 1_792_064_716)
 
-    @Test("Le titre qui porte exactement CETES-GC3CW7…UPS4 sur Stellar : son adresse Solana sert d'identifiant")
-    func mint() throws {
-        #expect(try EtherfusePriceClient.mint(from: Data(Self.bondLookup.utf8), code: "CETES", issuer: Self.issuer) == Self.mint)
+    @Test("Le titre qui porte exactement CETES-GC3CW7…UPS4 sur Stellar : son adresse Solana sert d'identifiant ; un autre émetteur ou un autre symbole est refusé (jamais le code seul)")
+    func bondIdentity() throws {
+        // Le titre qui porte exactement CETES-GC3CW7…UPS4 sur Stellar : son adresse Solana sert d'identifiant
+        do {
+            #expect(try EtherfusePriceClient.mint(from: Data(Self.bondLookup.utf8), code: "CETES", issuer: Self.issuer) == Self.mint)
+        }
+        // Un autre émetteur, ou un autre symbole : refusé (jamais le code seul)
+        do {
+            let other = "GAAV6W3LFJHBMFV72EZIW5BJCAEGBPAT4TSGIAQC6W6L2UWPYR2MSXUC"
+            #expect(throws: EtherfusePriceError.self) { try EtherfusePriceClient.mint(from: Data(Self.bondLookup.utf8), code: "CETES", issuer: other) }
+            #expect(throws: EtherfusePriceError.self) { try EtherfusePriceClient.mint(from: Data(Self.bondLookup.utf8), code: "USTRY", issuer: Self.issuer) }
+        }
     }
 
-    @Test("Un autre émetteur, ou un autre symbole : refusé (jamais le code seul)")
-    func notThisBond() {
-        let other = "GAAV6W3LFJHBMFV72EZIW5BJCAEGBPAT4TSGIAQC6W6L2UWPYR2MSXUC"
-        #expect(throws: EtherfusePriceError.self) { try EtherfusePriceClient.mint(from: Data(Self.bondLookup.utf8), code: "CETES", issuer: other) }
-        #expect(throws: EtherfusePriceError.self) { try EtherfusePriceClient.mint(from: Data(Self.bondLookup.utf8), code: "USTRY", issuer: Self.issuer) }
-    }
-
-    @Test("Prix : 0,062017 $ et 1,146334 MXN par CETES, daté de la plus ancienne source retenue")
+    @Test("Prix : 0,062017 $ et 1,146334 MXN par CETES, daté de la plus ancienne source retenue ; sources trop anciennes, en désaccord (> 1 %) ou autre jeton : aucun prix plutôt qu'un prix douteux")
     func price() throws {
-        let price = try EtherfusePriceClient.price(from: Data(Self.tokenCost.utf8), code: "CETES", mint: Self.mint, now: Self.readAt)
-        #expect(price.usd == Decimal(string: "0.062017"))
-        #expect(price.fiat == Decimal(string: "1.146334"))
-        #expect(price.currency == "MXN")
-        #expect(price.asOf == Date(timeIntervalSince1970: 1_792_064_606))
-        #expect(price.source == "Etherfuse")
-        #expect(price.value(of: 1000) == Decimal(string: "62.017"))
-    }
-
-    @Test("Sources trop anciennes, sources en désaccord (> 1 %), autre jeton : aucun prix plutôt qu'un prix douteux")
-    func refusals() {
-        let later = Self.readAt.addingTimeInterval(3600)
-        #expect(throws: EtherfusePriceError.stale) {
-            try EtherfusePriceClient.price(from: Data(Self.tokenCost.utf8), code: "CETES", mint: Self.mint, now: later)
+        // Prix : 0,062017 $ et 1,146334 MXN par CETES, daté de la plus ancienne source retenue
+        do {
+            let price = try EtherfusePriceClient.price(from: Data(Self.tokenCost.utf8), code: "CETES", mint: Self.mint, now: Self.readAt)
+            #expect(price.usd == Decimal(string: "0.062017"))
+            #expect(price.fiat == Decimal(string: "1.146334"))
+            #expect(price.currency == "MXN")
+            #expect(price.asOf == Date(timeIntervalSince1970: 1_792_064_606))
+            #expect(price.source == "Etherfuse")
+            #expect(price.value(of: 1000) == Decimal(string: "62.017"))
         }
-        let disagreeing = Self.tokenCost.replacingOccurrences(of: #""token_cost_in_usd":"0.062006""#, with: #""token_cost_in_usd":"0.070000""#)
-        #expect(throws: EtherfusePriceError.sourcesDisagree) {
-            try EtherfusePriceClient.price(from: Data(disagreeing.utf8), code: "CETES", mint: Self.mint, now: Self.readAt)
-        }
-        #expect(throws: EtherfusePriceError.self) {
-            try EtherfusePriceClient.price(from: Data(Self.tokenCost.utf8), code: "CETES", mint: "SomethingElse", now: Self.readAt)
+        // Sources trop anciennes, sources en désaccord (> 1 %), autre jeton : aucun prix plutôt qu'un prix douteux
+        do {
+            let later = Self.readAt.addingTimeInterval(3600)
+            #expect(throws: EtherfusePriceError.stale) {
+                try EtherfusePriceClient.price(from: Data(Self.tokenCost.utf8), code: "CETES", mint: Self.mint, now: later)
+            }
+            let disagreeing = Self.tokenCost.replacingOccurrences(of: #""token_cost_in_usd":"0.062006""#, with: #""token_cost_in_usd":"0.070000""#)
+            #expect(throws: EtherfusePriceError.sourcesDisagree) {
+                try EtherfusePriceClient.price(from: Data(disagreeing.utf8), code: "CETES", mint: Self.mint, now: Self.readAt)
+            }
+            #expect(throws: EtherfusePriceError.self) {
+                try EtherfusePriceClient.price(from: Data(Self.tokenCost.utf8), code: "CETES", mint: "SomethingElse", now: Self.readAt)
+            }
         }
     }
 

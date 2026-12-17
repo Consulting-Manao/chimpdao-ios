@@ -14,8 +14,8 @@ struct IntegrationSigningTests {
     private let soroswapRouter = "CCJUD55AG6W5HAI5LRVNKAE5WDP5XGZBUDS5WNTIVDU7O264UZZE7BRD"
     private let chimpRouter = "CAOL3K7VQTDZELQMKTAJB3WUQGL5JLXJKZ2Y44F77NH4CZNLW5I755XI"
     private let pair = "CCBX3NZTCQLQFSPG7HBOKL4P2RVPOPVFHDNRTOSCCJWBTPL2GHEH7RQS"
-    private let xlm = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
-    private let usdc = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
+    private let xlm = Fixture.xlmSAC
+    private let usdc = Fixture.usdcSAC
     private let vault = "CCLV4H7WTLJQ7ATLHBBQV2WW3OINF3FOY5XZ7VPHZO7NH3D2ZS4GFSF6"
     private let card = MockChipReader.secp256k1Key
 
@@ -72,36 +72,37 @@ struct IntegrationSigningTests {
         }
     }
 
-    @Test("Nonce neuf à chaque préparation : deux préparations du même swap n'ont ni le même nonce ni le même digest")
-    func freshNonce() throws {
-        let first = try prepared(nonce: SorobanAuth.randomNonce())
-        let second = try prepared(nonce: SorobanAuth.randomNonce())
-        #expect(first.nonce != second.nonce)
-        #expect(first.digest != second.digest)
-        // Une signature de la carte vaut pour un seul digest, donc pour un seul nonce : la rejouer sur une autre
-        // préparation ne correspond à rien, et rejouer la même entrée est refusé par Stellar (nonce déjà consommé).
-        #expect(try prepared(nonce: 7).digest == prepared(nonce: 7).digest)
-    }
-
-    @Test("Autorisation expirée ou à moins de 20 ledgers de l'expiration : refusée avant le tap")
-    func expiredAuthorization() throws {
-        try IntegrationCallClient.checkFresh(expirationLedger: 1120, currentLedger: 1100)
-        for current: UInt32 in [1101, 1119, 1120, 1121, 5000] {
-            #expect(throws: IntegrationCallClient.SigningError.authorizationExpiring(expirationLedger: 1120, currentLedger: current)) {
-                try IntegrationCallClient.checkFresh(expirationLedger: 1120, currentLedger: current)
+    @Test("Avant le tap : nonce neuf à chaque préparation, autorisation expirée ou à moins de 20 ledgers de l'expiration refusée, appel que la forme ne revendique pas (ou au nom d'un autre) refusé avant tout réseau")
+    func guardsBeforeTheTap() throws {
+        // Nonce neuf à chaque préparation : deux préparations du même swap n'ont ni le même nonce ni le même digest
+        do {
+            let first = try prepared(nonce: SorobanAuth.randomNonce())
+            let second = try prepared(nonce: SorobanAuth.randomNonce())
+            #expect(first.nonce != second.nonce)
+            #expect(first.digest != second.digest)
+            // Une signature de la carte vaut pour un seul digest, donc pour un seul nonce : la rejouer sur une autre
+            // préparation ne correspond à rien, et rejouer la même entrée est refusé par Stellar (nonce déjà consommé).
+            #expect(try prepared(nonce: 7).digest == prepared(nonce: 7).digest)
+        }
+        // Autorisation expirée ou à moins de 20 ledgers de l'expiration : refusée avant le tap
+        do {
+            try IntegrationCallClient.checkFresh(expirationLedger: 1120, currentLedger: 1100)
+            for current: UInt32 in [1101, 1119, 1120, 1121, 5000] {
+                #expect(throws: IntegrationCallClient.SigningError.authorizationExpiring(expirationLedger: 1120, currentLedger: current)) {
+                    try IntegrationCallClient.checkFresh(expirationLedger: 1120, currentLedger: current)
+                }
             }
         }
-    }
-
-    @Test("Appel que la forme ne revendique pas : refusé avant tout réseau")
-    func undeclaredCallRefused() throws {
-        let deposit = try DeFindexCalls.deposit(vault: vault, from: pocket, units: 1)
-        #expect(throws: DeclaredInvocations.DeclarationError.self) {
-            try IntegrationCallClient.declaredInvocation(call: deposit, authorizer: .pocket(pocket), shape: shape)
-        }
-        // Le bon appel, mais au nom d'un autre autorisateur : refusé aussi.
-        #expect(throws: DeclaredInvocations.DeclarationError.self) {
-            try IntegrationCallClient.declaredInvocation(call: try pocketSwap(), authorizer: .account(account), shape: shape)
+        // Appel que la forme ne revendique pas : refusé avant tout réseau
+        do {
+            let deposit = try DeFindexCalls.deposit(vault: vault, from: pocket, units: 1)
+            #expect(throws: DeclaredInvocations.DeclarationError.self) {
+                try IntegrationCallClient.declaredInvocation(call: deposit, authorizer: .pocket(pocket), shape: shape)
+            }
+            // Le bon appel, mais au nom d'un autre autorisateur : refusé aussi.
+            #expect(throws: DeclaredInvocations.DeclarationError.self) {
+                try IntegrationCallClient.declaredInvocation(call: try pocketSwap(), authorizer: .account(account), shape: shape)
+            }
         }
     }
 

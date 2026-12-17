@@ -6,12 +6,11 @@ import Testing
 /// Phase 7, étape 2 : le service XOXNO derrière les écrans du vault (positions par tiroir, retirable, blocages, Activity).
 struct LendingServiceTests {
     private let market = IntegrationConfig.testnet.xoxno!
-    private let usdc = "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
+    private let usdc = Fixture.usdcSAC
     private let main = "CASBWZTE3GU4VVBC2Q3V6VXCHTG7VLHG45AJXEJ64IVNQSDLEDRBD3RP"
 
-
     private func adapter() -> XoxnoAdapter {
-        XoxnoAdapter(market: market, asset: IntegrationAsset(code: "USDC", contract: usdc), reader: SimulationReader(client: SorobanClient(config: .testnet)), ledger: SorobanXoxnoLedger(client: SorobanClient(config: .testnet)))
+        XoxnoAdapter(market: market, asset: IntegrationAsset(code: "USDC", contract: usdc), reader: ScriptedReader(), ledger: SorobanXoxnoLedger(client: SorobanClient(config: .testnet)))
     }
 
     private func state(cash: Int128 = 16_316_920_593, paused: Bool = false, frozen: Bool = false, capLeft: Int128 = 70_000_000_000) -> XoxnoMarketState {
@@ -37,21 +36,40 @@ struct LendingServiceTests {
         #expect(ChainLendingService.info(adapter: adapter(), asset: .usdc, mark: .xoxno, state: state(capLeft: 0)).depositsBlocked)
     }
 
-    @Test("Positions d'un tiroir : la déplaçable d'abord ; à renouveler et avec dette gardées, jamais disparues")
+    @Test("Positions d'un tiroir : la déplaçable d'abord, la plus grosse en tête (F4 : plusieurs positions regroupées) ; à renouveler et avec dette gardées, jamais disparues ni comptées à zéro")
     func holdings() async throws {
-        let drawer = try await MockSendService(delay: .zero, nfcDelay: .zero).fetchContext().drawers[0]
-        let positions = [
-            XoxnoPosition(accountID: 5, holder: drawer.address, status: .needsRenewal),
-            XoxnoPosition(accountID: 7, holder: drawer.address, status: .live(value: 30, spokeID: 1, hasDebt: true)),
-            XoxnoPosition(accountID: 54, holder: drawer.address, status: .live(value: 10_000_000, spokeID: 1, hasDebt: false)),
-        ]
-        let holdings = ChainLendingService.holdings(positions, drawer: drawer, records: [], pool: market.pool)
-        #expect(holdings.map(\.condition) == [.movable, .hasDebt, .needsRenewal])
-        #expect(holdings[0].value == 1)
-        let context = VaultContext(network: .testnet, drawers: [drawer], vault: MockVaultService.vault, holdings: holdings.reversed())
-        #expect(context.holding(drawerID: drawer.id)?.condition == .movable)
-        let onlyExpired = VaultContext(network: .testnet, drawers: [drawer], vault: MockVaultService.vault, holdings: holdings.filter { $0.condition == .needsRenewal })
-        #expect(onlyExpired.holding(drawerID: drawer.id)?.condition == .needsRenewal)
+        // Positions d'un tiroir : la déplaçable d'abord ; à renouveler et avec dette gardées, jamais disparues
+        do {
+            let drawer = try await MockSendService(delay: .zero, nfcDelay: .zero).fetchContext().drawers[0]
+            let positions = [
+                XoxnoPosition(accountID: 5, holder: drawer.address, status: .needsRenewal),
+                XoxnoPosition(accountID: 7, holder: drawer.address, status: .live(value: 30, spokeID: 1, hasDebt: true)),
+                XoxnoPosition(accountID: 54, holder: drawer.address, status: .live(value: 10_000_000, spokeID: 1, hasDebt: false)),
+            ]
+            let holdings = ChainLendingService.holdings(positions, drawer: drawer, records: [], pool: market.pool)
+            #expect(holdings.map(\.condition) == [.movable, .hasDebt, .needsRenewal])
+            #expect(holdings[0].value == 1)
+            let context = VaultContext(network: .testnet, drawers: [drawer], vault: MockVaultService.vault, holdings: holdings.reversed())
+            #expect(context.holding(drawerID: drawer.id)?.condition == .movable)
+            let onlyExpired = VaultContext(network: .testnet, drawers: [drawer], vault: MockVaultService.vault, holdings: holdings.filter { $0.condition == .needsRenewal })
+            #expect(onlyExpired.holding(drawerID: drawer.id)?.condition == .needsRenewal)
+        }
+        // F4 : plusieurs positions d'un tiroir, regroupées ; un retrait vise la plus grosse
+        do {
+            let drawer = try await MockSendService(delay: .zero, nfcDelay: .zero).fetchContext().drawers[0]
+            let positions = [
+                XoxnoPosition(accountID: 54, holder: drawer.address, status: .live(value: 10_000_000, spokeID: 1, hasDebt: false)),
+                XoxnoPosition(accountID: 60, holder: drawer.address, status: .live(value: 150_000_000, spokeID: 1, hasDebt: false)),
+                XoxnoPosition(accountID: 5, holder: drawer.address, status: .needsRenewal),
+            ]
+            let holdings = ChainLendingService.holdings(positions, drawer: drawer, records: [], pool: market.pool)
+            #expect(holdings.map(\.value) == [15, 1, 0], "La plus grosse position déplaçable d'abord")
+            let movable = holdings.filter { $0.condition == .movable }
+            #expect(movable.map(\.value).reduce(0, +) == 16, "Une position à renouveler n'est jamais comptée (ni à zéro)")
+            #expect(holdings.contains { $0.condition == .needsRenewal } && !holdings.contains { $0.condition == .hasDebt })
+            let context = VaultContext(network: .testnet, drawers: [drawer], vault: MockLendingService().market, holdings: holdings)
+            #expect(context.holding(drawerID: drawer.id)?.value == 15)
+        }
     }
 
     @Test("Montant revenu lu dans la valeur rendue par withdraw")
@@ -72,22 +90,5 @@ struct LendingServiceTests {
         )
         #expect(rows.map(\.event) == [.vaultDeposit, .vaultDeposit])
         #expect(rows.allSatisfy { $0.vaultName == "XOXNO" && $0.protocolName == "XOXNO" })
-    }
-
-    @Test("F4 : plusieurs positions d'un tiroir, regroupées ; un retrait vise la plus grosse")
-    func groupedPositions() async throws {
-        let drawer = try await MockSendService(delay: .zero, nfcDelay: .zero).fetchContext().drawers[0]
-        let positions = [
-            XoxnoPosition(accountID: 54, holder: drawer.address, status: .live(value: 10_000_000, spokeID: 1, hasDebt: false)),
-            XoxnoPosition(accountID: 60, holder: drawer.address, status: .live(value: 150_000_000, spokeID: 1, hasDebt: false)),
-            XoxnoPosition(accountID: 5, holder: drawer.address, status: .needsRenewal),
-        ]
-        let holdings = ChainLendingService.holdings(positions, drawer: drawer, records: [], pool: market.pool)
-        #expect(holdings.map(\.value) == [15, 1, 0], "La plus grosse position déplaçable d'abord")
-        let movable = holdings.filter { $0.condition == .movable }
-        #expect(movable.map(\.value).reduce(0, +) == 16, "Une position à renouveler n'est jamais comptée (ni à zéro)")
-        #expect(holdings.contains { $0.condition == .needsRenewal } && !holdings.contains { $0.condition == .hasDebt })
-        let context = VaultContext(network: .testnet, drawers: [drawer], vault: MockLendingService().market, holdings: holdings)
-        #expect(context.holding(drawerID: drawer.id)?.value == 15)
     }
 }

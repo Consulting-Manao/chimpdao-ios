@@ -14,15 +14,10 @@ struct IntegrationConfigTests {
         [config.contracts.factory, config.contracts.collection, config.contracts.nfcNft, config.contracts.router]
     }
 
-    @Test("Table testnet cohérente : adresses valides, aucune répétée ni prise à ChimpDAO, actifs connus, SAC du CETES calculé")
-    func testnetTableHasNoProblems() throws {
+    @Test("Table testnet cohérente (adresses valides, aucune répétée ni prise à ChimpDAO, actifs connus, SAC du CETES calculé) ; décisions du 2026-10-14 : vault XLM seulement (USDC exclu), Blend sous-jacent, CETES sur le bac à sable")
+    func testnetTable() throws {
         let integrations = try #require(config.integrations)
         #expect(integrations.problems(passphrase: config.passphrase, knownAssetCodes: knownAssetCodes, reserved: reserved).isEmpty)
-    }
-
-    @Test("Décisions du 2026-10-14 : vault XLM seulement (USDC exclu), Blend affiché comme sous-jacent, CETES, pas de prize")
-    func decisions() throws {
-        let integrations = try #require(config.integrations)
         #expect(integrations.defindexVaults.map(\.assetCode) == ["XLM"])
         #expect(!integrations.defindexVaults.contains { $0.vault == "CBMVK2JK6NTOT2O4HNQAIQFJY232BHKGLIMXDVQVHIIZKDACXDFZDWHN" })
         #expect(integrations.defindexVaults[0].underlyingProtocols.contains("Blend"))
@@ -70,44 +65,45 @@ struct IntegrationConfigTests {
         #expect(integrations.cctp == nil && integrations.nearIntents == nil && integrations.rozo == nil)
     }
 
-    @Test("Un réseau n'a que les protocoles qu'on lui donne : les absents ne sont ni un problème, ni empruntés à un autre réseau")
-    func protocolsAreOptional() throws {
-        #expect(IntegrationConfig().problems(passphrase: config.passphrase, knownAssetCodes: knownAssetCodes, reserved: reserved).isEmpty)
+    @Test("Un réseau n'a que les protocoles qu'on lui donne : les absents ne sont ni un problème ni empruntés à un autre réseau, le swap n'interroge que les protocoles configurés (Soroswap d'abord) et ne propose que les actifs connus du réseau")
+    func networkHasOnlyItsProtocols() throws {
+        // Un réseau n'a que les protocoles qu'on lui donne : les absents ne sont ni un problème, ni empruntés à un autre réseau
+        do {
+            #expect(IntegrationConfig().problems(passphrase: config.passphrase, knownAssetCodes: knownAssetCodes, reserved: reserved).isEmpty)
 
-        let only = IntegrationConfig(soroswap: IntegrationConfig.testnet.soroswap)
-        #expect(only.problems(passphrase: config.passphrase, knownAssetCodes: ["XLM", "USDC"], reserved: reserved).isEmpty)
-        #expect(only.aquarius == nil && only.etherfuse == nil && only.xoxno == nil && only.ondo == nil && only.solv == nil)
-        #expect(only.sentora == nil && only.redstone == nil && only.cctp == nil && only.nearIntents == nil && only.rozo == nil)
-        #expect(only.defindexVaults.isEmpty)
+            let only = IntegrationConfig(soroswap: IntegrationConfig.testnet.soroswap)
+            #expect(only.problems(passphrase: config.passphrase, knownAssetCodes: ["XLM", "USDC"], reserved: reserved).isEmpty)
+            #expect(only.aquarius == nil && only.etherfuse == nil && only.xoxno == nil && only.ondo == nil && only.solv == nil)
+            #expect(only.sentora == nil && only.redstone == nil && only.cctp == nil && only.nearIntents == nil && only.rozo == nil)
+            #expect(only.defindexVaults.isEmpty)
 
-        // Un protocole présent reste vérifié, même seul.
-        let broken = IntegrationConfig(aquarius: .init(router: "not-an-address"))
-        let problems = broken.problems(passphrase: config.passphrase, knownAssetCodes: [], reserved: [])
-        #expect(problems == ["aquarius.router is not a C-address: \"not-an-address\""])
-    }
-
-    @Test("Le swap n'interroge que les protocoles configurés, Soroswap d'abord")
-    func swapAdaptersFollowTheConfig() {
-        let reader = SimulationReader(client: SorobanClient(config: config))
-        func ids(_ integrations: IntegrationConfig?) -> [String] {
-            ChainSwapService.swapAdapters(for: integrations, hub: nil, reader: reader).map(\.id)
+            // Un protocole présent reste vérifié, même seul.
+            let broken = IntegrationConfig(aquarius: .init(router: "not-an-address"))
+            let problems = broken.problems(passphrase: config.passphrase, knownAssetCodes: [], reserved: [])
+            #expect(problems == ["aquarius.router is not a C-address: \"not-an-address\""])
         }
-        let both = IntegrationConfig.testnet
-        #expect(ids(both) == ["soroswap", "aquarius"])
-        #expect(ids(IntegrationConfig(soroswap: both.soroswap)) == ["soroswap"])
-        #expect(ids(IntegrationConfig(aquarius: both.aquarius)) == ["aquarius"])
-        #expect(ids(IntegrationConfig()).isEmpty)
-        #expect(ids(nil).isEmpty)
-    }
-
-    @Test("Le swap ne propose que les actifs connus du réseau : tous sur le testnet, ceux que le mainnet configure")
-    func swapAssetsFollowTheNetwork() throws {
-        func offered(_ config: ChimpNetworkConfig) throws -> [SendAsset] {
-            SendAsset.swappable(amongCodes: try SACClient.stellarAssets(config: config).map(\.code))
+        // Le swap n'interroge que les protocoles configurés, Soroswap d'abord
+        do {
+            let reader = ScriptedReader()
+            func ids(_ integrations: IntegrationConfig?) -> [String] {
+                ChainSwapService.swapAdapters(for: integrations, hub: nil, reader: reader).map(\.id)
+            }
+            let both = IntegrationConfig.testnet
+            #expect(ids(both) == ["soroswap", "aquarius"])
+            #expect(ids(IntegrationConfig(soroswap: both.soroswap)) == ["soroswap"])
+            #expect(ids(IntegrationConfig(aquarius: both.aquarius)) == ["aquarius"])
+            #expect(ids(IntegrationConfig()).isEmpty)
+            #expect(ids(nil).isEmpty)
         }
-        #expect(try offered(.testnet) == SendAsset.swappable)
-        #expect(try offered(ChimpNetworkConfig.mainnet) == [.xlm, .usdc, .cetes, .usdy])
-        #expect(SendAsset.swappable(amongCodes: []).isEmpty)
+        // Le swap ne propose que les actifs connus du réseau : tous sur le testnet, ceux que le mainnet configure
+        do {
+            func offered(_ config: ChimpNetworkConfig) throws -> [SendAsset] {
+                SendAsset.swappable(amongCodes: try SACClient.stellarAssets(config: config).map(\.code))
+            }
+            #expect(try offered(.testnet) == SendAsset.swappable)
+            #expect(try offered(ChimpNetworkConfig.mainnet) == [.xlm, .usdc, .cetes, .usdy])
+            #expect(SendAsset.swappable(amongCodes: []).isEmpty)
+        }
     }
 
     @Test("Problèmes détectés : adresse mal formée, adresse répétée ou de ChimpDAO, actif inconnu, SAC qui ne correspond pas")
@@ -126,11 +122,11 @@ struct IntegrationConfigTests {
                 forwarder: "not-an-address", tokenMessengerMinter: base.cctp!.tokenMessengerMinter,
                 messageTransmitter: base.cctp!.tokenMessengerMinter, localDomain: 27, sourceChains: [27: "Stellar"]
             ),
-            nearIntents: .init(api: URL(string: "http://1click.chaindefuser.com")!, quoteRecipient: "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB", refundAccount: "intents.near"),
+            nearIntents: .init(api: URL(string: "http://1click.chaindefuser.com")!, quoteRecipient: Fixture.account, refundAccount: "intents.near"),
             rozo: .init(
                 api: URL(string: "http://intentapitestnet.rozo.ai")!, appId: "rozoDemo", sourceChainId: "84532", sourceChainName: "Base", sourceNetworkName: "Base Sepolia",
                 sourceToken: "0x036cbd", stellarChainId: "1500", stellarToken: base.rozo!.stellarToken,
-                minimumAmount: 2, maximumAmount: 1, payoutAccounts: ["CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"]
+                minimumAmount: 2, maximumAmount: 1, payoutAccounts: [Fixture.account]
             ),
             xoxno: .init(
                 controller: base.cctp!.tokenMessengerMinter, pool: "not-an-address", positionNFT: base.xoxno!.positionNFT,

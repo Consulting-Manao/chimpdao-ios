@@ -30,61 +30,66 @@ struct CCTPMessageTests {
         try CCTPMessage(try #require(Data(hex: vectors[index].message)))
     }
 
-    @Test("Décodage : Sepolia (0) → Stellar (27), 2 USDC (6 décimales), finalité Standard, USDC de Sepolia, TokenMessengerV2")
-    func decodes() throws {
-        let message = try Self.message(0)
-        #expect(message.version == 1)
-        #expect(message.sourceDomain == 0)
-        #expect(message.destinationDomain == 27)
-        #expect(CCTPMessage.evmAddress(message.sender) == "0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa")
-        #expect(message.recipient == (try CCTPMessage.bytes32(contract: Self.tokenMessengerMinter)))
-        #expect(message.minFinalityThreshold == 2000 && message.finalityThresholdExecuted == 2000)
-        #expect(CCTPMessage.evmAddress(message.burn.burnToken) == "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238")
-        #expect(message.burn.amount == 2_000_000)
-        #expect(message.burn.feeExecuted == 0)
-        #expect(CCTPMessage.evmAddress(message.burn.messageSender) == "0x222650f98a19d45b1275842786d4319f5d39d55c")
-        #expect(CCTPMessage.stellarAmount(message.burn.amount) == 2)
-        #expect(try CCTPMessage.forwardRecipient(in: message.burn.hookData) == "GBCQATHVGEMQWIP3HANAMXICFDZRABAIJTGKLLJ2FX4L7VH6AXVDV5KK")
-    }
-
-    @Test("GARDE-FOU : notre encodage du forwarder et du hook data redonne exactement les octets des cinq transferts réels")
-    func encodingMatchesRealTransfers() throws {
-        let forwarder = try CCTPMessage.bytes32(contract: Self.forwarder)
-        for index in Self.vectors.indices {
-            let message = try Self.message(index)
-            #expect(message.destinationCaller == forwarder, "destinationCaller du transfert \(Self.vectors[index].stellarTx)")
-            #expect(message.burn.mintRecipient == forwarder, "mintRecipient du transfert \(Self.vectors[index].stellarTx)")
-            let recipient = try CCTPMessage.forwardRecipient(in: message.burn.hookData)
-            #expect(try CCTPMessage.hookData(forwardRecipient: recipient) == message.burn.hookData, "hookData du transfert \(Self.vectors[index].stellarTx)")
+    @Test("GARDE-FOU : le décodage du premier transfert réel (Sepolia → Stellar, 2 USDC) et notre encodage du forwarder et du hook data redonnent exactement les octets des cinq transferts réels")
+    func realTransfers() throws {
+        // Décodage : Sepolia (0) → Stellar (27), 2 USDC (6 décimales), finalité Standard, USDC de Sepolia, TokenMessengerV2
+        do {
+            let message = try Self.message(0)
+            #expect(message.version == 1)
+            #expect(message.sourceDomain == 0)
+            #expect(message.destinationDomain == 27)
+            #expect(CCTPMessage.evmAddress(message.sender) == "0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa")
+            #expect(message.recipient == (try CCTPMessage.bytes32(contract: Self.tokenMessengerMinter)))
+            #expect(message.minFinalityThreshold == 2000 && message.finalityThresholdExecuted == 2000)
+            #expect(CCTPMessage.evmAddress(message.burn.burnToken) == "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238")
+            #expect(message.burn.amount == 2_000_000)
+            #expect(message.burn.feeExecuted == 0)
+            #expect(CCTPMessage.evmAddress(message.burn.messageSender) == "0x222650f98a19d45b1275842786d4319f5d39d55c")
+            #expect(CCTPMessage.stellarAmount(message.burn.amount) == 2)
+            #expect(try CCTPMessage.forwardRecipient(in: message.burn.hookData) == "GBCQATHVGEMQWIP3HANAMXICFDZRABAIJTGKLLJ2FX4L7VH6AXVDV5KK")
+        }
+        // GARDE-FOU : notre encodage du forwarder et du hook data redonne exactement les octets des cinq transferts réels
+        do {
+            let forwarder = try CCTPMessage.bytes32(contract: Self.forwarder)
+            for index in Self.vectors.indices {
+                let message = try Self.message(index)
+                #expect(message.destinationCaller == forwarder, "destinationCaller du transfert \(Self.vectors[index].stellarTx)")
+                #expect(message.burn.mintRecipient == forwarder, "mintRecipient du transfert \(Self.vectors[index].stellarTx)")
+                let recipient = try CCTPMessage.forwardRecipient(in: message.burn.hookData)
+                #expect(try CCTPMessage.hookData(forwardRecipient: recipient) == message.burn.hookData, "hookData du transfert \(Self.vectors[index].stellarTx)")
+            }
         }
     }
 
-    @Test("Adresse C d'une carte (notre cas) : 56 caractères, aller-retour exact ; octets réservés nuls, version 0")
-    func contractRecipient() throws {
-        let main = "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"
-        let hook = try CCTPMessage.hookData(forwardRecipient: main)
-        #expect(hook.count == 32 + 56)
-        #expect(hook.prefix(24) == Data(count: 24))
-        #expect([UInt8](hook[24..<32]) == [0, 0, 0, 0, 0, 0, 0, 56])
-        #expect(try CCTPMessage.forwardRecipient(in: hook) == main)
+    @Test("Hook data : adresse C d'une carte (56 caractères, aller-retour exact, octets réservés nuls, version 0) ; refusé avant toute signature : somme de contrôle fausse, adresse tronquée, autre chose qu'une adresse Stellar, hook abîmé")
+    func hookData() throws {
+        // Adresse C d'une carte (notre cas) : 56 caractères, aller-retour exact ; octets réservés nuls, version 0
+        do {
+            let main = Fixture.account
+            let hook = try CCTPMessage.hookData(forwardRecipient: main)
+            #expect(hook.count == 32 + 56)
+            #expect(hook.prefix(24) == Data(count: 24))
+            #expect([UInt8](hook[24..<32]) == [0, 0, 0, 0, 0, 0, 0, 56])
+            #expect(try CCTPMessage.forwardRecipient(in: hook) == main)
+        }
+        // Refusé avant toute signature : somme de contrôle fausse, adresse tronquée, autre chose qu'une adresse Stellar
+        do {
+            let main = Fixture.account
+            let wrongChecksum = String(main.dropLast()) + "A"
+            for bad in [wrongChecksum, String(main.dropLast()), "0x222650f98a19d45b1275842786d4319f5d39d55c", "", "GBCQATHVGEMQWIP3HANAMXICFDZRABAIJTGKLLJ2FX4L7VH6AXVDV5KA"] {
+                #expect(throws: CCTPMessage.DecodeError.self) { try CCTPMessage.hookData(forwardRecipient: bad) }
+            }
+            #expect(throws: CCTPMessage.DecodeError.self) { try CCTPMessage.bytes32(contract: "GBCQATHVGEMQWIP3HANAMXICFDZRABAIJTGKLLJ2FX4L7VH6AXVDV5KK") }
+            // Hook data abîmé : octets réservés non nuls, version inconnue, longueur trop grande.
+            var hook = (try? CCTPMessage.hookData(forwardRecipient: main)) ?? Data()
+            hook[0] = 1
+            #expect(throws: CCTPMessage.DecodeError.self) { try CCTPMessage.forwardRecipient(in: hook) }
+            hook[0] = 0; hook[27] = 1
+            #expect(throws: CCTPMessage.DecodeError.self) { try CCTPMessage.forwardRecipient(in: hook) }
+            hook[27] = 0; hook[31] = 200
+            #expect(throws: CCTPMessage.DecodeError.self) { try CCTPMessage.forwardRecipient(in: hook) }
+            #expect(throws: CCTPMessage.DecodeError.self) { try CCTPMessage(Data(count: 100)) }
+        }
     }
 
-    @Test("Refusé avant toute signature : somme de contrôle fausse, adresse tronquée, autre chose qu'une adresse Stellar")
-    func refusals() {
-        let main = "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"
-        let wrongChecksum = String(main.dropLast()) + "A"
-        for bad in [wrongChecksum, String(main.dropLast()), "0x222650f98a19d45b1275842786d4319f5d39d55c", "", "GBCQATHVGEMQWIP3HANAMXICFDZRABAIJTGKLLJ2FX4L7VH6AXVDV5KA"] {
-            #expect(throws: CCTPMessage.DecodeError.self) { try CCTPMessage.hookData(forwardRecipient: bad) }
-        }
-        #expect(throws: CCTPMessage.DecodeError.self) { try CCTPMessage.bytes32(contract: "GBCQATHVGEMQWIP3HANAMXICFDZRABAIJTGKLLJ2FX4L7VH6AXVDV5KK") }
-        // Hook data abîmé : octets réservés non nuls, version inconnue, longueur trop grande.
-        var hook = (try? CCTPMessage.hookData(forwardRecipient: main)) ?? Data()
-        hook[0] = 1
-        #expect(throws: CCTPMessage.DecodeError.self) { try CCTPMessage.forwardRecipient(in: hook) }
-        hook[0] = 0; hook[27] = 1
-        #expect(throws: CCTPMessage.DecodeError.self) { try CCTPMessage.forwardRecipient(in: hook) }
-        hook[27] = 0; hook[31] = 200
-        #expect(throws: CCTPMessage.DecodeError.self) { try CCTPMessage.forwardRecipient(in: hook) }
-        #expect(throws: CCTPMessage.DecodeError.self) { try CCTPMessage(Data(count: 100)) }
-    }
 }
