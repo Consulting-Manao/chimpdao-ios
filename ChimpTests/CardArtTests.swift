@@ -170,7 +170,7 @@ struct CardArtTests {
         #expect(reader.calls == 3, "déjà demandées : rien de plus")
     }
 
-    final class CountingReader: CardArtReading, @unchecked Sendable {
+    final class CountingReader: CardArtReading {
         var art: [String: CardArt] = [:]
         /// Cartes dont la lecture échoue (réseau).
         var failing: Set<String> = []

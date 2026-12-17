@@ -86,8 +86,8 @@ final class MockReceiveDataSource: ReceiveDataSource {
         var id: String { rawValue }
     }
 
-    static let mainAddress = "CAIO2SJ6UNDZELXIPQTONOBOURBWJFNNB5DHQWRVUDVZVPZRJLAZVOX2"
-    static let jungleAddress = "CANLHHGR5NAINKBE4MYL657H5XUCTPT6C2ZGNMLMK57IO6TQ4FO6UBQO"
+    nonisolated static let mainAddress = "CAIO2SJ6UNDZELXIPQTONOBOURBWJFNNB5DHQWRVUDVZVPZRJLAZVOX2"
+    nonisolated static let jungleAddress = "CANLHHGR5NAINKBE4MYL657H5XUCTPT6C2ZGNMLMK57IO6TQ4FO6UBQO"
     static let bananaAddress = "CBNLYLABIDAW2YJM6GZPJSIMABCU66BFXQCYGJPBL6VSHEEIG5JX2WHS"
     /// Un compte G (`sha256` de « chimp-mock-fee-account »), de même fausse mais au format valide.
     static let feeAddress = "GD2QRXYR2F6JJYO62JQGFIDJC3NSOLGF4K5OSW3BD63AFJQDMDSE7HFO"

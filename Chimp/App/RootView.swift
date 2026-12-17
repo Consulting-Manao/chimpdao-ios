@@ -9,6 +9,7 @@ struct RootView: View {
     /// Les dessins imprimés des cartes (NFT). Ici et pas dans les onglets : l'onboarding et la reconnexion nomment des
     /// cartes eux aussi, et changer de compte ne doit pas faire tout relire.
     @State private var cardArt: CardArtStore
+    @State private var main = MainModels.Slot()
 
     init(session: AppSession, lock: AppLock, onRetry: @escaping () -> Void) {
         self.session = session
@@ -23,7 +24,7 @@ struct RootView: View {
                 WalletUnreadableView(onRetry: onRetry)
             } else if !session.showsOnboarding {
                 // Un écran principal par compte : changer de compte (I6) le reconstruit, avec ses soldes et son historique.
-                MainTabView(session: session, cardArt: cardArt)
+                MainTabView(session: session, models: main.models(for: session), cardArt: cardArt)
                     .id(session.wallet.account?.address)
                     .transition(.opacity)
             } else {
@@ -47,7 +48,6 @@ struct RootView: View {
         } message: {
             Text(TestnetNotice.message)
         }
-        .environment(\.chimpCardArt) { [cardArt] key in cardArt.art(forKey: key) }
         .environment(\.chimpCardArtStore, cardArt)
         .environment(session)
         .environment(lock)

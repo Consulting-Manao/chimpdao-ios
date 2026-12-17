@@ -138,7 +138,7 @@ extension ChainAccountSetupService: AccountRehearsing {
 
 #if DESIGN_CATALOG || CHIMP_MOCKS
 /// Faux service pour le simulateur, le catalogue et les tests : aucune requête réseau.
-final class MockAccountSetupService: AccountSetupService, @unchecked Sendable {
+final class MockAccountSetupService: AccountSetupService {
     enum Scenario: String, CaseIterable, Identifiable {
         case success
         case networkError

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Les deux puces de carte ChimpDAO.
-enum ChipKind: String, Equatable, Sendable {
+nonisolated enum ChipKind: String, Equatable, Sendable {
     /// Infineon Blockchain Security 2Go (`infineon2go` dans nfc-bridge).
     case infineon2Go
     /// NXP MIFARE DUOX (`duox` dans nfc-bridge).
@@ -24,7 +24,7 @@ enum ChipKind: String, Equatable, Sendable {
 }
 
 /// Courbe de la clé de la puce. Les noms sont ceux du terminal (`ChipCurve` dans `chain/types.ts`).
-enum ChipCurve: String, Equatable, Sendable {
+nonisolated enum ChipCurve: String, Equatable, Sendable {
     case secp256k1 = "secp256k1"
     case p256 = "P-256"
 }
@@ -51,7 +51,7 @@ nonisolated struct ChipPublicKey: Equatable, Hashable, Sendable {
 }
 
 /// Ce qu'une lecture de carte rapporte (équivalent de `KeyInfo` du bridge, sans les compteurs).
-struct ChipKeyInfo: Equatable, Sendable {
+nonisolated struct ChipKeyInfo: Equatable, Sendable {
     let kind: ChipKind
     let publicKey: ChipPublicKey
     /// Infineon : octet 0 de la réponse au SELECT = `01`. DUOX : toujours faux (pas de PIN).
@@ -64,7 +64,7 @@ struct ChipKeyInfo: Equatable, Sendable {
 }
 
 /// Erreurs de lecture ou de signature d'une puce. Aucune n'est avalée : elles remontent jusqu'à l'écran.
-enum ChipError: Error, Equatable, Sendable {
+nonisolated enum ChipError: Error, Equatable, Sendable {
     /// Le téléphone ne sait pas lire le NFC (simulateur, iPhone trop ancien).
     case nfcUnavailable
     /// L'utilisateur a fermé la feuille NFC.
@@ -162,7 +162,7 @@ extension ChipError: LocalizedError {
     }
 }
 
-extension UInt16 {
+nonisolated extension UInt16 {
     /// Statut APDU sur 4 chiffres hexadécimaux (`6A88`).
     var hexStatus: String { String(format: "%04X", self) }
 }

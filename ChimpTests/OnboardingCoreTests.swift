@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import stellarsdk
+import Synchronization
 import Testing
 @testable import ChimpDAO
 
@@ -321,7 +322,9 @@ struct OnboardingCoreTests {
         let gate = RPCGate(transport: { try await rpc.send($0) }, sleep: burstTime.sleep, now: burstTime.now)
         let statuses = try await withThrowingTaskGroup(of: Int.self) { group in
             for _ in 0..<40 { group.addTask { (try await gate.send(request).1 as? HTTPURLResponse)?.statusCode ?? 0 } }
-            return try await group.reduce(into: []) { $0.append($1) }
+            var statuses: [Int] = []
+            for try await status in group { statuses.append(status) }
+            return statuses
         }
         #expect(statuses == Array(repeating: 200, count: 40))
         #expect(await rpc.requests == 41)
@@ -370,7 +373,7 @@ struct OnboardingCoreTests {
 }
 
 /// Faux serveur HTTP : renvoie les réponses prévues dans l'ordre et garde les requêtes reçues.
-private final class ScriptedHTTP: @unchecked Sendable {
+private final class ScriptedHTTP {
     struct Reply {
         let status: Int
         let body: [String: String]
@@ -418,13 +421,13 @@ private actor ThrottledRPC {
 }
 
 /// Une horloge qui n'avance que quand on dort.
-private nonisolated final class FakeTime: @unchecked Sendable {
-    private let lock = NSLock()
+private nonisolated final class FakeTime: Sendable {
     private let start = ContinuousClock.now
-    private var elapsed: Duration = .zero
-    private(set) var slept: [Duration] = []
+    private let state = Mutex((elapsed: Duration.zero, slept: [Duration]()))
 
-    @Sendable func now() -> ContinuousClock.Instant { lock.withLock { start + elapsed } }
-    @Sendable func sleep(_ duration: Duration) async throws { lock.withLock { elapsed += duration; slept.append(duration) } }
+    var slept: [Duration] { state.withLock { $0.slept } }
+
+    @Sendable func now() -> ContinuousClock.Instant { start + state.withLock { $0.elapsed } }
+    @Sendable func sleep(_ duration: Duration) async throws { state.withLock { $0.elapsed += duration; $0.slept.append(duration) } }
 }
 

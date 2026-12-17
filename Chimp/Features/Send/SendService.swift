@@ -66,7 +66,7 @@ struct SendContext: Equatable {
 }
 
 /// Ce qui sera signé, figé au passage à la vérification (C4). Affiché tel quel, sans rien recalculer.
-struct SendDraft: SigningDraft {
+struct SendDraft: @MainActor SigningDraft {
     let recipient: StellarRecipient
     /// Nom du destinataire s'il vient des récents.
     let recipientName: String?
@@ -250,7 +250,7 @@ final class MockSendService: SendService {
         var id: String { rawValue }
     }
 
-    static let mayaAddress = "GCQF355RQFN77CHM5DHEGK75FWVF26PUES6J6EMQ4U7BAD3E7ORDGXPO"
+    nonisolated static let mayaAddress = "GCQF355RQFN77CHM5DHEGK75FWVF26PUES6J6EMQ4U7BAD3E7ORDGXPO"
     static let tomAddress = "GBTWPJNLC3BYIDPCXYYO5F4G5C245OMGXFHQPLHAATQXHL37DY7ZFNMB"
     /// Compte d'un exchange fictif, et la même adresse avec le memo ID 1234567890 plié dedans (SEP-23).
     static let exchangeAddress = "GB53FJ3TWAR2IFCHTD4Y2MWYMMOZ7PDCW4DU5OXPZMULLJQQ4PL452DN"

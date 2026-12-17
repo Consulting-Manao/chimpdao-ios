@@ -14,7 +14,7 @@ struct PrepareCardsTests {
     }
 
     /// La carte posée : vierge (sa clé est générée), déjà munie d'une clé, avec PIN, ou une DUOX.
-    private final class FakeCard: ChipReader, ChipKeyGenerator, @unchecked Sendable {
+    private final class FakeCard: ChipReader, ChipKeyGenerator {
         enum Kind { case blank, keyed, keyedWithPIN, duox }
         var kind: Kind
         var key: ChipPublicKey
@@ -51,7 +51,7 @@ struct PrepareCardsTests {
     }
 
     /// Testnet factice : se souvient des cartes enregistrées, compte les `mint`.
-    private final class FakeChain: CardEnrolmentService, @unchecked Sendable {
+    private final class FakeChain: CardEnrolmentService {
         var enrolled: Set<ChipPublicKey> = []
         private(set) var mints = 0
         var failNextEnrol = false

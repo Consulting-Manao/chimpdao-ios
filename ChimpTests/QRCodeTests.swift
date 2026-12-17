@@ -9,7 +9,7 @@ import Testing
 @MainActor
 struct QRCodeTests {
     /// Adresses C (Main, wallet d'une carte) et G : 56 caractères, la longueur de toutes les adresses de Recevoir.
-    static let addresses = [
+    nonisolated static let addresses = [
         MockReceiveDataSource.mainAddress,
         MockReceiveDataSource.jungleAddress,
         MockSendService.mayaAddress,

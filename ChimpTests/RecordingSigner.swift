@@ -3,7 +3,7 @@ import Testing
 @testable import ChimpDAO
 
 /// Faux signataire : garde chaque appel (digests, carte attendue, PIN) et renvoie une signature fixe ou une erreur.
-final class RecordingSigner: ChipSigner, @unchecked Sendable {
+final class RecordingSigner: ChipSigner {
     struct Call {
         let digests: [Data]
         let expectedKey: ChipPublicKey

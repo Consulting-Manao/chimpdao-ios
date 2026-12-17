@@ -1,7 +1,7 @@
 import Foundation
 
 /// Réponse d'une puce à une commande APDU : les données, puis les 2 octets de statut (SW1 SW2).
-struct APDUResponse: Equatable, Sendable {
+nonisolated struct APDUResponse: Equatable, Sendable {
     let data: Data
     let sw1: UInt8
     let sw2: UInt8
@@ -11,7 +11,8 @@ struct APDUResponse: Equatable, Sendable {
 }
 
 /// Envoie des APDU à la carte présente. Implémenté par la session Core NFC (`NFCChipReader`)
-/// et par de faux transports dans les tests. Toute erreur radio est levée, jamais transformée en statut.
-protocol APDUTransport {
+/// et par de faux transports dans les tests. Toute erreur radio est levée, jamais transformée en statut. Sur l'acteur
+/// principal, comme la session NFC qui le donne.
+@MainActor protocol APDUTransport: Sendable {
     func send(_ apdu: Data) async throws -> APDUResponse
 }

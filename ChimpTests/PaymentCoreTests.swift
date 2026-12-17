@@ -316,7 +316,7 @@ struct PaymentCoreTests {
 }
 
 /// Faux RPC pour « Check again » : réponses prévues, et ce qui a été demandé.
-private final class FakeLedger: PaymentLedger, @unchecked Sendable {
+private final class FakeLedger: PaymentLedger {
     var lookup: ChimpDAO.SorobanClient.TransactionLookup?
     var latest: (sequence: UInt32, closeTime: UInt64)
     var scan = ChimpDAO.SorobanClient.EventScan(transactionHashes: [], oldestLedger: 1, latestLedger: 99_999)

@@ -8,7 +8,7 @@ extension EnvironmentValues {
     @Entry var chimpScreenInsets = EdgeInsets(top: 62, leading: 0, bottom: 34, trailing: 0)
 }
 
-extension EdgeInsets {
+nonisolated extension EdgeInsets {
     /// Vrai sur les iPhone à encoche ou à Dynamic Island (barre d'état haute) ;
     /// faux sur l'iPhone SE, dont la barre d'état occupe toute sa zone sûre de 20 pt.
     var hasTallStatusBar: Bool { top > 24 }

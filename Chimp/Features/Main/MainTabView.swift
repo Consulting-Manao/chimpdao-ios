@@ -6,15 +6,13 @@ import SwiftUI
 /// (les flux d'action s'ouvrent sans barre d'onglets).
 struct MainTabView: View {
     @State private var selection = ChimpTab.wallet
-    /// Gardé ici pour que les soldes restent chargés quand on change d'onglet.
-    @State private var walletModel: WalletViewModel
     private let session: AppSession
     private let config: ChimpNetworkConfig
+    /// Soldes, Grow, mises à jour et historique du compte : gardés quand on change d'onglet. Tenus par `RootView`.
+    private let models: MainModels
     /// Écrans poussés dans l'onglet Wallet.
     @State private var walletPath: [WalletRoute] = []
     @Environment(\.scenePhase) private var scenePhase
-    /// Gardé ici pour que l'historique reste affiché quand on change d'onglet.
-    @State private var activityModel: ActivityViewModel
     /// Écran d'état d'un paiement en attente, ouvert depuis l'Activity.
     @State private var isShowingPendingSend = false
     /// « Pay again » ou « Send back » depuis un reçu de l'Activity : Envoyer prérempli.
@@ -23,10 +21,6 @@ struct MainTabView: View {
     @State private var prefilledSwap: SwapPrefill?
     /// Le compte de frais du Main ouvert : à activer, ou qui baisse (bandeau du Wallet).
     @State private var feeAccount: FeeAccountStatus?
-    /// Les positions du vault, partagées par l'onglet Grow et les pages des tiroirs (tuile « GROWING »).
-    @State private var growModel: GrowModel
-    /// Le code du Main account et des wallets des cartes face à la flotte ; chaque page de tiroir montre le sien.
-    @State private var updatesModel: UpdatesModel
     /// La pop-up « An update is ready » du Wallet.
     @State private var isShowingUpdateNotice = false
     /// Le compte de frais à mettre en place : annoncé une fois par lancement et par compte, avant toute mise à jour (qui
@@ -43,42 +37,18 @@ struct MainTabView: View {
     @State private var isShowingCatalog = false
     #endif
 
-    /// Le vrai Wallet : soldes lus sur le réseau de la session (celui de ce build), prix du XLM par l’oracle de mainnet.
-    init(session: AppSession, cardArt: CardArtStore) {
-        let config = session.config
+    init(session: AppSession, models: MainModels, cardArt: CardArtStore) {
         self.session = session
-        self.config = config
+        config = session.config
+        self.models = models
         self.cardArt = cardArt
-        let grow = GrowModel(
-            service: ChainVaultService(session: session),
-            savingsService: config.features.grow && !config.issuedAssets.isEmpty ? ChainSavingsService(session: session) : nil,
-            lendingServices: config.features.grow ? ChainLendingService.markets(session: session) : [:],
-            sentoraService: config.features.grow && config.integrations?.sentora != nil ? ChainSentoraService(session: session) : nil,
-            solvService: config.solv != nil ? ChainSolvService(session: session) : nil,
-            solvPricing: config.solv != nil ? StablebondWalletPrices(config: config) : nil,
-            priceOracle: ReflectorPriceOracle.shared, history: DefaultsPotHistoryStore(),
-            rateReader: XoxnoRateClient(config: config)
-        )
-        _growModel = State(initialValue: grow)
-        // Le total du Wallet compte les positions de Grow : chaque lecture du Wallet relit Grow avec elle.
-        let wallet = WalletViewModel(dataSource: ChainWalletDataSource(
-            session: session, chain: ChainWalletReader(config: config), oracle: ReflectorPriceOracle.shared,
-            stablebondPrices: StablebondWalletPrices(config: config),
-            positions: config.features.grow ? { await grow.refresh(); return grow.positions } : nil
-        ), preferences: session.preferences)
-        _walletModel = State(initialValue: wallet)
-        _updatesModel = State(initialValue: UpdatesModel(session: session, service: UpdatesModel.liveService(config, main: session.wallet.account?.address)))
-        // L’historique : téléphone + RPC du réseau de la session ; les cartes lues par le Wallet complètent celles du téléphone.
-        _activityModel = State(initialValue: ActivityViewModel(source: ChainActivityDataSource(
-            session: session, walletCards: { [weak wallet] in wallet?.cards ?? [] }
-        )))
     }
 
     /// L'œil du Wallet (et de Grow) vaut pour tous les onglets ; les parcours qui font signer le remettent à `false`.
     var body: some View {
         tabs
             .environment(\.chimpHidesAmounts, session.preferences.hidesBalances)
-            .environment(\.chimpPotRates, growModel.rates)
+            .environment(\.chimpPotRates, models.grow.rates)
             // J2 : à l'ouverture de l'app (lancement ou retour), sur le Wallet seul, sans opération en attente.
             .task { checkNightOwl() }
             .task(id: session.wallet.account?.address) { await checkFeeAccount() }
@@ -95,9 +65,9 @@ struct MainTabView: View {
             .onChange(of: scenePhase) { _, phase in if phase == .active { checkNightOwl() } }
             // Mises à jour des contrats : relues dès que le Wallet connaît (ou change) les wallets des cartes, annoncées une
             // fois par version de ChimpDAO.
-            .task(id: walletModel.cards.compactMap(\.pocket)) { await loadUpdates() }
+            .task(id: models.wallet.cards.compactMap(\.pocket)) { await loadUpdates() }
             // Les dessins des cartes du compte, avec les soldes ; une carte sans dessin en forme de carte garde sa couleur.
-            .task(id: walletModel.cards.map(\.id)) { await cardArt.load(cards: walletModel.cardKeys) }
+            .task(id: models.wallet.cards.map(\.id)) { await cardArt.load(cards: models.wallet.cardKeys) }
             .onChange(of: scenePhase) { _, phase in if phase == .active { Task { await loadUpdates() } } }
             .chimpSheet(isPresented: $isShowingFeeSetup, height: 560, fitsContent: true) {
                 FeeSetupSheet {
@@ -108,12 +78,12 @@ struct MainTabView: View {
                 }
             }
             .chimpSheet(isPresented: $isShowingUpdateNotice, height: 560, fitsContent: true) {
-                UpdateNoticeSheet(count: updatesModel.readyCount) {
+                UpdateNoticeSheet(count: models.updates.readyCount) {
                     isShowingUpdateNotice = false
-                    if let row = updatesModel.rows.first(where: { $0.target != nil }) { walletPath.append(.update(row.address)) }
+                    if let row = models.updates.rows.first(where: { $0.target != nil }) { walletPath.append(.update(row.address)) }
                 } onLater: {
                     isShowingUpdateNotice = false
-                    updatesModel.postpone()
+                    models.updates.postpone()
                 }
             }
     }
@@ -121,16 +91,16 @@ struct MainTabView: View {
     /// Relit où en sont les contrats, puis annonce la mise à jour **une seule fois par version**, sur le Wallet seulement,
     /// sans opération en attente et sans rien d'autre d'ouvert : elle ne coupe jamais un parcours en cours.
     private func loadUpdates() async {
-        await updatesModel.refresh(cards: walletModel.cards)
+        await models.updates.refresh(cards: models.wallet.cards)
         if case .notSetUp = feeAccount { return }
-        guard updatesModel.shouldAnnounce, selection == .wallet, walletPath.isEmpty, !isShowingUpdateNotice, !isShowingFeeSetup else { return }
-        updatesModel.announced()
+        guard models.updates.shouldAnnounce, selection == .wallet, walletPath.isEmpty, !isShowingUpdateNotice, !isShowingFeeSetup else { return }
+        models.updates.announced()
         isShowingUpdateNotice = true
     }
 
     private func checkNightOwl() {
         guard selection == .wallet, walletPath.isEmpty, session.wallet.pendingSend == nil else { return }
-        walletModel.openedAt(.now)
+        models.wallet.openedAt(.now)
     }
 
     @ViewBuilder
@@ -139,7 +109,7 @@ struct MainTabView: View {
         case .wallet:
             NavigationStack(path: $walletPath) {
                 WalletView(
-                    model: walletModel, onSettings: settingsAction, onAction: openWalletAction,
+                    model: models.wallet, onSettings: settingsAction, onAction: openWalletAction,
                     onAddCard: { walletPath.append(.addCard) }, onOpenDrawer: { walletPath.append(.drawer($0)) },
                     onAddMoney: config.features.addMoney && config.integrations?.nearIntents != nil ? { walletPath.append(.addMoney) } : nil,
                     feeAccount: feeAccount,
@@ -147,6 +117,7 @@ struct MainTabView: View {
                     onReceiveFees: { walletPath.append(.receive(ReceiveDrawer.feesID)) }
                 )
                     .toolbar(.hidden, for: .navigationBar)
+                    .swipesBack()
                     .withTabBar($selection)
                     .navigationDestination(for: WalletRoute.self) { route in
                         switch route {
@@ -187,14 +158,14 @@ struct MainTabView: View {
                             }
                         case .update(let address):
                             // Depuis la page du tiroir ou la pop-up ; au retour d'une mise à jour faite, chaque contrat est relu.
-                            UpdateDestination(address: address, updates: updatesModel) { updated in
+                            UpdateDestination(address: address, updates: models.updates) { updated in
                                 if !walletPath.isEmpty { walletPath.removeLast() }
-                                if updated { Task { await updatesModel.refresh(cards: walletModel.cards) } }
+                                if updated { Task { await models.updates.refresh(cards: models.wallet.cards) } }
                             }
                         case .code(let address):
                             CodeView(
-                                address: address, updates: updatesModel,
-                                refresh: { await updatesModel.refresh(cards: walletModel.cards) },
+                                address: address, updates: models.updates,
+                                refresh: { await models.updates.refresh(cards: models.wallet.cards) },
                                 onUpdate: { walletPath.append(.update(address)) },
                                 onBack: { if !walletPath.isEmpty { walletPath.removeLast() } }
                             )
@@ -220,11 +191,11 @@ struct MainTabView: View {
                             walletPot(mark, address: address)
                         case .removeCard(let mode, let key):
                             // G6 / G7 : retirer une carte ou la déclarer perdue, depuis sa page (B3).
-                            RemoveCardDestination(mode: mode, key: key, wallet: walletModel, session: session) { removed in
+                            RemoveCardDestination(mode: mode, key: key, wallet: models.wallet, session: session) { removed in
                                 if removed {
                                     walletPath.removeAll()
-                                    Task { await walletModel.refresh() }
-                                    Task { await activityModel.refresh() }
+                                    Task { await models.wallet.refresh() }
+                                    Task { await models.activity.refresh() }
                                 } else if !walletPath.isEmpty {
                                     walletPath.removeLast()
                                 }
@@ -240,12 +211,12 @@ struct MainTabView: View {
                             }
                         case .changePIN(let key):
                             // Changer le PIN d'une Infineon, depuis sa page (B3).
-                            PINCardDestination(key: key, wallet: walletModel, session: session, onExit: {
+                            PINCardDestination(key: key, wallet: models.wallet, session: session, onExit: {
                                 if !walletPath.isEmpty { walletPath.removeLast() }
                             }) { ChangePINScreen(card: $0, onExit: $1) }
                         case .unlockCard(let key):
                             // Débloquer le PIN d'une Infineon, depuis sa page.
-                            PINCardDestination(key: key, wallet: walletModel, session: session, onExit: {
+                            PINCardDestination(key: key, wallet: models.wallet, session: session, onExit: {
                                 if !walletPath.isEmpty { walletPath.removeLast() }
                             }) { card, exit in
                                 UnlockCardScreen(card: card, onExit: exit) {
@@ -257,24 +228,24 @@ struct MainTabView: View {
                         case .drawer(let selection):
                             // B2 / B3 : le détail d'un tiroir, sur les soldes déjà lus par le Wallet.
                             DrawerDestination(
-                                selection: selection, wallet: walletModel, grow: config.features.grow ? growModel : nil,
-                                updates: updatesModel, session: session, actions: drawerActions
+                                selection: selection, wallet: models.wallet, grow: config.features.grow ? models.grow : nil,
+                                updates: models.updates, session: session, actions: drawerActions
                             )
                         case .addCard:
                             // G1 → G3 : ajouter une carte au compte ; au retour, le Wallet relit ses cartes.
                             AddCardDestination(session: session) {
                                 walletPath.removeAll()
-                                Task { await walletModel.refresh() }
+                                Task { await models.wallet.refresh() }
                             }
                         case .settings:
                             // I2 : au retour, le Wallet relit les noms et couleurs des cartes.
                             SettingsDestination(
-                                session: session, walletCards: walletModel.cards, walletTotal: walletModel.content?.total,
+                                session: session, walletCards: models.wallet.cards, walletTotal: models.wallet.content?.total,
                                 config: config, onDeveloper: developerAction, feeAccount: feeAccount,
                                 onFeeAccount: { walletPath.append(.feeAccount) }
                             ) {
                                 walletPath.removeAll()
-                                Task { await walletModel.refresh() }
+                                Task { await models.wallet.refresh() }
                             }
                         case .feeAccount:
                             FeeAccountSettingsView(
@@ -300,14 +271,15 @@ struct MainTabView: View {
                 #endif
             }
             // « See the receipt » d'Envoyer (C9) ouvre le reçu de l'Activity.
-            .environment(activityModel)
+            .environment(models.activity)
         case .activity:
             NavigationStack {
                 ActivityView(
-                    model: activityModel, onPending: { isShowingPendingSend = true }, onSendPrefilled: { prefilledSend = $0 },
+                    model: models.activity, onPending: { isShowingPendingSend = true }, onSendPrefilled: { prefilledSend = $0 },
                     onSwapPrefilled: { prefilledSwap = $0 }, onPosition: showPositionInGrow
                 )
                     .toolbar(.hidden, for: .navigationBar)
+                    .swipesBack()
                     .withTabBar($selection)
                     .navigationDestination(isPresented: $isShowingPendingSend) {
                         // L'état de l'opération en attente (« Check again »), jamais une nouvelle : Swap, le vault ou Envoyer.
@@ -334,18 +306,19 @@ struct MainTabView: View {
                         }
                     }
             }
-            .environment(activityModel)
+            .environment(models.activity)
         case .grow:
             NavigationStack(path: $growPath) {
-                GrowView(model: growModel, onToggleAmounts: { session.preferences.hidesBalances.toggle() }) { growPath.append($0) }
+                GrowView(model: models.grow, onToggleAmounts: { session.preferences.hidesBalances.toggle() }) { growPath.append($0) }
                     .toolbar(.hidden, for: .navigationBar)
+                    .swipesBack()
                     .withTabBar($selection)
                     .navigationDestination(for: GrowRoute.self) { route in
                         growDestination(route)
                             .toolbar(.hidden, for: .navigationBar)
                     }
             }
-            .environment(activityModel)
+            .environment(models.activity)
         }
     }
 
@@ -358,7 +331,7 @@ struct MainTabView: View {
         case .pot(let mark, let address):
             // G2 : la page d'un pot.
             PotView(
-                model: growModel, mark: mark, drawerAddress: address, onBack: popGrow,
+                model: models.grow, mark: mark, drawerAddress: address, onBack: popGrow,
                 onAdd: { growPath.append(Self.addRoute(mark, drawerID: $0)) },
                 onTakeOut: { growPath.append(Self.takeOutRoute(mark, drawerID: $0)) },
                 onSwap: { growPath.append(.swap($0)) }
@@ -449,7 +422,7 @@ struct MainTabView: View {
 
     /// La tuile Grow d'un tiroir : l'onglet Grow, ce tiroir choisi (ses pots et « Plant something else »).
     private func showDrawerInGrow(_ drawerID: String) {
-        growModel.selectedDrawerID = drawerID
+        models.grow.selectedDrawerID = drawerID
         growPath.removeAll()
         selection = .grow
     }
@@ -457,7 +430,7 @@ struct MainTabView: View {
     /// G2 ouvert depuis la page d'un tiroir (Wallet) : ses parcours restent dans la pile du Wallet.
     private func walletPot(_ mark: ChimpPotProtocol, address: String) -> some View {
         PotView(
-            model: growModel, mark: mark, drawerAddress: address, onBack: { if !walletPath.isEmpty { walletPath.removeLast() } },
+            model: models.grow, mark: mark, drawerAddress: address, onBack: { if !walletPath.isEmpty { walletPath.removeLast() } },
             onAdd: { walletPath.append(.vault(.deposit, drawerID: $0)) },
             onTakeOut: { walletPath.append(.vault(.withdraw, drawerID: $0)) },
             onSwap: { walletPath.append(.prefilledSwap($0)) }
@@ -500,11 +473,11 @@ struct MainTabView: View {
     }
 
     private func refreshAll() {
-        Task { await walletModel.refresh() }
+        Task { await models.wallet.refresh() }
         Task { await checkFeeAccount() }
-        Task { await activityModel.refresh() }
+        Task { await models.activity.refresh() }
         // Grow éteint sur ce réseau : rien à relire (aucun écran ne le montre).
-        if config.features.grow { Task { await growModel.refresh() } }
+        if config.features.grow { Task { await models.grow.refresh() } }
     }
 
     /// Le compte de frais connu de ce téléphone (aucune passkey demandée) : l'excédent part au Main s'il y en a, puis son
@@ -532,7 +505,7 @@ struct MainTabView: View {
             return
         }
         // Le renvoi au Main signe avec la graine : seulement si elle est déjà ouverte, sans rien demander ni attendre.
-        if let fee = fees.opened(for: main), (try? await client.sweep(fee, to: main)) != nil { await walletModel.refresh() }
+        if let fee = fees.opened(for: main), (try? await client.sweep(fee, to: main)) != nil { await models.wallet.refresh() }
         do {
             feeAccount = try await client.feeAccountState(address).map(FeeAccountStatus.funded) ?? .unfunded(address)
         } catch {
@@ -978,9 +951,7 @@ private extension View {
 
 #if DESIGN_CATALOG || CHIMP_MOCKS
 #Preview {
-    MainTabView(
-        session: AppSession(store: InMemoryLocalWalletStore(), config: .testnet),
-        cardArt: CardArtStore(reader: MockCardArtReader())
-    )
+    let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet)
+    MainTabView(session: session, models: MainModels(session: session), cardArt: CardArtStore(reader: MockCardArtReader()))
 }
 #endif

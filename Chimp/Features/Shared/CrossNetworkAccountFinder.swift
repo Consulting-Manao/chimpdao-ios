@@ -59,7 +59,7 @@ struct CrossNetworkSignIn {
     let session: AppSession
     let resolver: any CardResolving
     /// Injecté dans les tests ; en vrai, les fichiers des autres réseaux.
-    var otherWallets: (StellarNetwork) -> [LocalWallet] = CrossNetworkAccountFinder.otherNetworkWallets
+    var otherWallets: @MainActor (StellarNetwork) -> [LocalWallet] = CrossNetworkAccountFinder.otherNetworkWallets
 
     /// Ce que la recherche a trouvé, et ce qu'elle en a fait.
     ///

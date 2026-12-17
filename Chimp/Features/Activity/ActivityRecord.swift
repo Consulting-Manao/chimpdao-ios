@@ -412,7 +412,7 @@ final class FileActivityStore: ActivityStore {
 }
 
 /// Stockage en mémoire, pour les tests, le catalogue et le simulateur.
-final class InMemoryActivityStore: ActivityStore, @unchecked Sendable {
+final class InMemoryActivityStore: ActivityStore {
     private(set) var log: ActivityLog
     private(set) var saveCount = 0
 

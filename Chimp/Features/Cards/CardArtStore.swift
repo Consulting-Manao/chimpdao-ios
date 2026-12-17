@@ -39,14 +39,10 @@ struct ChainCardArtReader: CardArtReading {
         guard let metadataURL = CardArtGateway.httpURL(uri) else { throw CardArtError.malformedURI(uri) }
         let metadata = try CardArtGateway.decode(try await fetcher.data(from: metadataURL))
         guard let image = metadata.image, let imageURL = CardArtGateway.httpURL(image) else { return nil }
-        guard let drawing = UIImage(data: try await fetcher.data(from: imageURL)) else { throw CardArtError.notAnImage }
         // Décision de Barth du 2026-11-16 : seuls les dessins en forme de carte deviennent la face ; un portrait carré
         // (campagnes de collection) laisse la carte de sa couleur.
-        guard CardArtGateway.isCardShaped(width: drawing.size.width, height: drawing.size.height) else { return nil }
-        return CardArt(
-            image: drawing, design: metadata.design,
-            background: CardArtGateway.backgroundColor(of: drawing).map(Color.init(uiColor:))
-        )
+        guard let face = try await CardArtGateway.face(from: try await fetcher.data(from: imageURL)) else { return nil }
+        return CardArt(image: face.image, design: metadata.design, background: face.background.map(Color.init(uiColor:)))
     }
 }
 
@@ -104,12 +100,24 @@ struct MockCardArtReader: CardArtReading {
 }
 #endif
 
+#if DESIGN_CATALOG
+extension CardArtStore {
+    /// Le catalogue : la carte de clé « art » porte le dessin d'exemple.
+    static let catalog: CardArtStore = {
+        let store = CardArtStore(reader: MockCardArtReader())
+        if let image = UIImage(named: "CardArtSample") {
+            store.art["art"] = CardArt(
+                image: image, design: "Hamac", background: CardArtGateway.backgroundColor(of: image).map(Color.init(uiColor:))
+            )
+        }
+        return store
+    }()
+}
+#endif
+
 extension EnvironmentValues {
-    /// Le dessin d'une carte, par sa clé publique : `ChimpCard` le prend quand il existe. Vide par défaut, pour que tous
-    /// les aperçus et les écrans qui ne connaissent pas la carte gardent la couleur.
-    @Entry var chimpCardArt: @MainActor (String) -> CardArt? = { _ in nil }
-    /// Le magasin lui-même, pour les écrans qui doivent **demander** le dessin d'une carte qu'ils viennent de lire
-    /// (nommer une carte neuve, reconnexion) : le Wallet, lui, les charge déjà avec les soldes. `nil` au catalogue et
-    /// dans les aperçus : pas de dessin proposé, la carte garde sa couleur.
+    /// Les dessins des cartes, par clé publique : `ChimpCard` prend celui d'une carte quand il existe, et les écrans qui
+    /// viennent de lire une carte (nommer une carte neuve, reconnexion) le **demandent** ; le Wallet les charge avec les
+    /// soldes. `nil` dans les aperçus : pas de dessin, la carte garde sa couleur.
     @Entry var chimpCardArtStore: CardArtStore? = nil
 }

@@ -180,9 +180,9 @@ struct VaultReviewView: View {
         let protocolLabel = mark.name.uppercased()
         return VStack(spacing: 8) {
             HStack(spacing: 10) {
-                if isDeposit { AnyView(drawerTile) } else { AnyView(protocolTile) }
+                if isDeposit { drawerTile } else { protocolTile }
                 RouteLine().frame(height: 28)
-                if isDeposit { AnyView(protocolTile) } else { AnyView(drawerTile) }
+                if isDeposit { protocolTile } else { drawerTile }
             }
             HStack {
                 Text(verbatim: isDeposit ? drawerLabel : protocolLabel)

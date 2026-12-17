@@ -79,7 +79,7 @@ struct SwapQuoteSummary: Equatable {
 }
 
 /// Ce qui sera signé, figé au passage à la vérification. Affiché tel quel, sans rien recalculer.
-struct SwapDraft: SigningDraft {
+struct SwapDraft: @MainActor SigningDraft {
     let drawer: SendDrawer
     let quote: SwapQuoteSummary
     /// Tolérance choisie (0,5 % par défaut, 3 % au plus).

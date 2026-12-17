@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Règle ajoutée le 2026-10-14 : **jamais de valeur en dollars tirée d'un pool**. Tout ce qui sort d'ici est en quantités
 /// d'un actif (unités on-chain), jamais en monnaie : les prix des pools du testnet n'ont aucun sens.
-enum Slippage {
+nonisolated enum Slippage {
     /// 0,5 % (`SLIPPAGE_BPS` de `soroswap/config.ts`).
     static let defaultBasisPoints = 50
     /// 3 % : au-delà, l'app refuse de signer.

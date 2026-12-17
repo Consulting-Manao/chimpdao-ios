@@ -576,7 +576,7 @@ extension PasskeyChangeModel {
 
 #if DESIGN_CATALOG || CHIMP_MOCKS
 /// Fausse chaîne : le compte gagne ou perd la passkey comme sur la chaîne, rien ne part. Pour le simulateur.
-final class MockPasskeyChangeService: PasskeyChangeService, @unchecked Sendable {
+final class MockPasskeyChangeService: PasskeyChangeService {
     static let shared = MockPasskeyChangeService()
 
     private var listed: [PasskeySigner]

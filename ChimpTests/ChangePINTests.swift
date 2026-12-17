@@ -152,7 +152,7 @@ struct ChangePINTests {
 }
 
 /// Faux signataire pour le parcours : résultat de CHANGE PIN et de VERIFY PIN réglables ; garde les PIN reçus.
-private final class PINSigner: ChipSigner, @unchecked Sendable {
+private final class PINSigner: ChipSigner {
     let result: Result<Data, Error>
     let verify: ChipError?
     private(set) var changes: [(current: String, new: String)] = []

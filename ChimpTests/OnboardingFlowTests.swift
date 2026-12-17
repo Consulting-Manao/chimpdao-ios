@@ -278,7 +278,7 @@ private struct FailingStore: LocalWalletStore {
     func erase() throws {}
 }
 
-private final class RecordingService: OnboardingService, @unchecked Sendable {
+private final class RecordingService: OnboardingService {
     private(set) var hints: [String?] = []
 
     func inspect(_ card: ChipKeyInfo, hint: String?) async throws -> CardInspection {

@@ -448,13 +448,13 @@ struct ActivityViewModelTests {
     }
 }
 
-final class RecordingClipboard: AddressClipboard, @unchecked Sendable {
+final class RecordingClipboard: AddressClipboard {
     private(set) var copied: [String] = []
     func copy(_ text: String) { copied.append(text) }
 }
 
 /// Fausse source de l'Activity.
-final class FakeActivitySource: ActivityDataSource, @unchecked Sendable {
+final class FakeActivitySource: ActivityDataSource {
     let network = StellarNetwork.testnet
     var stored = AccountActivity()
     var synced: AccountActivity?

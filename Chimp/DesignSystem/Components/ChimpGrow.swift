@@ -224,7 +224,7 @@ struct ChimpPaperReceipt<Content: View>: View {
 }
 
 /// Contour du ticket : côtés et haut arrondi, rien en bas (le zigzag prend le relais).
-private struct ReceiptOutline: Shape {
+private nonisolated struct ReceiptOutline: Shape {
     var radius: CGFloat = 8
 
     func path(in rect: CGRect) -> Path {
@@ -243,7 +243,7 @@ private struct ReceiptOutline: Shape {
 }
 
 /// Bord déchiré du ticket : triangles de 14 pt.
-struct ChimpZigzagEdge: Shape {
+nonisolated struct ChimpZigzagEdge: Shape {
     var tooth: CGFloat = 14
 
     func path(in rect: CGRect) -> Path {
@@ -272,7 +272,7 @@ struct ChimpReceiptRule: View {
             .accessibilityHidden(true)
     }
 
-    private struct Line: Shape {
+    private nonisolated struct Line: Shape {
         func path(in rect: CGRect) -> Path {
             Path { $0.move(to: CGPoint(x: rect.minX, y: rect.midY)); $0.addLine(to: CGPoint(x: rect.maxX, y: rect.midY)) }
         }

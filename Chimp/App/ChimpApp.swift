@@ -57,7 +57,7 @@ struct ChimpApp: App {
                 .chimpReadsScreenInsets()
                 .environment(\.chimpFeatures, session.config.features)
                 .environment(\.chimpNetwork, session.network)
-                .environment(\.chimpSwitchNetwork, switchNetwork)
+                .environment(\.chimpSwitchNetwork, SwitchNetworkAction(perform: switchNetwork))
             #else
             RootView(session: session, lock: lock, onRetry: { reload() })
                 // Un autre réseau, une autre session : tout ce qui en dépend (le verrou, les dessins des cartes) est reconstruit.
@@ -73,7 +73,7 @@ struct ChimpApp: App {
                 // Les fonctions du réseau (Swap, Grow, Add money, CETES), pour tous les écrans, démos comprises.
                 .environment(\.chimpFeatures, session.config.features)
                 .environment(\.chimpNetwork, session.network)
-                .environment(\.chimpSwitchNetwork, switchNetwork)
+                .environment(\.chimpSwitchNetwork, SwitchNetworkAction(perform: switchNetwork))
             #endif
         }
     }

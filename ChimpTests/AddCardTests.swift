@@ -371,7 +371,7 @@ struct AddCardTests {
 /// `ChipSigning` quand elle n'est pas acceptée (sans rien lui envoyer d'autre) et garde les listes acceptées et les PIN
 /// reçus. `newCard`, si elle est donnée, signe aussi quand on l'attend (le tap de la nouvelle carte, avant celui d'une
 /// carte du compte).
-final class TapSigner: ChipSigner, @unchecked Sendable {
+final class TapSigner: ChipSigner {
     let tapped: ChipPublicKey
     let newCard: ChipPublicKey?
     private(set) var accepted: [[ChipPublicKey]] = []

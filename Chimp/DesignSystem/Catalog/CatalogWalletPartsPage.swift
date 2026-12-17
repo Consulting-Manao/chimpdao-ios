@@ -82,13 +82,7 @@ struct CatalogWalletPartsPage: View {
                     .padding(.bottom, ChimpSpacing.l)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: ChimpRadius.control))
-                .environment(\.chimpCardArt) { key in
-                    guard key == "art", let image = UIImage(named: "CardArtSample") else { return nil }
-                    return CardArt(
-                        image: image, design: "Hamac",
-                        background: CardArtGateway.backgroundColor(of: image).map(Color.init(uiColor:))
-                    )
-                }
+                .environment(\.chimpCardArtStore, .catalog)
 
                 Text("Empty drawer").chimpFont(.captionS).foregroundStyle(.chimpTextSecondary)
                 ChimpSplitPanel(kind: "MAIN · SHARED", total: "$0.00", ready: "$0", growing: nil, readyWeight: 0, growingWeight: 0)

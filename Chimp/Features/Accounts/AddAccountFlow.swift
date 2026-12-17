@@ -22,6 +22,7 @@ struct AddAccountFlow: View {
                 Task { await model.scan() }
             }
             .toolbar(.hidden, for: .navigationBar)
+            .swipesBack()
             .navigationDestination(for: OnboardingRoute.self) { route in
                 destination(route)
                     .toolbar(.hidden, for: .navigationBar)

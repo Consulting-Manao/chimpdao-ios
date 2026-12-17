@@ -202,7 +202,6 @@ final class AppLock {
             lastFailure = nil
             isLocked = false
             await vault.open(context: context)
-            context.invalidate()
         case .cancelled, .unavailable:
             lastFailure = nil
         case .failed(let detail):

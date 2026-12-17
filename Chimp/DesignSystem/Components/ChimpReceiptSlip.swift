@@ -232,7 +232,7 @@ struct ChimpReceiptSwatch: View {
 }
 
 /// Contour du papier : les côtés et le haut arrondi, sans le bas (le bord déchiré prend le relais).
-struct ChimpOpenBottomOutline: Shape {
+nonisolated struct ChimpOpenBottomOutline: Shape {
     let radius: CGFloat
 
     func path(in rect: CGRect) -> Path {
@@ -250,7 +250,7 @@ struct ChimpOpenBottomOutline: Shape {
 }
 
 /// Bord déchiré : dents de scie de 14 pt pointant vers le bas.
-struct ChimpTornEdge: Shape {
+nonisolated struct ChimpTornEdge: Shape {
     var tooth: CGFloat = 14
 
     func path(in rect: CGRect) -> Path {
@@ -269,7 +269,7 @@ struct ChimpTornEdge: Shape {
 }
 
 /// Code-barres décoratif (motif de la maquette : barres de 2, 3 et 1 pt sur une période de 13 pt).
-struct ChimpBarcode: Shape {
+nonisolated struct ChimpBarcode: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
         let bars: [(start: CGFloat, width: CGFloat)] = [(0, 2), (4, 3), (9, 1)]

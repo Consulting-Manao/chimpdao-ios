@@ -91,7 +91,7 @@ struct ChainAddCardService: AddCardService {
 #if DESIGN_CATALOG || CHIMP_MOCKS
 /// Fausse chaîne : chaque réponse est réglable, rien ne part. La Pocket et le compte « bougent » comme sur la chaîne
 /// (`set_owner` puis `add_card`), pour que la reprise se teste.
-final class MockAddCardService: AddCardService, @unchecked Sendable {
+final class MockAddCardService: AddCardService {
     enum Scenario: String, CaseIterable, Identifiable {
         /// Carte neuve, tout passe.
         case success

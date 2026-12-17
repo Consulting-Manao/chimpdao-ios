@@ -275,7 +275,7 @@ struct FileLocalWalletStore: LocalWalletStore {
 }
 
 /// Stockage en mémoire, pour les tests et le catalogue.
-final class InMemoryLocalWalletStore: LocalWalletStore, @unchecked Sendable {
+final class InMemoryLocalWalletStore: LocalWalletStore {
     private(set) var wallet: LocalWallet
     private(set) var saveCount = 0
 

@@ -61,8 +61,8 @@ struct ActivityHistoryTests {
         )
     }
 
-    private func records(_ events: [ChimpDAO.SorobanClient.ContractEvent], known: Set<String> = []) -> [ActivityRecord] {
-        ChainActivityHistory.records(
+    private func records(_ events: [ChimpDAO.SorobanClient.ContractEvent], known: Set<String> = []) async -> [ActivityRecord] {
+        await ChainActivityHistory.records(
             from: events, account: Self.account, drawers: [Self.account, Self.pocket], assets: Self.assetMap, known: known
         )
     }
@@ -104,11 +104,11 @@ struct ActivityHistoryTests {
     // MARK: Lecture des événements
 
     @Test("Lecture de la chaîne : le vrai financement, l'USDC, les faux paiements ignorés, card_added, le N° du reçu, le classement")
-    func chainReading() throws {
+    func chainReading() async throws {
         let drawers: Set<String> = [Self.account, Self.pocket]
 
         // Événement réel : 1000 XLM de l'admin vers le Main account, ledger fermé le 2026-09-29 à 15:12:52 UTC.
-        let rows = records([Self.funding])
+        let rows = await records([Self.funding])
         #expect(rows.count == 1)
         let row = try #require(rows.first)
         #expect(row.id == "stellar:d7b6b89580935e7617855d7d5136ae603603c9b19080c4c0d70075869ec7e425:0021192386545745920-0000000000")
@@ -127,7 +127,7 @@ struct ActivityHistoryTests {
             id: "1-0", contractID: Self.usdcSAC, ledger: 100, ledgerClosedAt: "2026-09-30T10:00:00Z", transactionHash: "h1",
             topics: [Self.transferTopic, Self.pocketTopic, Self.adminTopic, Self.usdcAssetTopic], value: Self.twoAndAHalf
         )
-        let usdcRow = try #require(records([usdc]).first)
+        let usdcRow = try #require(await records([usdc]).first)
         #expect(usdcRow.assetCode == "USDC")
         #expect(usdcRow.amount == Decimal(string: "2.5"))
         #expect(usdcRow.from == Self.pocket)
@@ -135,17 +135,17 @@ struct ActivityHistoryTests {
         // Ignorés : un « transfer » d'un autre contrat que les SAC XLM et USDC (faux paiement), une valeur en map
         // (adresse M, comme le terminal), une transaction déjà connue, aucun tiroir du compte.
         let fake = Self.transfer(contract: "CAOL3K7VQTDZELQMKTAJB3WUQGL5JLXJKZ2Y44F77NH4CZNLW5I755XI", from: Self.adminTopic, to: Self.accountTopic)
-        #expect(records([fake]).isEmpty)
-        #expect(records([Self.transfer(value: Self.muxedValue)]).isEmpty)
-        #expect(records([Self.funding], known: [Self.funding.transactionHash]).isEmpty)
-        #expect(records([Self.transfer(from: Self.adminTopic, to: Self.adminTopic)]).isEmpty)
+        #expect(await records([fake]).isEmpty)
+        #expect(await records([Self.transfer(value: Self.muxedValue)]).isEmpty)
+        #expect(await records([Self.funding], known: [Self.funding.transactionHash]).isEmpty)
+        #expect(await records([Self.transfer(from: Self.adminTopic, to: Self.adminTopic)]).isEmpty)
 
         // card_added du Main account : la clé de la carte ; le nouveau contrat de compte l'appelle add_card ; émis par un autre contrat : ignoré.
         let added = ChimpDAO.SorobanClient.ContractEvent(
             id: "2-0", contractID: Self.account, ledger: 200, ledgerClosedAt: "2026-09-30T11:00:00Z", transactionHash: "hc",
             topics: [Self.cardAddedTopic], value: Self.cardAddedValue
         )
-        let card = try #require(records([added]).first)
+        let card = try #require(await records([added]).first)
         #expect(card.event == .cardAdded)
         #expect(card.cardKey == Self.cardAddedKey)
         #expect(card.from == Self.account)
@@ -155,12 +155,12 @@ struct ActivityHistoryTests {
             id: "2-1", contractID: Self.account, ledger: 201, ledgerClosedAt: "2026-09-30T11:00:00Z", transactionHash: "hc2",
             topics: [Self.addCardTopic], value: Self.cardAddedValue
         )
-        #expect(try #require(records([renamed]).first).cardKey == Self.cardAddedKey)
+        #expect(try #require(await records([renamed]).first).cardKey == Self.cardAddedKey)
         let elsewhere = ChimpDAO.SorobanClient.ContractEvent(
             id: "3-0", contractID: Self.pocket, ledger: 200, ledgerClosedAt: "2026-09-30T11:00:00Z", transactionHash: "hd",
             topics: [Self.cardAddedTopic], value: Self.cardAddedValue
         )
-        #expect(records([elsewhere]).isEmpty)
+        #expect(await records([elsewhere]).isEmpty)
 
         // N° du reçu : le ledger ; une ligne du téléphone le reçoit quand la chaîne montre sa transaction.
         #expect(row.ledger == 4_934_237)
@@ -197,7 +197,7 @@ struct ActivityHistoryTests {
     }
 
     @Test("Un envoi confirmé est rangé avec son compte (adresse M exacte), relu à l'identique du fichier ; un fichier illisible est mis de côté")
-    func storage() throws {
+    func storage() async throws {
         let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet)
         let m = "MAQAA5L65LSYH7CQ3VTJ7F3HHLGCL3DSLAR2Y47263D56MNNGHSQSAAAAAAAAAAE2LP26"
         session.recordActivity(.payment(
@@ -216,7 +216,7 @@ struct ActivityHistoryTests {
         let store = try FileActivityStore(network: .testnet, directory: directory)
         #expect(store.fileURL.lastPathComponent == "activity-testnet.json")
         #expect(try store.load() == ActivityLog())
-        let row = try #require(records([Self.funding]).first)
+        let row = try #require(await records([Self.funding]).first)
         try store.update(Self.account) {
             $0.records = [row]
             $0.coverage = ActivityCoverage(addresses: [Self.account], fromLedger: 1, toLedger: 2)
@@ -231,9 +231,9 @@ struct ActivityHistoryTests {
     }
 
     @Test("Garde-fou : aucun champ secret dans le fichier de l'historique")
-    func noSecretFields() throws {
+    func noSecretFields() async throws {
         var log = ActivityLog()
-        var card = try #require(records([Self.funding]).first)
+        var card = try #require(await records([Self.funding]).first)
         card.event = .cardAdded
         card.cardKey = Self.cardAddedKey
         card.approvedBy = Self.cardAddedKey
@@ -354,7 +354,7 @@ struct ActivityHistoryTests {
 }
 
 /// Faux RPC : rend les événements de sa liste compris dans la fenêtre demandée.
-final class FakeEventSource: ActivityEventSource, @unchecked Sendable {
+final class FakeEventSource: ActivityEventSource {
     struct Request: Equatable {
         let start: UInt32
         let end: UInt32

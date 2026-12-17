@@ -12,7 +12,7 @@ struct GiftCardAndNewPhoneTests {
         return model
     }
 
-    private final class FixedOracle: PriceOracle, @unchecked Sendable {
+    private final class FixedOracle: PriceOracle {
         let prices: [String: Decimal]
         private(set) var asked: [Set<String>] = []
         init(_ prices: [String: Decimal]) { self.prices = prices }

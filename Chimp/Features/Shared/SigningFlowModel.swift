@@ -110,6 +110,8 @@ class SigningFlowModel<Draft: SigningDraft, Prepared: Sendable, Signed, Receipt:
     private var prepared: Prepared?
     /// Préparation lancée par « Looks good », encore en cours (le PIN se tape pendant ce temps).
     private var preparation: Task<Prepared, Error>?
+    /// Le dernier scan (pause, attente de la préparation, session NFC) : « Cancel » l'arrête s'il tourne encore.
+    private var scan: Task<Void, Never>?
     /// Une passkey du Main approuve, pas une carte (choisie, ou le Main n'a que des passkeys).
     private var approvesWithPasskey = false
     private var hasLoaded = false
@@ -348,10 +350,10 @@ class SigningFlowModel<Draft: SigningDraft, Prepared: Sendable, Signed, Receipt:
         stage = .scanning(step)
         isGettingReady = true
         tapProblem = nil
-        Task {
+        scan = Task {
             if pause > .zero { try? await Task.sleep(for: pause) }
             // PIN tapé plus vite que le réseau : on attend la préparation. Ratée, `confirmReview` revient à la vérification.
-            guard let current = await readyPrepared() else {
+            guard !Task.isCancelled, let current = await readyPrepared() else {
                 isGettingReady = false
                 return
             }
@@ -456,6 +458,7 @@ class SigningFlowModel<Draft: SigningDraft, Prepared: Sendable, Signed, Receipt:
     func cancelSigning() {
         switch stage {
         case .choosingApprover, .enteringPin, .waitingForTap, .wrongCard:
+            scan?.cancel()
             resetSigning()
         case .idle, .preparing, .scanning, .sending, .checking, .finished:
             break

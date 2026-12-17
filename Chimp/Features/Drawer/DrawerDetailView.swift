@@ -22,7 +22,7 @@ struct DrawerDetailView: View {
     var updates: UpdatesModel
 
     @Environment(\.locale) private var locale
-    @Environment(\.chimpCardArt) private var cardArt
+    @Environment(\.chimpCardArtStore) private var cardArtStore
 
     @State private var renameModel: SettingsModel?
     /// G5 : le compte n'a qu'une carte et aucune passkey (dernière lecture) ; retirer ou déclarer perdue est refusé avant
@@ -49,7 +49,7 @@ struct DrawerDetailView: View {
                 async let code: Void = updates.refresh(cards: model.wallet.cards)
                 _ = await (wallet, signers, code)
             }
-            .chimpPullBackground(scene.banner { cardArt($0) }, patternOpacity: 0.14)
+            .chimpPullBackground(scene.banner { cardArtStore?.art(forKey: $0) }, patternOpacity: 0.14)
             .ignoresSafeArea(edges: .top)
         }
         .background(Color(.chimpBackground))

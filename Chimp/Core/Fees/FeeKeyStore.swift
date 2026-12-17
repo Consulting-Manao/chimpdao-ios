@@ -223,12 +223,14 @@ final class FeeKeyVault {
         if !locked { resumeWaiting() }
     }
 
-    /// Déverrouillé par Face ID (ou le code) : `context` est celui qui vient de réussir.
-    /// Hors du fil principal : si iOS devait redemander Face ID, l'écran ne gèlerait pas.
-    func open(context: LAContext) async {
-        nonisolated(unsafe) let context = context
+    /// Déverrouillé par Face ID (ou le code) : `context` est celui qui vient de réussir ; il ouvre les graines, puis il est
+    /// invalidé. Hors du fil principal : si iOS devait redemander Face ID, l'écran ne gèlerait pas.
+    func open(context: sending LAContext) async {
         let closing = closings
-        let opened = await Task.detached { FeeKeyStore.openAll(context: context) }.value
+        let opened = await Task.detached {
+            defer { context.invalidate() }
+            return FeeKeyStore.openAll(context: context)
+        }.value
         guard closing == closings else { return }
         seeds.merge(opened) { $1 }
         isOpen = true

@@ -37,7 +37,7 @@ final class ReadCache {
 
     /// La valeur gardée pour `key` si elle est encore valable, sinon `read()` (gardée si elle réussit). `ttl` : `nil` pour
     /// une réponse qui ne change jamais (la Pocket d'une carte), vidée seulement par une écriture.
-    func read<T>(_ key: String, ttl: Duration? = ReadCache.readTTL, _ read: @escaping () async throws -> T) async throws -> T {
+    func read<T: Sendable>(_ key: String, ttl: Duration? = ReadCache.readTTL, _ read: @escaping () async throws -> T) async throws -> T {
         let instant = now()
         if let hit = store[key], hit.ttl.map({ instant - hit.at < $0 }) ?? true, let task = hit.task as? Task<T, Error> {
             return try await task.value

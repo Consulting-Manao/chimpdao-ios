@@ -144,7 +144,7 @@ struct VaultSwap: Equatable {
 }
 
 /// Ce qui sera signé, figé au passage à la vérification (F4, F7r). Affiché tel quel.
-struct VaultDraft: SigningDraft {
+struct VaultDraft: @MainActor SigningDraft {
     let drawer: SendDrawer
     let vault: VaultInfo
     let quote: VaultQuote

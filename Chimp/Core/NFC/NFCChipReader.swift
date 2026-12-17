@@ -15,7 +15,7 @@ struct NFCChipReader: ChipReader {
 ///   les deux sont acceptées ;
 /// - aucune erreur n'est avalée : annulation, délai de 60 s et erreurs radio remontent à l'appelant.
 /// La limite de 60 s est celle d'iOS : la session se ferme d'elle-même et on le signale par `.timeout`.
-final class NFCTagSession: NSObject, NFCTagReaderSessionDelegate {
+final class NFCTagSession: NSObject, @MainActor NFCTagReaderSessionDelegate {
     private var session: NFCTagReaderSession?
     /// Attente de la connexion à une carte ; reprise une seule fois.
     private var connection: CheckedContinuation<any APDUTransport, Error>?
@@ -84,55 +84,52 @@ final class NFCTagSession: NSObject, NFCTagReaderSessionDelegate {
     }
 
     // MARK: NFCTagReaderSessionDelegate
+    // Conformance isolée à l'acteur principal : la session rappelle sur la file principale (`queue: .main`).
 
-    nonisolated func tagReaderSessionDidBecomeActive(_ session: NFCTagReaderSession) {}
+    func tagReaderSessionDidBecomeActive(_ session: NFCTagReaderSession) {}
 
-    nonisolated func tagReaderSession(_ session: NFCTagReaderSession, didInvalidateWithError error: Error) {
-        MainActor.assumeIsolated {
-            let reason = Self.chipError(forInvalidation: error)
-            // Fermeture demandée par nous (fin normale) : rien à signaler.
-            guard self.session != nil else { return }
-            invalidation = reason
-            self.session = nil
-            resumeConnection(throwing: reason)
-        }
+    func tagReaderSession(_ session: NFCTagReaderSession, didInvalidateWithError error: Error) {
+        let reason = Self.chipError(forInvalidation: error)
+        // Fermeture demandée par nous (fin normale) : rien à signaler.
+        guard self.session != nil else { return }
+        invalidation = reason
+        self.session = nil
+        resumeConnection(throwing: reason)
     }
 
-    nonisolated func tagReaderSession(_ session: NFCTagReaderSession, didDetect tags: [NFCTag]) {
-        MainActor.assumeIsolated {
-            guard tags.count == 1, let tag = tags.first else {
-                resumeConnection(throwing: ChipError.multipleTags)
-                fail(message: ChipError.multipleTags.errorDescription ?? "")
-                return
-            }
-            let transport: any APDUTransport
-            switch tag {
-            case .iso7816(let isoTag):
-                transport = ISO7816Transport(tag: isoTag)
-            case .miFare(let miFareTag) where miFareTag.mifareFamily == .desfire:
-                transport = MiFareISO7816Transport(tag: miFareTag)
-            case .miFare(let miFareTag):
-                reject(ChipError.unsupportedTag("MIFARE family \(miFareTag.mifareFamily.rawValue)"))
-                return
-            case .feliCa:
-                reject(ChipError.unsupportedTag("FeliCa"))
-                return
-            case .iso15693:
-                reject(ChipError.unsupportedTag("ISO 15693"))
-                return
-            @unknown default:
-                reject(ChipError.unsupportedTag("unknown tag type"))
-                return
-            }
-            Task { @MainActor in
-                do {
-                    try await session.connect(to: tag)
-                    resumeConnection(with: transport)
-                } catch {
-                    let failure = ChipError.transport(error.localizedDescription)
-                    resumeConnection(throwing: failure)
-                    fail(message: failure.errorDescription ?? "")
-                }
+    func tagReaderSession(_ session: NFCTagReaderSession, didDetect tags: [NFCTag]) {
+        guard tags.count == 1, let tag = tags.first else {
+            resumeConnection(throwing: ChipError.multipleTags)
+            fail(message: ChipError.multipleTags.errorDescription ?? "")
+            return
+        }
+        let transport: any APDUTransport
+        switch tag {
+        case .iso7816(let isoTag):
+            transport = ISO7816Transport(tag: isoTag)
+        case .miFare(let miFareTag) where miFareTag.mifareFamily == .desfire:
+            transport = MiFareISO7816Transport(tag: miFareTag)
+        case .miFare(let miFareTag):
+            reject(ChipError.unsupportedTag("MIFARE family \(miFareTag.mifareFamily.rawValue)"))
+            return
+        case .feliCa:
+            reject(ChipError.unsupportedTag("FeliCa"))
+            return
+        case .iso15693:
+            reject(ChipError.unsupportedTag("ISO 15693"))
+            return
+        @unknown default:
+            reject(ChipError.unsupportedTag("unknown tag type"))
+            return
+        }
+        Task {
+            do {
+                try await completion { done in session.connect(to: tag) { @Sendable error in done(error.map { .failure($0) } ?? .success(())) } }
+                resumeConnection(with: transport)
+            } catch {
+                let failure = ChipError.transport(error.localizedDescription)
+                resumeConnection(throwing: failure)
+                fail(message: failure.errorDescription ?? "")
             }
         }
     }
@@ -156,36 +153,42 @@ final class NFCTagSession: NSObject, NFCTagReaderSessionDelegate {
     }
 }
 
+/// Attend une opération à rappel de Core NFC. Ses tags et sa session ne sont pas `Sendable` : l'appel part de l'acteur
+/// principal, et le rappel, `@Sendable`, ne touche que la suite, de quelque file qu'il vienne (les versions `async` du
+/// SDK enverraient le tag hors de l'acteur).
+private func completion<T: Sendable>(_ start: (@escaping @Sendable (Result<T, Error>) -> Void) -> Void) async throws -> T {
+    try await withCheckedThrowingContinuation { continuation in start { continuation.resume(with: $0) } }
+}
+
+/// La réponse d'une commande, ou l'erreur radio qui l'a perdue.
+private nonisolated func response(_ data: Data, _ sw1: UInt8, _ sw2: UInt8, _ error: Error?) -> Result<APDUResponse, Error> {
+    error.map { .failure(ChipError.transport($0.localizedDescription)) } ?? .success(APDUResponse(data: data, sw1: sw1, sw2: sw2))
+}
+
 /// Carte présentée par iOS comme ISO 7816 (cas de l'Infineon : son AID figure dans l'Info.plist).
-private struct ISO7816Transport: APDUTransport {
+private final class ISO7816Transport: APDUTransport {
     let tag: any NFCISO7816Tag
+
+    init(tag: any NFCISO7816Tag) { self.tag = tag }
 
     func send(_ apdu: Data) async throws -> APDUResponse {
         guard let command = NFCISO7816APDU(data: apdu) else {
             throw ChipError.malformedResponse("invalid APDU \(apdu.hexString)")
         }
-        do {
-            let (data, sw1, sw2) = try await tag.sendCommand(apdu: command)
-            return APDUResponse(data: data, sw1: sw1, sw2: sw2)
-        } catch {
-            throw ChipError.transport(error.localizedDescription)
-        }
+        return try await completion { done in tag.sendCommand(apdu: command) { @Sendable in done(response($0, $1, $2, $3)) } }
     }
 }
 
 /// Carte présentée par iOS comme MIFARE DESFire (cas possible de la DUOX) : mêmes APDU, autre appel.
-private struct MiFareISO7816Transport: APDUTransport {
+private final class MiFareISO7816Transport: APDUTransport {
     let tag: any NFCMiFareTag
+
+    init(tag: any NFCMiFareTag) { self.tag = tag }
 
     func send(_ apdu: Data) async throws -> APDUResponse {
         guard let command = NFCISO7816APDU(data: apdu) else {
             throw ChipError.malformedResponse("invalid APDU \(apdu.hexString)")
         }
-        do {
-            let (data, sw1, sw2) = try await tag.sendMiFareISO7816Command(command)
-            return APDUResponse(data: data, sw1: sw1, sw2: sw2)
-        } catch {
-            throw ChipError.transport(error.localizedDescription)
-        }
+        return try await completion { done in tag.sendMiFareISO7816Command(command) { @Sendable in done(response($0, $1, $2, $3)) } }
     }
 }

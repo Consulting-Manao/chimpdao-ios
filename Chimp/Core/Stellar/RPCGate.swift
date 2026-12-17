@@ -66,7 +66,8 @@ actor RPCGate {
     }
 }
 
-/// Le transport de `SorobanClient.session` : chaque requête du SDK passe par `RPCGate.shared`.
+/// Le transport de `SorobanClient.session` : chaque requête du SDK passe par `RPCGate.shared`. `@unchecked` : URLProtocol
+/// n'est pas `Sendable`, et URLSession appelle `startLoading` et `stopLoading`, seuls à toucher `loading`, sur un même fil.
 nonisolated final class RPCGateProtocol: URLProtocol, @unchecked Sendable {
     private var loading: Task<Void, Never>?
 

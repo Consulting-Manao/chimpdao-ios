@@ -63,7 +63,7 @@ struct ChimpCardThumbnail: View {
     /// Petit badge en bas à droite (« NEW ») : dit **quelle** carte poser (retour du 2026-10-01).
     var badge: LocalizedStringKey?
 
-    @Environment(\.chimpCardArt) private var cardArt
+    @Environment(\.chimpCardArtStore) private var cardArtStore
 
     init(color: ChimpCardColor?, design: String? = nil, badge: LocalizedStringKey? = nil) {
         self.color = color
@@ -76,7 +76,7 @@ struct ChimpCardThumbnail: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: ChimpRadius.tab)
         Group {
-            if let art = design.flatMap({ cardArt($0) }) {
+            if let art = design.flatMap({ cardArtStore?.art(forKey: $0) }) {
                 Image(uiImage: art.image).resizable().scaledToFill()
             } else if let color {
                 color.fill

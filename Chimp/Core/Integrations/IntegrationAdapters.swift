@@ -49,7 +49,7 @@ struct SwapHop: Equatable, Hashable, Sendable {
 
 /// Un protocole d'échange (Soroswap, Aquarius). Chaque adaptateur fournit le devis, l'appel, sa forme d'autorisation et
 /// le décodage de ses bornes ; le Core vérifie que la simulation correspond exactement, et seule la carte signe.
-protocol SwapAdapter {
+@MainActor protocol SwapAdapter: Sendable {
     var id: String { get }
     var name: String { get }
     /// Devis pour `request`, `nil` s'il n'existe aucune route chez ce protocole. Les pannes réseau remontent.

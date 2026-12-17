@@ -11,7 +11,7 @@ struct AccountCard: Equatable, Sendable {
 }
 
 /// Lectures sur la chaîne dont le Wallet a besoin. `ChainWalletReader` dans l'app ; un faux dans les tests.
-protocol WalletChain {
+@MainActor protocol WalletChain: Sendable {
     /// `cards()` du Main account : clé et courbe des cartes membres, dans l'ordre du contrat.
     func cards(of account: String) async throws -> [AccountCard]
     /// Soldes XLM et USDC d'une adresse (Main account ou Pocket), en unités de l'actif. Une simulation sans valeur est
@@ -47,8 +47,7 @@ struct ChainWalletDataSource: WalletDataSource {
     var stablebondPrices: StablebondWalletPrices? = nil
     /// Les positions de Grow du compte affiché (`GrowModel.positions`). Sans elles toutes, sur un réseau où Grow est
     /// allumé, les montants ne comptent que celles lues, et ne sont pas gardés.
-    var positions: (() async -> GrowPositions)? = nil
-    var now: () -> Date = { .now }
+    var positions: (@MainActor () async -> GrowPositions)? = nil
     /// Pour vérifier qu'une Pocket est bien celle de sa carte (F2).
     var config: ChimpNetworkConfig { session.config }
 
@@ -119,7 +118,7 @@ struct ChainWalletDataSource: WalletDataSource {
             },
             weeklyChange: nil,
             usdPrices: [:],
-            fetchedAt: now(),
+            fetchedAt: .now,
             isMissingPositions: config.features.grow && grown?.isComplete != true
         )
         // Un prix seulement pour les actifs détenus (un solde nul n'a pas besoin de prix, `nonZero` du terminal), plus

@@ -16,7 +16,7 @@ struct ChimpDrawerIconView: View {
     var border: CGFloat = ChimpBorder.regular
     var cornerRadius: CGFloat = 7
 
-    @Environment(\.chimpCardArt) private var cardArt
+    @Environment(\.chimpCardArtStore) private var cardArtStore
 
     var body: some View {
         Group {
@@ -36,7 +36,7 @@ struct ChimpDrawerIconView: View {
                 let shape = RoundedRectangle(cornerRadius: cornerRadius)
                 // Tant que le dessin n'est pas arrivé, la carte garde sa couleur (comme `ChimpCard`).
                 Group {
-                    if let art = design.flatMap({ cardArt($0) }) {
+                    if let art = design.flatMap({ cardArtStore?.art(forKey: $0) }) {
                         Image(uiImage: art.image).resizable().scaledToFill()
                     } else {
                         color.fill

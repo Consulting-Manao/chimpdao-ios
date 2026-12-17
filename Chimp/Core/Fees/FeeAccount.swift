@@ -43,7 +43,7 @@ nonisolated enum FeeKey {
     }
 }
 
-enum FeeAccountError: Error, Equatable, LocalizedError {
+nonisolated enum FeeAccountError: Error, Equatable, LocalizedError {
     /// Le compte de frais n'existe pas encore sur la chaîne : personne n'y a envoyé d'XLM.
     case notFunded(String)
     /// Le compte n'a aucune passkey : rien dont dériver un compte de frais.
@@ -115,19 +115,19 @@ protocol PreparingProblem {
     init(kind: Kind, technicalDetails: String)
 }
 
-protocol PreparingProblemKind {
+nonisolated protocol PreparingProblemKind {
     static var network: Self { get }
     static func feeAccount(_ wording: String) -> Self
 }
 
 extension PreparingProblem {
     init(preparing error: Error) {
-        self.init(kind: FeeAccountError.wording(error).map(Kind.feeAccount) ?? .network, technicalDetails: error.technicalDetails)
+        self.init(kind: FeeAccountError.wording(error).map { Kind.feeAccount($0) } ?? .network, technicalDetails: error.technicalDetails)
     }
 }
 
 /// Le compte de frais déverrouillé : il est la source de chaque transaction envoyée et la seule signature d'enveloppe.
-struct FeeAccount: Sendable {
+nonisolated struct FeeAccount: Sendable {
     let keyPair: KeyPair
     /// Le plafond de frais d'une transaction, en stroops. Sur mainnet, la plus chère relevée (une naissance) a coûté
     /// 0,28 XLM ; restaurer un contrat archivé coûte davantage. Le testnet, plus encombré, a vu 6 XLM pour une naissance.
@@ -186,7 +186,7 @@ struct FeeAccount: Sendable {
 }
 
 /// Le compte de frais vu de la chaîne : son solde, sa réserve, et depuis quand il n'a pas bougé.
-struct FeeAccountState: Equatable, Sendable {
+nonisolated struct FeeAccountState: Equatable, Sendable {
     let address: String
     let sequence: Int64
     let balance: Int64
@@ -316,7 +316,7 @@ extension SorobanClient {
     /// Seule l'annulation de la tâche arrête l'attente.
     func waitForFunds(_ address: String, every poll: Duration = .seconds(5)) async throws {
         if let request = config.friendbotRequest(for: address) {
-            Task.detached { _ = try? await URLSession.shared.data(for: request) }
+            Task { _ = try? await URLSession.shared.data(for: request) }
         }
         await MainActor.run { FeeFundingProgress.shared.states[address] = nil }
         while true {

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Espacements (points). Échelle observée dans la maquette : 4 → 26.
-enum ChimpSpacing {
+nonisolated enum ChimpSpacing {
     static let xxs: CGFloat = 4
     static let xs: CGFloat = 6
     static let s: CGFloat = 8
@@ -64,7 +64,7 @@ enum ChimpSpacing {
 }
 
 /// Rayons des coins (points).
-enum ChimpRadius {
+nonisolated enum ChimpRadius {
     /// Segments (List/Compare).
     static let segment: CGFloat = 8
     /// Icônes d'actifs.
@@ -93,7 +93,7 @@ enum ChimpRadius {
 /// Attention : dans la maquette (CSS), un contour s'ajoute *autour* du rembourrage et de la taille
 /// indiquée, sauf mention `box-sizing:border-box`. En SwiftUI, `strokeBorder` dessine *à l'intérieur*
 /// du cadre : il faut donc ajouter l'épaisseur du contour au rembourrage pour retrouver les mêmes tailles.
-enum ChimpBorder {
+nonisolated enum ChimpBorder {
     /// Pastilles, segments, petites vignettes, séparateurs de liste.
     static let thin: CGFloat = 2
     /// La signature visuelle : boutons, cartes, lignes, champs, touches.
@@ -120,7 +120,7 @@ struct ChimpShadow: Equatable {
 }
 
 /// Tailles fixes (points).
-enum ChimpSize {
+nonisolated enum ChimpSize {
     /// Zone tactile minimale (recommandation Apple).
     static let minimumTouchTarget: CGFloat = 44
     /// Boutons de l'en-tête (retour en bambou, roue dentée en bois) : hauteur de l'image.

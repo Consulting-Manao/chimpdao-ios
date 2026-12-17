@@ -16,7 +16,7 @@ final class ChainSendService: SendService {
     private let authenticator: any PasskeyAuthenticator
     private let payer: FeePayer
     /// Les passkeys du Main que cette app peut faire signer : la chaîne, ou un faux dans les tests.
-    private let mainPasskeys: (String) async throws -> [PasskeySigner]
+    private let mainPasskeys: @MainActor (String) async throws -> [PasskeySigner]
 
     /// Clé publique de chaque tiroir « carte », d'après la dernière lecture (`SendDrawer.id` = clé en hexadécimal).
     private var cardKeys: [String: ChipPublicKey] = [:]
@@ -27,7 +27,7 @@ final class ChainSendService: SendService {
         signer: ChipSigner = NFCChipSigner(),
         authenticator: (any PasskeyAuthenticator)? = nil,
         payer: FeePayer? = nil,
-        mainPasskeys: ((String) async throws -> [PasskeySigner])? = nil
+        mainPasskeys: (@MainActor (String) async throws -> [PasskeySigner])? = nil
     ) {
         self.session = session
         config = session.config

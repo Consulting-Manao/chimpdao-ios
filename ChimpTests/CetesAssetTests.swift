@@ -12,7 +12,7 @@ struct CetesAssetTests {
     static let otherCetes = "CD4RNB7OSWXXR6KNIUVWT2YKBMNTR6R4DD4FHZYRMN7ICEI3YOMG2C3H"
 
     @Test("CETES reconnu par son adresse exacte (le SAC de CETES:GC3CW7…UPS4), jamais par son code : absent de la liste blanche et ignoré de l'Activity pour un autre « CETES »")
-    func byAddress() throws {
+    func byAddress() async throws {
         // La liste blanche
         do {
             let config = ChimpNetworkConfig.testnet
@@ -27,16 +27,16 @@ struct CetesAssetTests {
         // Activity : un transfert du vrai CETES est une ligne « CETES », celui d'un autre est ignoré
         do {
             let map = Dictionary(uniqueKeysWithValues: try SACClient.stellarAssets(config: .testnet).map { ($0.contract, $0.code) })
-            func records(_ contract: String) -> [ActivityRecord] {
-                ChainActivityHistory.records(
+            func records(_ contract: String) async -> [ActivityRecord] {
+                await ChainActivityHistory.records(
                     from: [ActivityHistoryTests.transfer(contract: contract, from: ActivityHistoryTests.adminTopic, to: ActivityHistoryTests.accountTopic)],
                     account: ActivityHistoryTests.account, drawers: [ActivityHistoryTests.account], assets: map, known: []
                 )
             }
-            let row = try #require(records(Self.cetes).first)
+            let row = try #require(await records(Self.cetes).first)
             #expect(row.assetCode == "CETES")
             #expect(row.amount == Decimal(string: "2.5"))
-            #expect(records(Self.otherCetes).isEmpty, "Un code ne suffit jamais : seule l'adresse du contrat compte")
+            #expect(await records(Self.otherCetes).isEmpty, "Un code ne suffit jamais : seule l'adresse du contrat compte")
         }
     }
 

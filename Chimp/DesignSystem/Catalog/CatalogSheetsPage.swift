@@ -71,9 +71,7 @@ struct CatalogSheetsPage: View {
                 onScan: simulateScan,
                 onCancel: { isTapSheetPresented = false }
             )
-            .environment(\.chimpCardArt) { key in
-                key == "art" ? UIImage(named: "CardArtSample").map { CardArt(image: $0, design: "Hamac") } : nil
-            }
+            .environment(\.chimpCardArtStore, .catalog)
         }
         .chimpSheet(isPresented: $isPinSheetPresented, isDismissDisabled: blocksDismiss) {
             PinSheet(
@@ -82,15 +80,16 @@ struct CatalogSheetsPage: View {
                 subtitle: "Paying Maya $25.00",
                 pin: $pin,
                 length: 4,
-                state: $pinState
-            ) { typed in
-                if typed == "0000" {
-                    isPinSheetPresented = false
-                    return
+                state: $pinState,
+                onComplete: { typed in
+                    if typed == "0000" {
+                        isPinSheetPresented = false
+                        return
+                    }
+                    demoTriesLeft -= 1
+                    pinState = demoTriesLeft > 0 ? .wrong(triesLeft: demoTriesLeft) : .blocked
                 }
-                demoTriesLeft -= 1
-                pinState = demoTriesLeft > 0 ? .wrong(triesLeft: demoTriesLeft) : .blocked
-            }
+            )
         }
     }
 

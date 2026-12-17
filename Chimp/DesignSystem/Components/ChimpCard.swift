@@ -23,10 +23,10 @@ struct ChimpCard: View {
     /// (décision de Barth du 2026-11-16). Sans clé, ou si le dessin n'est pas encore arrivé, la carte garde sa couleur.
     var cardKey: String?
 
-    @Environment(\.chimpCardArt) private var cardArt
+    @Environment(\.chimpCardArtStore) private var cardArtStore
 
     /// Le dessin imprimé de cette carte, s'il y en a un.
-    private var art: CardArt? { cardKey.flatMap { cardArt($0) } }
+    private var art: CardArt? { cardKey.flatMap { cardArtStore?.art(forKey: $0) } }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: ChimpRadius.chimpCard)

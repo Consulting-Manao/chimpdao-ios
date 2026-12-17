@@ -1,4 +1,5 @@
-import AVFoundation
+// AVCaptureSession n'est pas annoté `Sendable`, alors qu'Apple demande de le démarrer et l'arrêter hors du fil principal.
+@preconcurrency import AVFoundation
 import SwiftUI
 
 /// C1 « Scan QR » : la caméra lit un code QR (AVFoundation, fourni par iOS, aucune dépendance). Le premier code lu est
@@ -175,7 +176,7 @@ private struct QRCameraPreview: UIViewRepresentable {
         var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
     }
 
-    final class Coordinator: NSObject, AVCaptureMetadataOutputObjectsDelegate, @unchecked Sendable {
+    final class Coordinator: NSObject, AVCaptureMetadataOutputObjectsDelegate {
         let session = AVCaptureSession()
         private let onCode: (String) -> Void
         private let queue = DispatchQueue(label: "chimp.qr-camera")

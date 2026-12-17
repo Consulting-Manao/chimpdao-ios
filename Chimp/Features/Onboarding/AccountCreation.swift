@@ -178,7 +178,7 @@ struct ChainAccountCreation: AccountCreationChain {
 
 #if DESIGN_CATALOG || CHIMP_MOCKS
 /// Fausse chaîne pour le simulateur et le catalogue : chaque étape attend un peu, rien ne part.
-final class MockAccountCreationChain: AccountCreationChain, @unchecked Sendable {
+final class MockAccountCreationChain: AccountCreationChain {
     enum Scenario: String, CaseIterable, Identifiable {
         case success
         case networkErrorWhileLinking

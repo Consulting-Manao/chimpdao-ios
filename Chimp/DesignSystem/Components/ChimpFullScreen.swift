@@ -44,7 +44,7 @@ struct ChimpSpeechBubble: View {
 }
 
 /// Coin bas-droit d'un carré (côtés droit et bas), qui devient la pointe d'une bulle une fois tourné de 45°.
-private struct ChimpBubbleTail: Shape {
+private nonisolated struct ChimpBubbleTail: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
         path.move(to: CGPoint(x: rect.maxX, y: rect.minY))

@@ -74,7 +74,7 @@ struct ChainUpdatesService: UpdatesService {
 #if DESIGN_CATALOG || CHIMP_MOCKS
 /// Fausse chaîne : le compte et les wallets « changent de code » comme sur la chaîne, rien ne part. Réglable pour chaque
 /// cas d'erreur.
-final class MockUpdatesService: UpdatesService, @unchecked Sendable {
+final class MockUpdatesService: UpdatesService {
     enum Scenario: String, CaseIterable, Identifiable {
         /// Le Main account a une mise à jour, tout passe.
         case accountUpdate

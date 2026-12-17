@@ -67,10 +67,10 @@ struct ChimpDrawerBanner: View {
     static let panelOverlap: CGFloat = 56
 
     @Environment(\.chimpScreenInsets) private var screenInsets
-    @Environment(\.chimpCardArt) private var cardArt
+    @Environment(\.chimpCardArtStore) private var cardArtStore
 
     /// Le dessin affiché sur la carte de la scène, s'il y en a un.
-    private var design: CardArt? { scene.designKey.flatMap { cardArt($0) } }
+    private var design: CardArt? { scene.designKey.flatMap { cardArtStore?.art(forKey: $0) } }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -94,7 +94,7 @@ struct ChimpDrawerBanner: View {
         .frame(height: screenInsets.top + Self.height)
         .frame(maxWidth: .infinity)
         .background {
-            scene.banner { cardArt($0) }.overlay { ChimpPattern(opacity: 0.14) }
+            scene.banner { cardArtStore?.art(forKey: $0) }.overlay { ChimpPattern(opacity: 0.14) }
         }
         .overlay(alignment: .bottom) {
             Rectangle().fill(Color(.chimpOutline)).frame(height: ChimpBorder.regular)

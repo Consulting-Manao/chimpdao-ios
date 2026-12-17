@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import ChimpDAO
 
@@ -43,7 +44,7 @@ struct FixedWallet: WalletDataSource {
 /// Une Infineon simulée qui garde l'état d'une vraie : ses clés par emplacement, son PIN (`nil` : carte sans PIN), son
 /// PUK et ses essais, et la vérification du PIN, remise à zéro par chaque SELECT. Elle refuse SIGN tant que le PIN
 /// n'est pas vérifié. Toutes les commandes reçues sont gardées dans `sent`.
-final class FakeInfineon: APDUTransport, @unchecked Sendable {
+final class FakeInfineon: APDUTransport {
     /// Le code de déblocage que la carte rend quand un PIN est posé ou changé.
     static let issuedPUK = Data([0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF])
     /// La signature (DER) que rend SIGN.
@@ -184,4 +185,14 @@ struct TransportSigner: ChipSigner {
     func verifyPIN(expectedKey: ChipPublicKey, pin: String) async throws {
         try await ChipSigning.verifyPIN(card, expectedKey: expectedKey, pin: pin)
     }
+}
+
+/// L'état d'un faux appelé depuis une fermeture `@Sendable` (un transport HTTP) : un `Mutex`, qu'une fermeture qui
+/// s'échappe ne peut pas capturer seul.
+nonisolated final class Locked<State: Sendable>: Sendable {
+    private let state: Mutex<State>
+
+    init(_ state: State) { self.state = Mutex(state) }
+
+    func withLock<R: Sendable>(_ body: (inout State) -> R) -> R { state.withLock { body(&$0) } }
 }

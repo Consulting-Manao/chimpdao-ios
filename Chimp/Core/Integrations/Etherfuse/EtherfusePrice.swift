@@ -33,7 +33,7 @@ enum StablebondPriceResult: Equatable, Sendable {
 }
 
 /// Source du prix indicatif d'un stablebond. Une implémentation factice sert l'UI sans réseau (`MockStablebondPricing`).
-protocol StablebondPricing: AnyObject {
+@MainActor protocol StablebondPricing: AnyObject, Sendable {
     func price(of bond: IntegrationConfig.Stablebond) async -> StablebondPriceResult
 }
 

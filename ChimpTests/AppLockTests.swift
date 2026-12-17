@@ -10,7 +10,7 @@ import stellarsdk
 /// passcode » en plus de Face ID, jamais sur un simple passage « inactif » (feuille NFC, feuille passkey).
 struct AppLockTests {
     /// Face ID factice : répond ce qu'on lui dit, compte les demandes (Face ID et code séparément).
-    private final class FakeAuthenticator: DeviceAuthenticator, @unchecked Sendable {
+    private final class FakeAuthenticator: DeviceAuthenticator {
         var lockKind: DeviceLockKind = .faceID
         var results: [DeviceAuthenticationResult] = []
         private(set) var faceIDRequests = 0

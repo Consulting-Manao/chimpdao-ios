@@ -109,7 +109,7 @@ struct ChainActivityHistory {
             let rows = await detailingArrivals(ActivityRecord.classifyingArrivals(
                 ActivityRecord.groupingSwaps(
                     ActivityRecord.classifyingVaults(
-                        Self.records(from: events, account: account, drawers: Set(addresses), assets: assets, known: known),
+                        await Self.records(from: events, account: account, drawers: Set(addresses), assets: assets, known: known),
                         vaults: vaults, drawers: Set(addresses)
                     ),
                     drawers: Set(addresses)
@@ -229,14 +229,15 @@ struct ChainActivityHistory {
     // MARK: Lecture des événements
 
     /// Les lignes de l'historique : `transfer` d'un SAC connu entre des adresses dont au moins une est un tiroir du compte,
-    /// `card_added` du Main account. Tout le reste est ignoré, comme une transaction déjà connue.
-    static func records(
+    /// `card_added` du Main account. Tout le reste est ignoré, comme une transaction déjà connue. Hors de l'acteur principal :
+    /// une tranche peut porter des centaines d'événements, chacun décodé du XDR.
+    @concurrent static func records(
         from events: [SorobanClient.ContractEvent],
         account: String,
         drawers: Set<String>,
         assets: [String: String],
         known: Set<String>
-    ) -> [ActivityRecord] {
+    ) async -> [ActivityRecord] {
         events.compactMap { event in
             guard !known.contains(event.transactionHash), let at = closeDate(event.ledgerClosedAt) else { return nil }
             let topics = event.topics.compactMap { decode($0) }
@@ -287,26 +288,26 @@ struct ChainActivityHistory {
         }
     }
 
-    private static func decode(_ base64: String) -> SCValXDR? {
+    private nonisolated static func decode(_ base64: String) -> SCValXDR? {
         guard let data = Data(base64Encoded: base64) else { return nil }
         return try? SCValXDR(from: XDRDecoder(data: data))
     }
 
-    private static func strkey(_ value: SCValXDR) -> String? {
+    private nonisolated static func strkey(_ value: SCValXDR) -> String? {
         guard case .address(let address) = value else { return nil }
         return try? address.toStrKey()
     }
 
     /// Données de `CardAdded { key }` : une map `{ key: BytesN<65> }` (vérifié en simulant `add_card` sur testnet le
     /// 2026-09-30 ; la doc du contrat écrit `[key]`).
-    private static func cardKey(_ value: SCValXDR?) -> String? {
+    private nonisolated static func cardKey(_ value: SCValXDR?) -> String? {
         guard case .map(let entries)? = value,
               let entry = entries?.first(where: { if case .symbol("key") = $0.key { true } else { false } }),
               case .bytes(let bytes) = entry.val, bytes.count == 65 else { return nil }
         return bytes.hexString
     }
 
-    private static func closeDate(_ text: String) -> Date? {
+    private nonisolated static func closeDate(_ text: String) -> Date? {
         try? Date(text, strategy: .iso8601)
     }
 }

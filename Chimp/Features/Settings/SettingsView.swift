@@ -501,10 +501,10 @@ struct CurrencySheet: View {
 struct CardRenameView: View {
     @Bindable var model: SettingsModel
     @FocusState private var isFocused: Bool
-    @Environment(\.chimpCardArt) private var cardArt
+    @Environment(\.chimpCardArtStore) private var cardArtStore
 
     /// Le dessin du NFT de cette carte, s'il en a un en forme de carte : sans lui, l'écran ne propose que les couleurs.
-    private var design: CardArt? { model.editingCard.flatMap { cardArt($0.id) } }
+    private var design: CardArt? { model.editingCard.flatMap { cardArtStore?.art(forKey: $0.id) } }
 
     var body: some View {
         VStack(spacing: 0) {

@@ -3,7 +3,7 @@ import SwiftUI
 extension View {
     /// Feuilles de signature d'Envoyer, Swap et Vault (C5, C6) : qui approuve, PIN, tap. Rien ne les ferme pendant un scan
     /// ni après la signature, et le retour par glissement est bloqué. `what` : le rappel de ce qui est signé.
-    func signingSheets<Draft, Prepared, Signed, Receipt>(
+    func signingSheets<Draft, Prepared: Sendable, Signed, Receipt>(
         _ model: SigningFlowModel<Draft, Prepared, Signed, Receipt>, what: @escaping (Draft) -> LocalizedStringKey
     ) -> some View {
         modifier(SigningSheets(model: model, what: what))

@@ -5,7 +5,7 @@ import stellarsdk
 /// Pourquoi un appel passkey a échoué, nommé pour qu'un écran puisse le formuler sans lire un message
 /// (`PasskeyFault` du terminal, formulations de
 /// CLIENT-INTEGRATION §10 « Client-side faults »).
-enum PasskeyFault: Equatable, Sendable {
+nonisolated enum PasskeyFault: Equatable, Sendable {
     /// Ce téléphone ne sait pas faire de passkey (pas de code d'accès, API absente).
     case unsupported
     /// La personne a fermé la feuille du système.
@@ -21,7 +21,7 @@ enum PasskeyFault: Equatable, Sendable {
 }
 
 /// Une faute passkey. Jamais avalée : elle remonte jusqu'à l'écran (par analogie avec `ChipError`).
-struct PasskeyError: Error, Equatable, Sendable {
+nonisolated struct PasskeyError: Error, Equatable, Sendable {
     let fault: PasskeyFault
     let reason: String
 
@@ -31,7 +31,7 @@ struct PasskeyError: Error, Equatable, Sendable {
 /// `PasskeySigner { key, credential_id, rp_id_hash }` : une passkey telle que le compte la garde
 /// (CLIENT-INTEGRATION §4). Les trois valeurs sont publiques ; la clé privée ne quitte jamais
 /// l'authentificateur, exactement comme celle d'une carte ne quitte jamais sa puce.
-struct PasskeySigner: Equatable, Sendable {
+nonisolated struct PasskeySigner: Equatable, Sendable {
     /// Point SEC1 non compressé de 65 octets, `04 ‖ X ‖ Y`.
     let publicKey: Data
     let credentialID: Data

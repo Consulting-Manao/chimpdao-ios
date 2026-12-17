@@ -9,7 +9,7 @@ import SwiftUI
 ///
 /// CETES (Etherfuse, tranche 2, D3) ne s'obtient et ne se rend que par un swap : ni Envoyer, ni Move, ni Recevoir
 /// (`sendable`).
-enum SendAsset: String, CaseIterable, Identifiable, Hashable {
+nonisolated enum SendAsset: String, CaseIterable, Identifiable, Hashable {
     case usdc
     case xlm
     case cetes
@@ -188,7 +188,7 @@ enum SendAsset: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
-extension Decimal {
+nonisolated extension Decimal {
     /// Coupe les décimales au-delà de `digits`, vers zéro (jamais d'arrondi au-dessus : on ne propose
     /// jamais plus que ce qu'on a, comme `fromUnits` du terminal).
     func truncated(to digits: Int) -> Decimal {
@@ -202,7 +202,7 @@ extension Decimal {
     var isWhole: Bool { self == truncated(to: 0) }
 }
 
-extension SendAsset {
+nonisolated extension SendAsset {
     /// L'actif de l'app de ce code (« USDC », « XLM », « CETES »), pour un code **déjà lu par l'app** (relevé par l'adresse
     /// exacte de son contrat) ; `nil` sinon. Pour un envoi, vérifier aussi `isSendable`.
     init?(code: String) {

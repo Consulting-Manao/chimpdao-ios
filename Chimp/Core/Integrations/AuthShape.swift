@@ -11,7 +11,7 @@ import stellarsdk
 ///
 /// Sur iPhone, la même forme sert aussi au Main account : l'arbre rendu par la simulation doit être exactement l'arbre
 /// déclaré, sinon rien n'est signé (2026-10-14).
-protocol AuthShape {
+protocol AuthShape: Sendable {
     /// L'adresse dont `call` exige l'autorisation ; `nil` quand cette forme ne connaît pas l'appel.
     func signer(of call: ContractCall) -> String?
     /// Ce que l'appelé prend à `from` pendant `call` : les sous-appels que `from` signe sous lui.

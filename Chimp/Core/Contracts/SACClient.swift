@@ -8,7 +8,7 @@ struct SACClient {
     let client: SorobanClient
 
     /// Tous les SAC ont 7 décimales on-chain (`SAC_DECIMALS`).
-    static let decimals = 7
+    nonisolated static let decimals = 7
 
     /// Adresse du SAC d'un actif : `Asset(code, émetteur).contractId(passphrase)` (XLM : `Asset.native()`).
     static func contractID(for asset: Asset, network: Network) throws -> String {
@@ -64,25 +64,25 @@ struct SACClient {
         let instanceKeys = try tokens.map { try Self.encoded(try FleetClient.instanceKey($0)) }
         var entries: [String: LedgerEntryDataXDR] = [:]
         for entry in try await client.ledgerEntries(balanceKeys + instanceKeys) { entries[entry.key] = entry.valueXdr }
-        return try await withThrowingTaskGroup(of: (Int, Decimal?).self) { group in
+        var result = [Decimal?](repeating: nil, count: tokens.count)
+        try await withThrowingTaskGroup(of: (Int, Decimal?).self) { group in
             for (index, token) in tokens.enumerated() {
                 guard isContract, let instance = entries[instanceKeys[index]], FleetClient.executable(from: instance) == .asset else {
                     group.addTask { (index, try await balance(token: token, holder: holder, source: source)) }
                     continue
                 }
                 guard case .contractData(let data)? = entries[balanceKeys[index]] else {
-                    group.addTask { (index, 0) }
+                    result[index] = 0
                     continue
                 }
                 guard let amount = data.val.map?.first(where: { $0.key.symbol == "amount" })?.val.i128 else {
                     throw StellarError.invalidResponse("balance entry of \(token) is malformed")
                 }
-                group.addTask { (index, Self.decimal(amount)) }
+                result[index] = Self.decimal(amount)
             }
-            var result = [Decimal?](repeating: nil, count: tokens.count)
             for try await (index, units) in group { result[index] = units }
-            return result
         }
+        return result
     }
 
     private static func encoded(_ key: LedgerKeyXDR) throws -> String {
@@ -173,13 +173,13 @@ struct SACClient {
     }
 
     /// `i128` → entier décimal exact (`hi · 2⁶⁴ + lo`), sans passer par un `Double`.
-    static func decimal(_ parts: Int128PartsXDR) -> Decimal {
+    nonisolated static func decimal(_ parts: Int128PartsXDR) -> Decimal {
         Decimal(parts.hi) * Decimal(string: "18446744073709551616")! + Decimal(parts.lo)
     }
 
     /// Unités on-chain → montant de l'actif (division exacte par 10⁷, ou par 10^`chainDecimals` pour un jeton qui en a
     /// d'autres).
-    static func amount(fromUnits units: Decimal, chainDecimals: Int = decimals) -> Decimal {
+    nonisolated static func amount(fromUnits units: Decimal, chainDecimals: Int = decimals) -> Decimal {
         units / pow(Decimal(10), chainDecimals)
     }
 }

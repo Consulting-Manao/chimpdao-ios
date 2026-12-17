@@ -93,6 +93,6 @@ enum SendMockSettings {
     #endif
 
     private static func stored<Value: RawRepresentable>(_ key: String) -> Value? where Value.RawValue == String {
-        UserDefaults.standard.string(forKey: key).flatMap(Value.init(rawValue:))
+        UserDefaults.standard.string(forKey: key).flatMap { Value(rawValue: $0) }
     }
 }

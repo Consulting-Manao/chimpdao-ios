@@ -21,7 +21,7 @@ struct CrossNetworkAccountTests {
     }
 
     /// Résolveur factice : il répond ce qu'on lui a préparé, par clé.
-    private final class FakeResolver: CardResolving, @unchecked Sendable {
+    private final class FakeResolver: CardResolving {
         var accounts: [String: String] = [:]
         var failing: Set<String> = []
         private(set) var asked: [String] = []

@@ -15,6 +15,7 @@ struct OnboardingFlow: View {
                 note: model.crossNetworkNote, onDeveloper: developerAction
             )
                 .toolbar(.hidden, for: .navigationBar)
+                .swipesBack()
                 .task { await model.refreshPasskeyAvailability() }
                 .task { await model.findAccountFromKnownCards() }
                 .navigationDestination(for: OnboardingRoute.self) { route in

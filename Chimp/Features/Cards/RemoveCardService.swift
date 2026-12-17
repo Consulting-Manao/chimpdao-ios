@@ -45,7 +45,7 @@ struct ChainRemoveCardService: RemoveCardService {
 
 #if DESIGN_CATALOG || CHIMP_MOCKS
 /// Fausse chaîne : le compte « perd » la carte comme sur la chaîne, rien ne part. Réglable pour chaque cas d'erreur.
-final class MockRemoveCardService: RemoveCardService, @unchecked Sendable {
+final class MockRemoveCardService: RemoveCardService {
     enum Scenario: String, CaseIterable, Identifiable {
         /// Tout passe.
         case success

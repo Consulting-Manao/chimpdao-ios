@@ -482,7 +482,7 @@ struct RealOnboardingTests {
 
 /// La seule fausse chaîne de création : l'état de départ (déployé, relié à `plan()` de `RealOnboardingTests`, carte
 /// listée), puis ce qui est « envoyé » ; une possession ou un lien qui échouent, ou un lien qui n'arrive jamais.
-final class FakeAccountChain: AccountCreationChain, @unchecked Sendable {
+final class FakeAccountChain: AccountCreationChain {
     var deployed: Bool
     var linkedAccount: String?
     /// `false` : un compte déployé qui ne liste pas la carte.

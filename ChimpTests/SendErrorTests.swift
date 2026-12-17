@@ -194,7 +194,7 @@ struct SendErrorTests {
 }
 
 /// Signataire espion : garde les cartes acceptées de la dernière signature.
-private final class KeysSpy: ChipSigner, @unchecked Sendable {
+private final class KeysSpy: ChipSigner {
     private(set) var lastKeys: [ChipPublicKey] = []
 
     func sign(digests: [Data], expectedKey: ChipPublicKey, pin: String?) async throws -> [ChipSignedDigest] {

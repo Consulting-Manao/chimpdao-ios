@@ -22,7 +22,7 @@ struct CardArtMetadata: Equatable, Sendable {
     var edition: String? { attributes["Edition"] }
 }
 
-enum CardArtGateway {
+nonisolated enum CardArtGateway {
     /// La passerelle de ChimpDAO. `ipfs.io` ne sert plus les fichiers par URL (vérifié le 2026-11-16 : « switching to a
     /// service worker gateway only »), et les anciennes métadonnées nomment leurs fichiers par cette adresse-là.
     static let gateway = "https://ipfs.filebase.io/ipfs/"
@@ -113,6 +113,16 @@ enum CardArtGateway {
             }
         }
         return pixels
+    }
+
+    /// La face d'une carte : le dessin décodé, s'il a les proportions d'une carte, et sa couleur de fond. Hors de l'acteur
+    /// principal : une image pleine taille se décode en plusieurs millisecondes, et décodée ici, elle s'affiche ensuite
+    /// sans l'être à nouveau. `nil` pour un dessin qui n'a pas la forme d'une carte.
+    @concurrent static func face(from data: Data) async throws -> (image: UIImage, background: UIColor?)? {
+        guard let drawing = UIImage(data: data) else { throw CardArtError.notAnImage }
+        guard isCardShaped(width: drawing.size.width, height: drawing.size.height) else { return nil }
+        let image = await drawing.byPreparingForDisplay() ?? drawing
+        return (image, backgroundColor(of: image))
     }
 
     /// Un dessin est utilisable comme face de carte s'il a **les proportions d'une carte** (décision de Barth du

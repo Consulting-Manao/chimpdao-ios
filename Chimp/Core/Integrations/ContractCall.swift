@@ -4,7 +4,7 @@ import stellarsdk
 /// Un appel de contrat : `Call` du terminal (contrat, fonction, arguments).
 /// Vocabulaire commun des intégrations : appel simple, jambe d'un lot du router (`router.batch`), nœud d'un arbre
 /// d'autorisation déclaré.
-struct ContractCall {
+struct ContractCall: Sendable {
     let contract: String
     let function: String
     let arguments: [SCValXDR]

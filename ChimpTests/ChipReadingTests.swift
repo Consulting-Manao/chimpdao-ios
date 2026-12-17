@@ -114,19 +114,13 @@ struct ChipReadingTests {
 
 // MARK: - Fausses cartes
 
-/// Enregistre les APDU envoyés.
-private class RecordingCard {
-    private(set) var sent: [Data] = []
-    func record(_ apdu: Data) { sent.append(apdu) }
-}
-
-
 private func status(_ sw: UInt16, _ data: Data = Data()) -> APDUResponse {
     APDUResponse(data: data, sw1: UInt8(sw >> 8), sw2: UInt8(sw & 0xFF))
 }
 
 /// DUOX simulée : refuse l'AID Infineon, répond à GetVersion en deux trames et sert son certificat par ReadData.
-private final class FakeDuox: RecordingCard, APDUTransport {
+private final class FakeDuox: APDUTransport {
+    private(set) var sent: [Data] = []
     private(set) var readLengths: [Int] = []
     private var versionFramesSent = 0
 
@@ -134,7 +128,7 @@ private final class FakeDuox: RecordingCard, APDUTransport {
     static let versionData = Data(hex: "0401" + "01" + "a0" + "00" + "1a05" + "0401010000001a05" + "04a1b2c3d4e5f6" + "00000000000000")!
 
     func send(_ apdu: Data) async throws -> APDUResponse {
-        record(apdu)
+        sent.append(apdu)
         if apdu == Duox.getVersionAPDU {
             versionFramesSent = 1
             return status(0x91AF, Self.versionData.prefix(7))

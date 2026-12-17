@@ -42,9 +42,7 @@ struct CatalogCardPage: View {
                     ChimpCard(name: "Banana", color: .banana, number: "0588")
                 }
             }
-            .environment(\.chimpCardArt) { key in
-                key == "art" ? UIImage(named: "CardArtSample").map { CardArt(image: $0, design: "Hamac") } : nil
-            }
+            .environment(\.chimpCardArtStore, .catalog)
 
             VStack(alignment: .leading, spacing: ChimpSpacing.l) {
                 CatalogSectionTitle("Side by side (B1)")

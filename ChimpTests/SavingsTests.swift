@@ -77,23 +77,23 @@ struct SavingsTests {
     static let clawbackContract = "CA4DOJL63YDCNLGQXZDRSAE3NBGHSQJQIRGNY5DATCAUYGDDKT3PXGTC"
 
     @Test("Clawback relu sur la chaîne : une ligne « TAKEN BACK », seulement pour un actif de la liste blanche et un tiroir")
-    func clawbackEvent() throws {
+    func clawbackEvent() async throws {
         let holder = try #require(try SCValXDR.fromXdr(base64: Self.clawbackTopics[1]).address?.toStrKey())
         let event = ChimpDAO.SorobanClient.ContractEvent(
             id: "9-0", contractID: Self.clawbackContract, ledger: 5_099_650, ledgerClosedAt: "2026-10-15T10:00:00Z", transactionHash: "hc",
             topics: Self.clawbackTopics, value: Self.clawbackValue
         )
-        func records(_ assets: [String: String], drawers: Set<String>) -> [ActivityRecord] {
-            ChainActivityHistory.records(from: [event], account: main, drawers: drawers, assets: assets, known: [])
+        func records(_ assets: [String: String], drawers: Set<String>) async -> [ActivityRecord] {
+            await ChainActivityHistory.records(from: [event], account: main, drawers: drawers, assets: assets, known: [])
         }
-        let row = try #require(records([Self.clawbackContract: "CETES"], drawers: [holder]).first)
+        let row = try #require(await records([Self.clawbackContract: "CETES"], drawers: [holder]).first)
         #expect(row.event == .clawback)
         #expect(row.from == holder)
         #expect(row.amount == 1_000_000)
         #expect(row.assetCode == "CETES")
         #expect(row.kind(drawers: [holder]) == .takenBack)
-        #expect(records([:], drawers: [holder]).isEmpty, "Un actif hors liste blanche est ignoré")
-        #expect(records([Self.clawbackContract: "CETES"], drawers: [main]).isEmpty, "Pas un de nos tiroirs")
+        #expect(await records([:], drawers: [holder]).isEmpty, "Un actif hors liste blanche est ignoré")
+        #expect(await records([Self.clawbackContract: "CETES"], drawers: [main]).isEmpty, "Pas un de nos tiroirs")
     }
 
     @Test("Ligne d'un clawback : « Etherfuse took back 30 CETES », tampon TAKEN BACK, −30 CETES, le total du jour baisse ; son reçu est dans `ActivityViewModelTests.integrationReceipts`")
