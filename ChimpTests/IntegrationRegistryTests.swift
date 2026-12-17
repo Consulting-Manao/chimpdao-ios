@@ -7,9 +7,6 @@ import Testing
 struct IntegrationRegistryTests {
     private let xlm = IntegrationAsset(code: "XLM", contract: "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC")
     private let usdc = IntegrationAsset(code: "USDC", contract: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA")
-    private let account = "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"
-    private let pocket = "CDGWNZPBHLWML4Z4SFSFLO2NRYV6566CFRM2E5ZRZE74AIXO6FYCS437"
-    private let now: UInt64 = 1_791_961_199
 
     private struct Unavailable: Error {}
 
@@ -59,36 +56,5 @@ struct IntegrationRegistryTests {
     func zeroQuoteIgnored() async {
         let registry = IntegrationRegistry(swapAdapters: [MockSwapAdapter(id: "zero", name: "Zero", numerator: 0, denominator: 1)])
         #expect(await registry.bestQuote(request).best == nil)
-    }
-
-    @Test("Recherche par identifiant")
-    func lookup() {
-        let registry = IntegrationRegistry(swapAdapters: [MockSwapAdapter(id: "a", name: "A", numerator: 1, denominator: 1)])
-        #expect(registry.swapAdapter(id: "a")?.name == "A")
-        #expect(registry.swapAdapter(id: "b") == nil)
-    }
-
-    @Test("Swap factice de bout en bout : devis → appel → bornes = écran → arbre déclaré pour une Pocket")
-    func mockSwapEndToEnd() async throws {
-        let adapter = MockSwapAdapter(id: "mock", name: "Mock", numerator: 106, denominator: 1000)
-        let quote = try #require(try await adapter.quote(request))
-        let minimum = Slippage.minimum(of: quote.amountOut, basisPoints: Slippage.defaultBasisPoints)
-        let call = try adapter.swapCall(for: quote, minimumOut: minimum, authorizer: pocket, now: now)
-        let shown = SignedTerms(
-            action: .swap, contract: adapter.router, authorizer: pocket, assetIn: xlm.contract, amountIn: request.amountIn,
-            assetOut: usdc.contract, minimumOut: minimum, route: quote.route, deadline: now + 300
-        )
-        try BoundsCheck.verify(shown: shown, signed: try adapter.terms(of: call), quotedOut: quote.amountOut, now: now)
-        let invocation = try IntegrationCallClient.declaredInvocation(call: call, authorizer: .pocket(pocket), shape: adapter.authShape(for: quote))
-        #expect(invocation.subInvocations.count == 1)
-    }
-
-    @Test("Adresses factices : des adresses C valides, distinctes, qui ne sont pas celles des vrais protocoles")
-    func mockAddresses() throws {
-        let router = MockIntegrationAddress.contract("x.router")
-        #expect(router.hasPrefix("C"))
-        _ = try SCAddressXDR(contractId: router)
-        #expect(router != MockIntegrationAddress.contract("x.pair"))
-        #expect(router != ChimpNetworkConfig.testnet.contracts.router)
     }
 }

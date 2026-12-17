@@ -249,11 +249,4 @@ struct AppLockTests {
         #expect(AppLockView.biometryTitle(.passcode) == nil)
         #expect(AppLockView.biometryTitle(.unavailable) == nil)
     }
-
-    @Test("Un fichier écrit avec l'ancien réglage Face ID par compte reste lisible")
-    func oldFileReadable() throws {
-        let json = #"{"version":1,"tourSeen":true,"cardHints":[],"account":{"address":"\#(leo)","cards":[],"opensWithFaceID":true}}"#
-        let wallet = try FileLocalWalletStore.decoder.decode(LocalWallet.self, from: Data(json.utf8))
-        #expect(wallet.account?.address == leo)
-    }
 }

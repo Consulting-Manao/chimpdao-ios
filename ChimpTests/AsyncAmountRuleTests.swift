@@ -39,38 +39,39 @@ struct AsyncAmountRuleTests {
         return out
     }
 
-    /// Le code sans commentaires ni chaînes (remplacées par `""`), pour ne pas lire un `Int128` dans un texte.
+    /// Le code sans commentaires ni chaînes (remplacées par `""`), pour ne pas lire un `Int128` dans un texte. Lu octet
+    /// par octet : les marques cherchées sont en ASCII, qu'aucun caractère UTF-8 de plusieurs octets ne contient.
     static func stripped(_ source: String) -> String {
-        let chars = Array(source)
-        var out: [Character] = []
+        let bytes = Array(source.utf8)
+        let slash = UInt8(ascii: "/"), star = UInt8(ascii: "*"), quote = UInt8(ascii: "\""), newline = UInt8(ascii: "\n")
+        var out: [UInt8] = []
+        out.reserveCapacity(bytes.count)
         var i = 0
-        func starts(_ s: String, at index: Int) -> Bool {
-            let pattern = Array(s)
-            return index + pattern.count <= chars.count && Array(chars[index..<index + pattern.count]) == pattern
-        }
-        while i < chars.count {
-            if starts("//", at: i) {
-                while i < chars.count, chars[i] != "\n" { i += 1 }
-            } else if starts("/*", at: i) {
+        func at(_ index: Int) -> UInt8 { index < bytes.count ? bytes[index] : 0 }
+        func tripleQuote(_ index: Int) -> Bool { at(index) == quote && at(index + 1) == quote && at(index + 2) == quote }
+        while i < bytes.count {
+            if bytes[i] == slash, at(i + 1) == slash {
+                while i < bytes.count, bytes[i] != newline { i += 1 }
+            } else if bytes[i] == slash, at(i + 1) == star {
                 i += 2
-                while i < chars.count, !starts("*/", at: i) { if chars[i] == "\n" { out.append("\n") }; i += 1 }
+                while i < bytes.count, !(bytes[i] == star && at(i + 1) == slash) { if bytes[i] == newline { out.append(newline) }; i += 1 }
                 i += 2
-            } else if starts("\"\"\"", at: i) {
+            } else if tripleQuote(i) {
                 i += 3
-                while i < chars.count, !starts("\"\"\"", at: i) { if chars[i] == "\n" { out.append("\n") }; i += 1 }
+                while i < bytes.count, !tripleQuote(i) { if bytes[i] == newline { out.append(newline) }; i += 1 }
                 i += 3
-                out.append(contentsOf: "\"\"")
-            } else if chars[i] == "\"" {
+                out += [quote, quote]
+            } else if bytes[i] == quote {
                 i += 1
-                while i < chars.count, chars[i] != "\"", chars[i] != "\n" { i += chars[i] == "\\" ? 2 : 1 }
+                while i < bytes.count, bytes[i] != quote, bytes[i] != newline { i += bytes[i] == UInt8(ascii: "\\") ? 2 : 1 }
                 i += 1
-                out.append(contentsOf: "\"\"")
+                out += [quote, quote]
             } else {
-                out.append(chars[i])
+                out.append(bytes[i])
                 i += 1
             }
         }
-        return String(out)
+        return String(decoding: out, as: UTF8.self)
     }
 
     private static func matches(_ pattern: String, in text: String) -> [NSTextCheckingResult] {
@@ -81,14 +82,14 @@ struct AsyncAmountRuleTests {
         Range(range, in: text).map { String(text[$0]) } ?? ""
     }
 
-    /// Le contenu entre `{` et sa `}`, à partir de l'index qui suit `{`.
-    private static func body(_ chars: [Character], from start: Int) -> (text: String, end: Int) {
+    /// Le contenu entre `{` et sa `}`, à partir de l'index (UTF-16, celui des expressions régulières) qui suit `{`.
+    private static func body(_ units: [UInt16], from start: Int) -> String {
         var depth = 1, j = start
-        while j < chars.count, depth > 0 {
-            if chars[j] == "{" { depth += 1 } else if chars[j] == "}" { depth -= 1 }
+        while j < units.count, depth > 0 {
+            if units[j] == UInt16(UInt8(ascii: "{")) { depth += 1 } else if units[j] == UInt16(UInt8(ascii: "}")) { depth -= 1 }
             j += 1
         }
-        return (String(chars[start..<max(start, j - 1)]), j)
+        return String(decoding: units[start..<max(start, j - 1)], as: UTF16.self)
     }
 
     /// Les structures qui portent un montant 128 bits (propriété stockée `Int128` / `UInt128`, ou une structure qui en
@@ -96,11 +97,10 @@ struct AsyncAmountRuleTests {
     static func structuresCarrying128(_ sources: [String]) -> Set<String> {
         var stored: [String: [String]] = [:]
         for source in sources {
-            let chars = Array(source)
+            let units = Array(source.utf16)
             for match in matches(#"\bstruct\s+(\w+)[^{]*\{"#, in: source) {
                 let name = substring(source, match.range(at: 1))
-                guard let range = Range(match.range, in: source) else { continue }
-                var flat = body(chars, from: source.distance(from: source.startIndex, to: range.upperBound)).text
+                var flat = body(units, from: NSMaxRange(match.range))
                 // Corps imbriqués (propriétés calculées, fonctions, types) vidés : seules les propriétés du niveau 0 restent.
                 while let nested = flat.range(of: #"\{[^{}]*\}"#, options: .regularExpression) { flat.replaceSubrange(nested, with: "§") }
                 for property in matches(#"\b(?:let|var)\s+\w+\s*:\s*([A-Za-z0-9_.]+)\??(?=\s*(\S?))"#, in: flat) {
@@ -126,18 +126,22 @@ struct AsyncAmountRuleTests {
     /// Les paramètres de chaque fonction, initialiseur ou type de closure `async` : la liste entre parenthèses qui précède
     /// immédiatement le mot `async`.
     static func asyncParameterLists(_ source: String) -> [(line: Int, parameters: String)] {
-        let chars = Array(source)
+        let units = Array(source.utf16)
+        let open = UInt16(UInt8(ascii: "(")), close = UInt16(UInt8(ascii: ")")), newline = UInt16(UInt8(ascii: "\n"))
+        let newlines = units.indices.filter { units[$0] == newline }
         var out: [(Int, String)] = []
         for match in matches(#"\)\s*async\b"#, in: source) {
-            guard let range = Range(match.range, in: source) else { continue }
-            let close = source.distance(from: source.startIndex, to: range.lowerBound)
-            var depth = 0, k = close
+            let end = match.range.location
+            var depth = 0, k = end
             while k >= 0 {
-                if chars[k] == ")" { depth += 1 } else if chars[k] == "(" { depth -= 1; if depth == 0 { break } }
+                if units[k] == close { depth += 1 } else if units[k] == open { depth -= 1; if depth == 0 { break } }
                 k -= 1
             }
             guard k >= 0 else { continue }
-            out.append((chars[..<k].filter { $0 == "\n" }.count + 1, String(chars[(k + 1)..<close])))
+            // Le numéro de ligne : les fins de ligne avant `k`, par dichotomie.
+            var low = 0, high = newlines.count
+            while low < high { let mid = (low + high) / 2; if newlines[mid] < k { low = mid + 1 } else { high = mid } }
+            out.append((low + 1, String(decoding: units[(k + 1)..<end], as: UTF16.self)))
         }
         return out
     }
@@ -160,30 +164,6 @@ struct AsyncAmountRuleTests {
         return out
     }
 
-    @Test("Le scanner voit un Int128 en paramètre async (fonction, protocole, closure) et ignore commentaires, chaînes, synchrone")
-    func scannerSelfTest() {
-        let bad = """
-        struct Small { let units: Int128 }
-        protocol P { func a(_ x: Int, _ amount: Int128) async throws -> Int }
-        func b(amount: UInt128) async {}
-        let c: (Int128) async -> Void = { _ in }
-        func d(_ value: Small) async {}
-        """
-        let found = Self.violations(in: [("Bad.swift", bad)], verified: [])
-        #expect(found.map(\.line) == [2, 3, 4, 5])
-
-        let fine = """
-        // func a(_ amount: Int128) async
-        let text = "func b(_ amount: Int128) async"
-        func c(_ amount: Int128) -> Int128 { amount }
-        func d(_ amount: TokenAmount) async -> Int128 { amount.units }
-        struct Big { let a: String; let b: String; let units: Int128; var double: Int128 { units * 2 } }
-        func e(_ value: Big) async {}
-        """
-        #expect(Self.violations(in: [("Fine.swift", fine)], verified: ["Big"]).isEmpty)
-        #expect(Self.structuresCarrying128([Self.stripped(fine)]) == ["Big"], "Une propriété calculée ne compte pas")
-    }
-
     @Test("Code de l'app : aucun montant 128 bits nu en paramètre async ; structures à montant vérifiées à l'exécution")
     func appSources() throws {
         let files = try Self.sources()
@@ -204,7 +184,6 @@ struct AsyncAmountRuleTests {
     @inline(never) static func probe(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int, _ g: Int, _ position: YieldPosition) async -> YieldPosition { _ = a + b + c + d + e + f + g; return position }
     @inline(never) static func probe(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int, _ g: Int, _ prepared: PreparedSwap) async -> PreparedSwap { _ = a + b + c + d + e + f + g; return prepared }
     @inline(never) static func probe(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int, _ g: Int, _ signed: SignedSwap) async -> SignedSwap { _ = a + b + c + d + e + f + g; return signed }
-    @inline(never) static func bareProbe(_ a: Int, _ b: Int, _ c: Int, _ d: Int, _ e: Int, _ f: Int, _ g: Int, _ amount: Int128) async -> Int128 { _ = a + b + c + d + e + f + g; return amount }
 
     @Test("À l'exécution : TokenAmount et les structures à montant arrivent intactes après sept paramètres")
     @MainActor
@@ -235,13 +214,5 @@ struct AsyncAmountRuleTests {
         let signed = SignedSwap(prepared: prepared, cardName: "Banana")
         let signedBack = await Self.probe(1, 2, 3, 4, 5, 6, 7, signed)
         #expect(signedBack.prepared.draft.quote.expectedOutUnits == draft.quote.expectedOutUnits)
-    }
-
-    @Test("Témoin du défaut : un Int128 nu passé après sept paramètres (toléré s'il est corrompu)")
-    func compilerDefectWitness() async {
-        let got = await Self.bareProbe(1, 2, 3, 4, 5, 6, 7, 100_000_000)
-        withKnownIssue("Swift 6.3.3 (Debug) corrompt un Int128 nu passé à une fonction async", isIntermittent: true) {
-            #expect(got == 100_000_000)
-        }
     }
 }

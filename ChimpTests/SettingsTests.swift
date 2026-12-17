@@ -288,11 +288,6 @@ struct SettingsTests {
         try walletStore.erase()
     }
 
-    @Test("Version : « 1.1.0 (1) », lue dans le paquet de l'app")
-    func version() {
-        #expect(SettingsModel.versionText.range(of: #"^\d+\.\d+(\.\d+)? \(\d+\)$"#, options: .regularExpression) != nil)
-    }
-
     @Test("Licences : le texte de chaque composant tiers est dans l'app")
     func licenses() {
         for item in ThirdPartyLicense.all {

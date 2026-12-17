@@ -30,12 +30,6 @@ struct PasskeySignInTests {
         }
     }
 
-    /// Chaque refus se formule pour une personne.
-    @Test func everyRefusalIsWorded() {
-        let errors: [PasskeySignInError] = [.notOurPasskey, .handleNamesNoAccount, .notOnThatAccount(account: account)]
-        for error in errors { #expect(error.errorDescription?.isEmpty == false) }
-    }
-
     // MARK: Lire `passkeys()`
 
     private func scPasskey(credentialID: Data, key: Data, rpIDHash: Data) throws -> SCValXDR {

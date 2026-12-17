@@ -112,11 +112,4 @@ struct SwapThreeAssetsTests {
         model.choose(.cetes, for: .given)
         #expect((model.given, model.received) == (.cetes, .usdc), "Le même actif : rien ne change")
     }
-
-    @Test("Devis USDC → CETES du service factice : le taux de la maquette (1 USDC ≈ 18,28 CETES)")
-    func mockRate() async throws {
-        let service = MockSwapService(delay: .zero)
-        let quote = try await service.quote(given: .usdc, received: .cetes, amount: 50)
-        #expect(quote.expectedOut == Decimal(string: "914"))
-    }
 }

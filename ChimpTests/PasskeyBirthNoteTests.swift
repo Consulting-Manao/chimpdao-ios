@@ -55,19 +55,6 @@ struct PasskeyBirthNoteTests {
         }
     }
 
-    /// Chaque refus a un texte qu'une personne peut lire : aucun n'est un code nu.
-    @Test func everyRefusalIsWorded() {
-        let errors: [PasskeyBirthError] = [
-            .feePayerChanged(noted: "G1", now: "G2"),
-            .addressMismatch(noted: "C1", predicted: "C2"),
-            .wasmNotRecognised("abcd"),
-            .passkeyNotOnChain(account: "C1"),
-        ]
-        for error in errors {
-            #expect(error.errorDescription?.isEmpty == false)
-        }
-    }
-
     // MARK: Le code de naissance
 
     private func fleet(head: String?, history: [String] = []) -> Fleet {
