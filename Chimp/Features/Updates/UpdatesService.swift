@@ -9,6 +9,9 @@ protocol UpdatesService {
     /// Relu sur la chaîne juste avant la vérification : déjà à jour (rien à signer), ou à faire. Une politique déjà
     /// enregistrée que le code ne suit pas encore est finie ici, sans signature.
     func check(_ target: UpdateTarget) async throws -> UpdateRun.Preflight
+    /// Le contrat doit-il encore son `apply_upgrade_policy` (CLIENT-INTEGRATION §6.7) ? Simulé, rien n'est envoyé ;
+    /// `check` le paie.
+    func owesPolicyApply(_ address: String) async throws -> Bool
     /// Route lue sur la chaîne et autorisation préparée, avant le tap.
     func prepare(_ target: UpdateTarget, pocketCard: ChipPublicKey?) async throws -> PreparedUpdate
     /// L'autorisation préparée expire-t-elle bientôt ? Alors on la prépare de nouveau avant le tap.
@@ -42,6 +45,10 @@ struct ChainUpdatesService: UpdatesService {
 
     func check(_ target: UpdateTarget) async throws -> UpdateRun.Preflight {
         try await updates.check(target, fee: try await fee())
+    }
+
+    func owesPolicyApply(_ address: String) async throws -> Bool {
+        try await updates.owesPolicyApply(address)
     }
 
     /// Avant le tap : le compte de frais peut payer l'envoi.
@@ -100,6 +107,10 @@ final class MockUpdatesService: UpdatesService, @unchecked Sendable {
     /// Qui approuve pour le Main account, comme `cards()` et `passkeys()` sur la chaîne.
     private let mainApprovers: Approvers
     private(set) var sendCount = 0
+    /// Wallets à jour qui doivent encore leur `apply_upgrade_policy`.
+    var owedApplies: Set<String> = []
+    /// L'apply dû échoue (réseau, compte de frais).
+    var failsApply = false
 
     init(
         scenario: Scenario = .accountUpdate, manualPockets: Set<String> = [],
@@ -156,8 +167,18 @@ final class MockUpdatesService: UpdatesService, @unchecked Sendable {
         case .wasmMissing:
             throw UpdateError.wasmMissing(hash: target.wasmHash)
         default:
-            return UpdateRun.runs(current(target.address), target.wasmHash) ? .current : .needed
+            guard UpdateRun.runs(current(target.address), target.wasmHash) else { return .needed }
+            try await UpdateRun.applyOwed(target, transactionHash: nil) {
+                if failsApply { throw StellarError.rpc("The request timed out.") }
+                owedApplies.remove(target.address)
+            }
+            return .current
         }
+    }
+
+    func owesPolicyApply(_ address: String) async throws -> Bool {
+        try await Task.sleep(for: delay)
+        return owedApplies.contains(address)
     }
 
     func prepare(_ target: UpdateTarget, pocketCard: ChipPublicKey?) async throws -> PreparedUpdate {

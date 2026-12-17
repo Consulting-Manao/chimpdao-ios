@@ -75,6 +75,37 @@ struct UpdatesFlowTests {
         #expect(!unreachable.isReady(Self.account), "Rien de proposé sur une lecture ratée")
     }
 
+    @Test("Wallet d'une carte à jour qui doit encore son apply (§6.7) : « Check again » proposé à chaque lecture, même après un relancement, tant qu'il ne passe pas, sans carte ; un wallet qui ne doit rien ne le propose jamais")
+    func owedApplyStaysOffered() async throws {
+        let service = MockUpdatesService(scenario: .upToDate, manualPockets: [Self.bananaPocket, Self.leafPocket], delay: .zero)
+        service.owedApplies = [Self.bananaPocket]
+        service.failsApply = true
+        let model = UpdatesModel(session: session(), service: service)
+        await model.refresh(cards: cards)
+        #expect(model.rows[1].status == .upToDate(hash: MockUpdatesService.headHash))
+        #expect(model.rows[1].owesApply == true)
+        #expect(model.rows[2].owesApply == false, "Rien de dû : rien de proposé")
+        #expect(model.readyCount == 0, "Pas une mise à jour : ni pop-up ni « Update ready »")
+
+        await #expect(throws: UpdateError.applyOwed(transactionHash: nil)) { try await model.finishApply(model.rows[1]) }
+        let relaunched = UpdatesModel(session: session(), service: service)
+        await relaunched.refresh(cards: cards)
+        #expect(relaunched.rows[1].owesApply == true, "Toujours proposé après un relancement")
+
+        service.failsApply = false
+        try await relaunched.finishApply(relaunched.rows[1])
+        await relaunched.refresh(cards: cards)
+        #expect(relaunched.rows[1].owesApply == false)
+        #expect(service.sendCount == 0, "Sans carte : rien n'est signé")
+
+        let behind = MockUpdatesService(scenario: .accountAndCard, manualPockets: [Self.bananaPocket], delay: .zero)
+        behind.owedApplies = [Self.bananaPocket]
+        let outdated = UpdatesModel(session: session(), service: behind)
+        await outdated.refresh(cards: cards)
+        #expect(outdated.rows[1].target != nil)
+        #expect(outdated.rows[1].owesApply == nil, "Jamais sur un code plus ancien : l'apply le figerait sur une tête que la carte n'a pas acceptée")
+    }
+
     // MARK: Pop-up du Wallet
 
     @Test("Pop-up : annoncée une fois par version de ChimpDAO ; « Later » la tait sans masquer la mise à jour ; rien si tout est à jour ou si un paiement attend")

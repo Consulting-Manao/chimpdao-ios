@@ -281,15 +281,25 @@ struct ContractUpdateClient: UpdateChainReading {
     /// `apply_upgrade_policy()`, sans signature : le code rejoint la politique enregistrée (CLIENT-INTEGRATION §6.7).
     /// `#405` (wallet) ou `#512` (compte) : rien n'était dû.
     func applyUpgradePolicy(_ address: String, fee: FeeAccount) async throws {
-        let transaction = try client.contractCall(
-            source: try await client.source(paidBy: fee), contract: address, function: "apply_upgrade_policy", arguments: []
-        )
+        guard let transaction = try await owedApply(address, source: try await client.source(paidBy: fee)) else { return }
+        _ = try await client.refitAndSubmit(transaction, fee: fee)
+    }
+
+    /// Le contrat doit-il encore son `apply_upgrade_policy` ? Simulé, rien n'est envoyé. Toute autre erreur remonte :
+    /// une lecture ratée ne dit pas « rien n'est dû ».
+    func owesPolicyApply(_ address: String) async throws -> Bool {
+        try await owedApply(address, source: try config.readAccount()) != nil
+    }
+
+    /// `apply_upgrade_policy()` simulé et assemblé ; `nil` si rien n'était dû (`#405`, `#512`).
+    private func owedApply(_ address: String, source: Account) async throws -> Transaction? {
+        let transaction = try client.contractCall(source: source, contract: address, function: "apply_upgrade_policy", arguments: [])
         do {
             try client.assemble(transaction, with: try await client.simulate(transaction))
         } catch StellarError.simulationFailed(let detail) where detail.contains("#405") || detail.contains("#512") {
-            return
+            return nil
         }
-        _ = try await client.refitAndSubmit(transaction, fee: fee)
+        return transaction
     }
 
     /// Le code suit-il la politique enregistrée ? `Managed` : il pointe vers la flotte ; `Manual` : il a son propre wasm.

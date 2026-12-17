@@ -157,6 +157,7 @@ struct PasskeyMainSigningStory {
             #expect(try await chain.upgradePolicy(born.account) == managed)
             let follows: Bool = if case .fleet = try await chain.executable(of: born.account) { true } else { false }
             #expect(follows == managed)
+            #expect(try await !chain.owesPolicyApply(born.account), "Appliqué dans la foulée : rien n'est dû (#512 lu comme tel)")
             // Revue S-2 : la connexion par carte reconnaît ce Main comme un compte ChimpDAO, Managed comme Manual.
             #expect(ChainCardResolver.isChimpAccount(try await chain.executable(of: born.account), fleet: fleet.account, factory: config.contracts.factory))
             if managed {

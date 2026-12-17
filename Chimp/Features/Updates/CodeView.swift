@@ -15,6 +15,9 @@ struct CodeView: View {
 
     @State private var flow: UpdateFlowModel?
     @State private var isAskingConsent = false
+    @State private var isApplying = false
+    /// Le dernier « Check again » de l'apply dû n'a pas abouti (texte technique).
+    @State private var applyFailure: String?
     @Environment(\.openURL) private var openURL
 
     private var row: UpdatesModel.Row? { updates.rows.first { $0.address == address } }
@@ -59,6 +62,7 @@ struct CodeView: View {
                             openURL(updates.session.config.explorerURL(contract: address))
                         }
                     }
+                    if let row, row.owesApply == true { owedApply(row) }
                     if let row, row.status != nil { policy(row) } else { reading }
                 }
                 .padding(.horizontal, ChimpSpacing.xxl)
@@ -95,6 +99,29 @@ struct CodeView: View {
             note(Self.unavailable(row))
                 .padding(.top, ChimpSpacing.l)
         }
+    }
+
+    /// Le wallet fait tourner la version, mais son `apply_upgrade_policy` n'est pas passé (§6.7) : la ligne le propose
+    /// jusqu'à ce qu'il passe, à chaque ouverture, sans carte.
+    private func owedApply(_ row: UpdatesModel.Row) -> some View {
+        VStack(alignment: .leading, spacing: ChimpSpacing.xs) {
+            ChimpFieldMessage(text: LocalizedStringKey(UpdateError.applyOwed(transactionHash: nil).localizedDescription), kind: .error)
+            if let applyFailure { ChimpTechnicalDetails(details: applyFailure) }
+            ChimpButton("Check again", kind: .link, isLoading: isApplying) {
+                Task {
+                    isApplying = true
+                    do {
+                        try await updates.finishApply(row)
+                        applyFailure = nil
+                    } catch {
+                        applyFailure = error.technicalDetails
+                    }
+                    await refresh()
+                    isApplying = false
+                }
+            }
+        }
+        .padding(.top, ChimpSpacing.l)
     }
 
     /// Le code de ce contrat pas encore lu : la lecture en cours, ou ce qui l'a empêchée. Lu sans rien à juger (contrat
