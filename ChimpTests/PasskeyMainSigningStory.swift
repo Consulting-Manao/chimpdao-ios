@@ -285,7 +285,7 @@ struct PasskeyMainSigningStory {
         await rescue.signIn()
         #expect(rescue.stranded?.fee.address == tiny.address && rescue.stranded?.state.spendable == 0, "\(rescue.phase)")
         // La fusion coûte ses propres frais, pas le plancher d'une transaction de l'app : un millième au-dessus de la réserve suffit.
-        _ = try await client.mergeFeeAccount(nearly, into: funder.address)
+        try await client.mergeFeeAccount(nearly, into: funder.address)
         #expect(try await TestnetFees.state(client, nearly.address) { $0 == nil } == nil)
         // Rien ne se prépare pour un tap de carte quand le compte de frais ne paierait pas : lier, ajouter, retirer une
         // carte, mettre à jour.
@@ -309,10 +309,10 @@ struct PasskeyMainSigningStory {
 
         let fresh = try KeyPair.generateRandomKeyPair().accountId
         await #expect(throws: FeeAccountError.tooLittleToOpen) { try await client.mergeFeeAccount(two, into: fresh) }
-        _ = try await client.mergeFeeAccount(enough, into: fresh)
+        try await client.mergeFeeAccount(enough, into: fresh)
         #expect(try await TestnetFees.state(client, enough.address) { $0 == nil } == nil)
         #expect(try #require(try await TestnetFees.state(client, fresh) { $0 != nil }).balance >= FeeAccount.openingBalance)
-        _ = try await client.mergeFeeAccount(two, into: funder.address)
+        try await client.mergeFeeAccount(two, into: funder.address)
         #expect(try await TestnetFees.state(client, two.address) { $0 == nil } == nil)
     }
 
@@ -375,8 +375,20 @@ struct PasskeyMainSigningStory {
         await #expect(throws: FeeAccountError.notAnAddress) { try await fees.close(other, of: main, into: "my exchange") }
         await #expect(throws: FeeAccountError.notAnAddress) { try await fees.close(other, of: main, into: other.address) }
         let wallet = try KeyPair.generateRandomKeyPair().accountId
-        try await fees.close(other, of: main, into: " \(wallet)\n")
+        // Le réseau ne répond pas : rien n'est fermé, la graine reste.
+        let offline = ChimpNetworkConfig(
+            network: config.network, passphrase: config.passphrase,
+            endpoints: .init(rpc: URL(string: "https://invalid.invalid")!, horizon: config.endpoints.horizon, explorer: config.endpoints.explorer, friendbot: nil),
+            contracts: config.contracts, legacyDeployer: config.legacyDeployer, usdcIssuer: config.usdcIssuer, usdcFaucet: nil, features: config.features
+        )
+        await #expect(throws: (any Error).self) { try await FeeAccounts(config: offline, authenticator: authenticator).close(other, of: main, into: wallet) }
+        #expect(try await fees.known(for: main)?.address == other.address, "Une lecture ratée ne dit pas le compte fondu")
+        // La fusion a abouti mais sa confirmation s'est perdue : la graine est encore là. Le nouvel essai voit le compte
+        // disparu, ferme sans rien envoyer, et oublie la graine.
+        try await client.mergeFeeAccount(other, into: wallet)
         #expect(try await TestnetFees.state(client, other.address) { $0 == nil } == nil)
+        #expect(try await fees.known(for: main)?.address == other.address)
+        try await fees.close(other, of: main, into: " \(wallet)\n")
         #expect(try #require(try await TestnetFees.state(client, wallet) { $0 != nil }).balance > FeeAccount.keep)
         #expect(try await fees.known(for: main) == nil)
     }

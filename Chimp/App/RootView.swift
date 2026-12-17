@@ -55,7 +55,8 @@ struct RootView: View {
 }
 
 /// Le fichier du wallet n'a pas pu être lu au lancement (iPhone verrouillé : `NSFileProtectionComplete`) : ni onboarding,
-/// ni écriture par-dessus ; « Try again » le relit une fois l'iPhone déverrouillé.
+/// ni écriture par-dessus ; l'app le relit d'elle-même une fois au premier plan (`AppSession.retriesWhenActive`), et
+/// « Try again » le relit à la demande.
 private struct WalletUnreadableView: View {
     let onRetry: () -> Void
 

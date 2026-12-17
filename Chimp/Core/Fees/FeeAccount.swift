@@ -225,9 +225,10 @@ struct FeeAccounts {
 
     /// Tout le compte de frais part vers un portefeuille de la personne (`mergeFeeAccount`), et ce téléphone oublie sa
     /// graine si c'est celle qu'il garde pour `main` : elle ne déverrouillerait plus qu'un compte disparu. « Set up »
-    /// en refait un, à financer.
+    /// en refait un, à financer. Un compte déjà fondu (un essai dont la confirmation s'est perdue) est fermé de même ;
+    /// une fusion qui échoue, elle, garde la graine.
     func close(_ fee: FeeAccount, of main: String, into destination: String) async throws {
-        _ = try await SorobanClient(config: config).mergeFeeAccount(fee, into: destination.trimmingCharacters(in: .whitespacesAndNewlines))
+        try await SorobanClient(config: config).mergeFeeAccount(fee, into: destination.trimmingCharacters(in: .whitespacesAndNewlines))
         if knownAddress(for: main) == fee.address { FeeKeyVault.shared.forget(main) }
     }
 
@@ -356,10 +357,12 @@ extension SorobanClient {
     /// réserve aussi, rien ne reste en route. Une destination qui n'existe pas encore est ouverte au passage. Sert à
     /// rendre les XLM d'une création jamais finie, à fermer le compte de frais (Settings), et à le passer à une autre
     /// passkey avant qu'on retire la sienne. Jamais vers une plateforme d'échange : beaucoup ne créditent pas une fusion.
-    func mergeFeeAccount(_ fee: FeeAccount, into destination: String) async throws -> String {
+    /// Un compte de frais qui n'existe plus est déjà fondu (un essai dont la confirmation s'est perdue a abouti) : rien à
+    /// envoyer. Seule une lecture qui le dit absent compte ; une lecture ratée remonte.
+    func mergeFeeAccount(_ fee: FeeAccount, into destination: String) async throws {
         if destination.hasPrefix("C") { throw FeeAccountError.contractAddress }
         guard (try? KeyPair(accountId: destination)) != nil, destination != fee.address else { throw FeeAccountError.notAnAddress }
-        guard let state = try await feeAccountState(fee.address) else { throw FeeAccountError.notFunded(fee.address) }
+        guard let state = try await feeAccountState(fee.address) else { return }
         // Une transaction classique coûte ce qu'elle déclare, `classicOperationFee` par opération, pris sur ce qui
         // dépasse la réserve ; pas le plancher des transactions Soroban (`oneTransaction`).
         guard state.canMerge else { throw FeeAccountError.onlyReserve(fee.address) }
@@ -377,7 +380,7 @@ extension SorobanClient {
             sourceAccount: try await source(paidBy: fee), operations: operations,
             memo: Memo.none, maxOperationFee: FeeAccount.classicOperationFee
         )
-        return try await submitAndWait(try fee.sign(transaction, network: network))
+        _ = try await submitAndWait(try fee.sign(transaction, network: network))
     }
 
     /// `transfer` d'XLM du compte de frais vers le Main, par le SAC natif : le compte de frais est la source, donc son

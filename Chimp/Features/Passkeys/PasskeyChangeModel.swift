@@ -225,11 +225,8 @@ final class PasskeyChangeModel {
         do {
             guard let old = try await fees.known(for: account) else { return }
             let (new, assertion) = try await fees.unlock(account) { $0.publicKey != key }
-            // L'ancien déjà fusionné (un essai dont la confirmation s'est perdue) : il ne reste qu'à garder le nouveau.
-            let client = SorobanClient(config: session.config)
-            if new.address != old.address, try await client.feeAccountState(old.address) != nil {
-                _ = try await client.mergeFeeAccount(old, into: new.address)
-            }
+            // L'ancien déjà fusionné (un essai dont la confirmation s'est perdue) : `mergeFeeAccount` n'a rien à envoyer.
+            if new.address != old.address { try await SorobanClient(config: session.config).mergeFeeAccount(old, into: new.address) }
             _ = try fees.remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: account)
             feeAtRisk = nil
         } catch let error as FeeAccountError {

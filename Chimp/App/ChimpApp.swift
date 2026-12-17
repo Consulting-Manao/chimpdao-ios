@@ -5,6 +5,7 @@ struct ChimpApp: App {
     /// La session et le verrou de l'app (obligatoire dès qu'un compte est ouvert).
     @State private var session: AppSession
     @State private var lock: AppLock
+    @Environment(\.scenePhase) private var scenePhase
 
     /// Chimp Admin (configuration Admin) : verrouillée par Face ID à chaque ouverture.
     static var isAdminApp: Bool {
@@ -42,8 +43,8 @@ struct ChimpApp: App {
     }
 
     /// Relit le wallet du réseau choisi : une session neuve, et son verrou.
-    private func reload(unlocked: Bool = false) {
-        session = AppSession.live(config: ChimpNetworkConfig.forThisBuild())
+    private func reload(unlocked: Bool = false, isAutomaticRetry: Bool = false) {
+        session = AppSession.live(config: ChimpNetworkConfig.forThisBuild(), isAutomaticRetry: isAutomaticRetry)
         lock = Self.lock(for: session, unlocked: unlocked)
     }
 
@@ -74,6 +75,9 @@ struct ChimpApp: App {
                 .environment(\.chimpFeatures, session.config.features)
                 .environment(\.chimpNetwork, session.network)
                 .environment(\.chimpSwitchNetwork, SwitchNetworkAction(perform: switchNetwork))
+                .onChange(of: scenePhase, initial: true) { _, phase in
+                    if phase == .active, session.retriesWhenActive { reload(isAutomaticRetry: true) }
+                }
             #endif
         }
     }

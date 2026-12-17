@@ -9,6 +9,9 @@ final class AppSession {
     /// Le fichier n'a pas pu être lu au lancement (texte technique), le plus souvent parce que l'iPhone est verrouillé
     /// (`NSFileProtectionComplete`) : l'app le dit, sans onboarding, et rien ne s'écrit par-dessus.
     private(set) var loadError: String?
+    /// Session née de la relecture automatique (`retriesWhenActive`) : si elle échoue encore, « Try again » attend la
+    /// personne, et l'app ne relit pas en boucle.
+    let isAutomaticRetry: Bool
     /// Le réseau, ses contrats et ses URLs : la configuration de ce build (`ChimpNetworkConfig.forThisBuild`), passée à
     /// tous les services. Aucun service ne choisit son réseau lui-même.
     let config: ChimpNetworkConfig
@@ -28,8 +31,9 @@ final class AppSession {
         store: LocalWalletStore, config: ChimpNetworkConfig, activity: ActivityStore = InMemoryActivityStore(),
         balances: BalanceStore = InMemoryBalanceStore(),
         preferences: AppPreferences = AppPreferences(store: InMemoryPreferencesStore()),
-        erasePhoneData: @escaping () throws -> Void = {}
+        erasePhoneData: @escaping () throws -> Void = {}, isAutomaticRetry: Bool = false
     ) {
+        self.isAutomaticRetry = isAutomaticRetry
         self.store = store
         self.erasePhoneData = erasePhoneData
         self.config = config
@@ -45,19 +49,20 @@ final class AppSession {
     }
 
     /// Session de l'app : fichier sur le téléphone, réseau de ce build (`ChimpNetworkConfig.forThisBuild`).
-    static func live(config: ChimpNetworkConfig) -> AppSession {
+    static func live(config: ChimpNetworkConfig, isAutomaticRetry: Bool = false) -> AppSession {
         let network = config.network
         do {
             return AppSession(
                 store: try FileLocalWalletStore(network: network), config: config,
                 activity: try FileActivityStore(network: network), balances: try FileBalanceStore(network: network),
                 preferences: .live(),
-                erasePhoneData: { try PhoneData.eraseAll() }
+                erasePhoneData: { try PhoneData.eraseAll() }, isAutomaticRetry: isAutomaticRetry
             )
         } catch {
             // Application Support inaccessible : l'app fonctionne, mais sans rien retenir.
             let session = AppSession(
-                store: InMemoryLocalWalletStore(), config: config, preferences: .live(), erasePhoneData: { try PhoneData.eraseAll() }
+                store: InMemoryLocalWalletStore(), config: config, preferences: .live(), erasePhoneData: { try PhoneData.eraseAll() },
+                isAutomaticRetry: isAutomaticRetry
             )
             session.loadError = error.technicalDetails
             return session
@@ -73,6 +78,10 @@ final class AppSession {
     /// Écran de départ : l'onboarding tant qu'il n'y a pas de compte, ou tant qu'A7 n'est pas passé. Jamais sur un fichier
     /// illisible : un compte ouvert dessus le remplacerait.
     var showsOnboarding: Bool { loadError == nil && (!hasAccount || isFinishingOnboarding) }
+
+    /// Wallet illisible au lancement (lancé en arrière-plan, iPhone verrouillé) : l'app le relit d'elle-même une fois
+    /// au premier plan, sans attendre « Try again ». Une seule fois par échec : la session relue ne relit plus.
+    var retriesWhenActive: Bool { loadError != nil && !isAutomaticRetry }
 
     /// La visite guidée a été vue ou passée. Si l'écriture échoue, elle sera simplement proposée à nouveau.
     func markTourSeen() {

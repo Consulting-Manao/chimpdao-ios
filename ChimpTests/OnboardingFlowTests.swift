@@ -57,7 +57,7 @@ struct OnboardingFlowTests {
         #expect(FileLocalWalletStore.writingOptions.contains(.atomic))
     }
 
-    @Test("Fichier du wallet illisible au lancement (iPhone verrouillé) : ni onboarding ni écriture par-dessus ; relu une fois lisible, le compte est là")
+    @Test("Fichier du wallet illisible au lancement (iPhone verrouillé) : ni onboarding ni écriture par-dessus ; relu de lui-même une fois au premier plan, jamais en boucle ; relu une fois lisible, le compte est là")
     func unreadableWalletAtLaunch() throws {
         let store = try FileLocalWalletStore(network: .testnet, directory: try temporaryDirectory())
         try AppSession(store: store, config: .testnet).signIn(account: accountA, card: card, at: Date(timeIntervalSince1970: 5))
@@ -73,11 +73,14 @@ struct OnboardingFlowTests {
             try locked.signIn(account: accountB, card: card, at: Date(timeIntervalSince1970: 6))
         }
         locked.markTourSeen()
+        #expect(locked.retriesWhenActive, "Au premier plan, l'app relit d'elle-même")
+        let stillLocked = AppSession(store: store, config: .testnet, isAutomaticRetry: true)
+        #expect(stillLocked.loadError != nil && !stillLocked.retriesWhenActive, "La relecture qui échoue encore attend « Try again »")
 
         try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path)
         #expect(try Data(contentsOf: store.fileURL) == saved, "Rien n'a été écrit par-dessus")
         let unlocked = AppSession(store: store, config: .testnet)
-        #expect(unlocked.loadError == nil && !unlocked.showsOnboarding)
+        #expect(unlocked.loadError == nil && !unlocked.showsOnboarding && !unlocked.retriesWhenActive)
         #expect(unlocked.wallet.account?.address == accountA)
     }
 
