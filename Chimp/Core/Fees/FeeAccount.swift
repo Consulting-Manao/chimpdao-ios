@@ -108,6 +108,24 @@ enum FeeAccountError: Error, Equatable, LocalizedError {
     }
 }
 
+/// Un problème d'avant tout tap (ajout ou retrait d'une carte, mise à jour) : la phrase du compte de frais s'il en est
+/// la cause, sinon le réseau.
+protocol PreparingProblem {
+    associatedtype Kind: PreparingProblemKind
+    init(kind: Kind, technicalDetails: String)
+}
+
+protocol PreparingProblemKind {
+    static var network: Self { get }
+    static func feeAccount(_ wording: String) -> Self
+}
+
+extension PreparingProblem {
+    init(preparing error: Error) {
+        self.init(kind: FeeAccountError.wording(error).map(Kind.feeAccount) ?? .network, technicalDetails: OnboardingModel.details(error))
+    }
+}
+
 /// Le compte de frais déverrouillé : il est la source de chaque transaction envoyée et la seule signature d'enveloppe.
 struct FeeAccount: Sendable {
     let keyPair: KeyPair

@@ -20,8 +20,8 @@ struct RemovalTarget: Equatable {
 }
 
 /// Un problème avant ou pendant le tap, avec les détails techniques pour le support.
-struct RemoveCardProblem: Equatable {
-    enum Kind: Equatable {
+struct RemoveCardProblem: Equatable, PreparingProblem {
+    enum Kind: Equatable, PreparingProblemKind {
         /// Erreur NFC (messages d'A2).
         case card(OnboardingProblem.Kind)
         /// Retirer (G6) : une autre carte a été tapée ; seule la carte retirée signe son départ.
@@ -298,7 +298,7 @@ final class RemoveCardModel {
             screen = .removing
             await run()
         } catch {
-            problem = RemoveCardProblem(kind: FeeAccountError.wording(error).map { .feeAccount($0) } ?? .network, technicalDetails: OnboardingModel.details(error))
+            problem = RemoveCardProblem(preparing: error)
         }
         return nil
     }

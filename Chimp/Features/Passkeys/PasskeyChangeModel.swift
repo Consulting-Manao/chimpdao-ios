@@ -157,6 +157,8 @@ final class PasskeyChangeModel {
     private(set) var feeAtRisk: Int64?
     /// Une autre passkey du Main peut le reprendre (`moveFeeAccount`).
     private(set) var canMoveFee = false
+    /// Le compte de frais a été lu pour ce retrait : sans cette lecture, rien n'est retiré.
+    private var feeChecked = false
 
     private let session: AppSession
     private let signer: ChipSigner
@@ -184,25 +186,36 @@ final class PasskeyChangeModel {
 
     // MARK: Le compte de frais de la passkey retirée
 
+    /// Une lecture ratée ne vaut pas « rien à craindre » : `problem` le dit, et `start` relit avant de retirer.
     func checkFeeAtRisk() async {
-        guard case .remove(let key) = mode, let address = FeeAccounts(config: session.config, authenticator: authenticator).knownAddress(for: account),
-              let listed = try? await service.passkeys(of: account),
-              let state = try? await SorobanClient(config: session.config).feeAccountState(address) else {
-            feeAtRisk = nil
+        guard case .remove(let key) = mode else { return }
+        feeAtRisk = nil
+        guard let address = FeeAccounts(config: session.config, authenticator: authenticator).knownAddress(for: account) else {
+            feeChecked = true
             return
         }
-        // La passkey dont vient la graine : la retirer, c'est perdre ce compte de frais partout ailleurs qu'ici. Une graine
-        // gardée par une version d'avant ne le dit pas : tenue pour à risque.
-        let source = FeeKeyStore.item(account)?.credential
-        let fromRemoved = listed.first { $0.publicKey == key }?.credentialID == source || !listed.contains { $0.credentialID == source }
-        feeAtRisk = fromRemoved ? state.balance : nil
-        canMoveFee = listed.contains { $0.publicKey != key }
+        do {
+            let listed = try await service.passkeys(of: account)
+            // Jamais financé : rien à perdre.
+            if let state = try await SorobanClient(config: session.config).feeAccountState(address) {
+                // La passkey dont vient la graine : la retirer, c'est perdre ce compte de frais partout ailleurs qu'ici. Une
+                // graine gardée par une version d'avant ne le dit pas : tenue pour à risque.
+                let source = FeeKeyStore.item(account)?.credential
+                let fromRemoved = listed.first { $0.publicKey == key }?.credentialID == source || !listed.contains { $0.credentialID == source }
+                feeAtRisk = fromRemoved ? state.balance : nil
+                canMoveFee = listed.contains { $0.publicKey != key }
+            }
+            feeChecked = true
+        } catch {
+            problem = .network(details: OnboardingModel.details(error))
+        }
     }
 
     /// « Move it to another passkey » : une autre passkey du Main déverrouille son propre compte de frais, et tout
     /// l'ancien y part (`mergeFeeAccount`) ; c'est lui qui paie ensuite, ce retrait compris. La nouvelle graine n'est
-    /// gardée qu'une fois l'ancien compte vidé : un échec laisse tout comme avant. Si c'est le même compte (une graine
-    /// d'avant, qui venait en fait de cette autre passkey), il n'y a rien à déplacer : seule sa passkey est notée.
+    /// gardée qu'une fois l'ancien compte vidé : un échec laisse tout comme avant, et un nouvel essai reprend là. Si
+    /// c'est le même compte (une graine d'avant, qui venait en fait de cette autre passkey), il n'y a rien à déplacer :
+    /// seule sa passkey est notée.
     func moveFeeAccount() async {
         guard case .remove(let key) = mode, !isBusy else { return }
         isBusy = true
@@ -212,8 +225,10 @@ final class PasskeyChangeModel {
         do {
             guard let old = try await fees.known(for: account) else { return }
             let (new, assertion) = try await fees.unlock(account) { $0.publicKey != key }
-            if new.address != old.address {
-                _ = try await SorobanClient(config: session.config).mergeFeeAccount(old, into: new.address)
+            // L'ancien déjà fusionné (un essai dont la confirmation s'est perdue) : il ne reste qu'à garder le nouveau.
+            let client = SorobanClient(config: session.config)
+            if new.address != old.address, try await client.feeAccountState(old.address) != nil {
+                _ = try await client.mergeFeeAccount(old, into: new.address)
             }
             _ = try fees.remember(prf: assertion.prfOutput, credential: assertion.credentialID, for: account)
             feeAtRisk = nil
@@ -253,6 +268,11 @@ final class PasskeyChangeModel {
             change = switch mode {
             case .add: .add(try await passkeyToAdd())
             case .remove(let key): .remove(publicKey: key)
+            }
+            if case .remove = mode, !feeChecked {
+                await checkFeeAtRisk()
+                // Un risque que la revue ne montrait pas encore : il est montré, et un second « Remove it » retire.
+                guard feeChecked, feeAtRisk == nil else { return nil }
             }
             fundingAddress = try await service.unfundedFeeAccount(of: account)
             if fundingAddress != nil { return nil }

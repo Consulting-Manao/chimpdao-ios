@@ -55,7 +55,8 @@ struct PasskeyMainSigningStory {
         // La passkey retirée est celle dont vient le compte de frais : le retrait le dit, et le passe d'abord à la
         // seconde, qui déverrouille le sien ; tout l'ancien y part, et c'est lui qui paie le retrait. La graine est
         // réécrite comme l'a gardée une version d'avant, sans dire de quelle passkey elle vient : à risque aussi.
-        try FeeKeyVault.shared.save(seed: try #require(try await FeeKeyVault.shared.seed(for: born.account)), credential: Data(), for: born.account)
+        let oldSeed = try #require(try await FeeKeyVault.shared.seed(for: born.account))
+        try FeeKeyVault.shared.save(seed: oldSeed, credential: Data(), for: born.account)
         await remove.checkFeeAtRisk()
         #expect(remove.feeAtRisk != nil && remove.canMoveFee)
         await remove.moveFeeAccount()
@@ -64,6 +65,12 @@ struct PasskeyMainSigningStory {
         #expect(moved.address != fee.address)
         #expect(try await client.feeAccountState(fee.address) == nil, "l'ancien compte de frais est fondu dans le nouveau")
         #expect(try #require(try await client.feeAccountState(moved.address)).balance > FeeAccount.keep)
+        // La fusion arrivée mais sa confirmation perdue : la graine d'avant est encore gardée. Un nouvel essai garde la
+        // nouvelle sans rien renvoyer, au lieu de demander des XLM pour un compte qui n'existe plus.
+        try FeeKeyVault.shared.save(seed: oldSeed, credential: Data(), for: born.account)
+        await remove.moveFeeAccount()
+        #expect(remove.problem == nil)
+        #expect(try await fees.known(for: born.account)?.address == moved.address)
         let secondCredential = try await service.passkeys(of: born.account).first { $0.publicKey == second }?.credentialID
         #expect(FeeKeyStore.item(born.account)?.credential == secondCredential)
         await remove.checkFeeAtRisk()
@@ -88,7 +95,7 @@ struct PasskeyMainSigningStory {
         // `submit` attend la confirmation : un hash rendu est une transaction incluse et réussie.
         let hash = try await payments.submit(payment, signed: approval, fee: fee)
         #expect(hash.count == 64)
-        #expect(authenticator.signedWith.suffix(4) == [first, second, second, second], "ajout, passage du compte de frais, retrait, paiement")
+        #expect(authenticator.signedWith.suffix(5) == [first, second, second, second, second], "ajout, passage du compte de frais et sa reprise, retrait, paiement")
 
         // Friendbot a mis 10 000 XLM sur le compte de frais : tout ce qui dépasse 5 XLM part au Main, une fois le
         // compte resté calme. Le calme est lu sur la chaîne ; on ne l'attend pas, on le constate au ledger d'après.

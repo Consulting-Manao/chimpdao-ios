@@ -152,13 +152,21 @@ struct PasskeyAccountBirth {
     /// Reprise : pas de nouvelle passkey. Le compte de frais vient de ce téléphone (Face ID s'il est scellé et pas encore
     /// ouvert : un refus ne mène jamais à la passkey), ou de la passkey de la note (un autre téléphone, une
     /// réinstallation), et doit redonner l'adresse de la note.
+    ///
+    /// Une note que sa passkey ne reprendra jamais (pas de sortie PRF, un autre compte de frais) est oubliée : le prochain
+    /// essai repart d'une nouvelle passkey, comme la phrase de l'erreur le dit. Une passkey absente ou refusée la garde.
     private func resume(_ note: PasskeyBirthNote) async throws -> FeeAccount {
         let fees = FeeAccounts(config: config, authenticator: authenticator)
-        var fee = try await fees.known(for: note.account)
-        if fee == nil { fee = try fees.remember(prf: try await prfOutput(credentialID: note.credentialID), credential: note.credentialID, for: note.account) }
-        guard let fee else { throw FeeAccountError.noPRF }
-        try Self.checkResumable(note, feePayer: fee.address, predicted: try accounts.predictedAddress(salt: note.salt, deployer: fee.address))
-        return fee
+        do {
+            var fee = try await fees.known(for: note.account)
+            if fee == nil { fee = try fees.remember(prf: try await prfOutput(credentialID: note.credentialID), credential: note.credentialID, for: note.account) }
+            guard let fee else { throw FeeAccountError.noPRF }
+            try Self.checkResumable(note, feePayer: fee.address, predicted: try accounts.predictedAddress(salt: note.salt, deployer: fee.address))
+            return fee
+        } catch let error where error is PasskeyBirthError || error as? FeeAccountError == .noPRF {
+            try writeNote(nil)
+            throw error
+        }
     }
 
     private func prfOutput(credentialID: Data) async throws -> Data {

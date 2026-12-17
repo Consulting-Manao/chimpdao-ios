@@ -3,8 +3,8 @@ import Foundation
 import Observation
 
 /// Un problème pendant l'ajout d'une carte, avant tout envoi (lecture, vérification, tap).
-struct AddCardProblem: Equatable {
-    enum Kind: Equatable {
+struct AddCardProblem: Equatable, PreparingProblem {
+    enum Kind: Equatable, PreparingProblemKind {
         /// Erreur NFC ou de la carte : messages de Chimpy d'A2.
         case card(OnboardingProblem.Kind)
         /// Carte sans clé, puce inconnue, carte jamais enregistrée : pas une vraie carte ChimpDAO.
@@ -463,7 +463,7 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
         do {
             declared = try await service.declareLink(pocket: addable.pocket, account: account)
         } catch {
-            problem = AddCardProblem(kind: FeeAccountError.wording(error).map { .feeAccount($0) } ?? .network, technicalDetails: OnboardingModel.details(error))
+            problem = AddCardProblem(preparing: error)
             return
         }
         isGettingReady = false
@@ -770,7 +770,7 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
             prepared = try await service.prepareAddCard(account: account, newCard: newCard.publicKey, curve: newCard.curve)
             return prepared
         } catch {
-            problem = AddCardProblem(kind: FeeAccountError.wording(error).map { .feeAccount($0) } ?? .network, technicalDetails: OnboardingModel.details(error))
+            problem = AddCardProblem(preparing: error)
             return nil
         }
     }

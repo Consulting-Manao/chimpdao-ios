@@ -3,8 +3,8 @@ import Foundation
 import Observation
 
 /// Un problème avant ou pendant le tap, avec les détails techniques pour le support.
-struct UpdateProblem: Equatable {
-    enum Kind: Equatable {
+struct UpdateProblem: Equatable, PreparingProblem {
+    enum Kind: Equatable, PreparingProblemKind {
         /// Erreur NFC (messages d'A2).
         case card(OnboardingProblem.Kind)
         /// Une carte qui ne peut pas signer cette mise à jour.
@@ -139,7 +139,7 @@ final class UpdateFlowModel {
             problem = UpdateProblem(kind: .refused(error), technicalDetails: OnboardingModel.details(error))
             return
         } catch {
-            problem = UpdateProblem(kind: FeeAccountError.wording(error).map { .feeAccount($0) } ?? .network, technicalDetails: OnboardingModel.details(error))
+            problem = UpdateProblem(preparing: error)
             return
         }
         switch prepared?.call.approvers.route {

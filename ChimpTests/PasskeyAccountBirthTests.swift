@@ -171,4 +171,38 @@ struct PasskeyAccountBirthTests {
         }
         #expect(fromAddress.salt.wrapped == salt)
     }
+
+    // MARK: Une reprise impossible
+
+    /// Une note que sa passkey ne peut plus reprendre (aucune sortie PRF) ne bloque pas la création pour toujours : elle
+    /// est oubliée, et l'essai suivant crée une nouvelle passkey, comme l'erreur le dit.
+    @MainActor
+    @Test func aNoteItsPasskeyCannotResumeGivesWayToANewPasskey() async throws {
+        let config = ChimpNetworkConfig.testnet
+        let client = SorobanClient(config: config)
+        let salt = PasskeyAccountBirth.randomSalt()
+        var stored: PasskeyBirthNote? = PasskeyBirthNote(
+            salt: salt, account: try ChimpAccountClient.predictedAddress(deployer: feePayer, salt: salt, network: .testnet),
+            credentialID: PasskeyCoreTests.credentialID, publicKey: PasskeyCoreTests.key, feePayer: feePayer
+        )
+        let authenticator = MockPasskeyAuthenticator(
+            registration: .success(PasskeyAttestation.Registration(
+                publicKey: PasskeyCoreTests.key, credentialID: Data(repeating: 0x33, count: 16),
+                relyingPartyIDHash: PasskeyWebAuthn.relyingPartyIDHash(), prfOutput: Data(repeating: 0x07, count: 32)
+            )),
+            assertion: .success(PasskeyAssertion(
+                credentialID: PasskeyCoreTests.credentialID, authenticatorData: Data(), clientDataJSON: Data(), signature: Data(), userHandle: nil
+            ))
+        )
+        let birth = PasskeyAccountBirth(
+            accounts: ChimpAccountClient(client: client, config: config), client: client, config: config,
+            authenticator: authenticator, fleetReader: ChainFleetReader(client),
+            readNote: { stored }, writeNote: { stored = $0 }
+        )
+        await #expect(throws: FeeAccountError.noPRF) { try await birth.feePasskey(salt: nil) }
+        #expect(stored == nil)
+        let (note, _, resumed) = try await birth.feePasskey(salt: nil)
+        defer { FeeKeyVault.shared.forget(note.account) }
+        #expect(!resumed && authenticator.createdCount == 1 && stored == note)
+    }
 }
