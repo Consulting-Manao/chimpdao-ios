@@ -54,9 +54,9 @@ struct DrawerDetailView: View {
         }
         .background(Color(.chimpBackground))
         .task { await grow?.refresh() }
-        .onAppear {
+        .task {
             if passkeys == nil { passkeys = model.makePasskeysModel() }
-            Task { await passkeys?.load() }
+            await passkeys?.load()
         }
         .chimpSheet(isPresented: Binding(get: { lastCardMode != nil }, set: { if !$0 { lastCardMode = nil } }), height: 560, fitsContent: true) {
             if let mode = lastCardMode {

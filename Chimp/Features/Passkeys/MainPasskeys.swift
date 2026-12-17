@@ -43,8 +43,10 @@ final class MainPasskeysModel {
                 return
             }
             state = .ready(try await service.passkeys(of: account))
-        } catch {
+        } catch where !Task.isCancelled {
             state = .failed(error.technicalDetails)
+        } catch {
+            // Page quittée pendant la lecture : l'état affiché reste, la page la relit à son retour.
         }
     }
 }
