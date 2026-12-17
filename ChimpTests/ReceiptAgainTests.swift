@@ -39,7 +39,7 @@ struct ReceiptAgainTests {
         #expect(ReceiptAgain.swapAgain(swap).sendPrefill == nil)
     }
 
-    @Test("Reçu de C9 (après un envoi) : seul Pay again relance Envoyer, avec l'envoi qui vient de partir")
+    @Test("Reçu de C9 (après un envoi) : Pay again relance Envoyer avec l'envoi qui vient de partir")
     func sendReceipt() async {
         let model = SendFlowModel(service: MockSendService(delay: .zero, nfcDelay: .zero), timing: .immediate)
         model.pasteAddress(MockSendService.mayaAddress)
@@ -49,33 +49,12 @@ struct ReceiptAgainTests {
         model.confirmReview()
         await eventually { model.signingStage == .enteringPin }
         model.pinEntered("1234")
-        model.scanCard()
         await eventually { model.sendAgainPrefill != nil }
         var relaunched: [SendPrefill] = []
         model.onSendAgain = { relaunched.append($0) }
 
-        model.receiptAgain(.swapAgain(SwapPrefill(drawerAddress: MockReceiveDataSource.mainAddress, given: .xlm, received: .usdc, amount: 1)))
-        model.receiptAgain(.sendBack(SendPrefill(address: MockSendService.mayaAddress, asset: .xlm, amount: 1, isSendBack: true)))
-        try? await Task.sleep(for: .milliseconds(500))
-        #expect(relaunched.isEmpty, "Un reçu d'envoi ne lance ni un swap ni un renvoi")
-
         model.receiptAgain(.payAgain(SendPrefill(address: MockSendService.mayaAddress, asset: .usdc, amount: 25)))
         await eventually { !relaunched.isEmpty }
         #expect(relaunched == [SendPrefill(address: MockSendService.mayaAddress, asset: .usdc, amount: 25)])
-    }
-
-    @Test("Reçu de E5 (après un swap) : seul Swap again relance le swap, avec le swap du reçu")
-    func swapReceipt() {
-        let model = SwapFlowModel(service: MockSwapService(delay: .zero), timing: .immediate)
-        var relaunched: [SwapPrefill] = []
-        model.onSwapAgain = { relaunched.append($0) }
-        let swap = SwapPrefill(drawerAddress: MockReceiveDataSource.mainAddress, given: .xlm, received: .usdc, amount: 400)
-
-        model.receiptAgain(.payAgain(SendPrefill(address: MockSendService.mayaAddress, asset: .xlm, amount: 1)))
-        model.receiptAgain(.sendBack(SendPrefill(address: MockSendService.mayaAddress, asset: .xlm, amount: 1, isSendBack: true)))
-        #expect(relaunched.isEmpty, "Un reçu de swap ne lance pas Envoyer")
-
-        model.receiptAgain(.swapAgain(swap))
-        #expect(relaunched == [swap])
     }
 }

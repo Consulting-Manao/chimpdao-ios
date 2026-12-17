@@ -13,14 +13,20 @@ struct LedgerClockTests {
         return clock
     }
 
-    @Test("F3 : un ledger annoncé bien au-delà de ce que l'horloge permet est refusé (autorisation valable des mois)")
-    func farFutureLedgerRefused() {
+    @Test("F3 : un ledger annoncé bien au-delà de ce que l'horloge permet est refusé (autorisation valable des mois) ; le plafond suit le temps, 4 s par ledger au plus plus une marge d'un jour ; le repère testnet de Config est celui relevé sur la chaîne")
+    func refusals() {
         // Une heure après le repère, le testnet est vers 5 224 200. Le RPC annonce un million de ledgers de plus (~2 mois).
         #expect(throws: LedgerClockError.self) { try clock(at: 3_600).checked(6_224_200) }
+
+        let day: TimeInterval = 86_400
+        #expect(LedgerClock.bound(from: anchor, now: anchor.time.addingTimeInterval(day)) == 5_223_554 + 21_600 + 17_280)
+        // Horloge du téléphone en retard sur le repère : jamais en dessous du repère + la marge.
+        #expect(LedgerClock.bound(from: anchor, now: anchor.time.addingTimeInterval(-day)) == 5_223_554 + 17_280)
+        #expect(ChimpNetworkConfig.testnet.ledgerAnchor == anchor)
     }
 
-    @Test("Un ledger normal est accepté et devient le repère du téléphone ; le plus serré des repères s'applique")
-    func normalLedgerAccepted() throws {
+    @Test("Un ledger normal est accepté et devient le repère du téléphone ; le plus serré des repères s'applique ; sans aucun repère : accepté et gardé")
+    func anchorUpdate() throws {
         let store = MemoryLedgerAnchorStore()
         let clock = clock(at: 3_600, store: store)
         #expect(try clock.checked(5_224_200) == 5_224_200)
@@ -31,26 +37,10 @@ struct LedgerClockTests {
         // Un ledger plus ancien ne recule pas le repère.
         #expect(try clock.checked(5_224_000) == 5_224_000)
         #expect(store.load()?.ledger == 5_224_200)
-    }
 
-    @Test("Le plafond suit le temps : 4 s par ledger au plus, plus une marge d'un jour")
-    func boundFollowsTime() {
-        let day: TimeInterval = 86_400
-        #expect(LedgerClock.bound(from: anchor, now: anchor.time.addingTimeInterval(day)) == 5_223_554 + 21_600 + 17_280)
-        // Horloge du téléphone en retard sur le repère : jamais en dessous du repère + la marge.
-        #expect(LedgerClock.bound(from: anchor, now: anchor.time.addingTimeInterval(-day)) == 5_223_554 + 17_280)
-    }
-
-    @Test("Sans aucun repère : accepté (et gardé comme repère)")
-    func noAnchor() throws {
-        let store = MemoryLedgerAnchorStore()
-        let clock = LedgerClock(anchor: nil, store: store)
-        #expect(try clock.checked(64_140_891) == 64_140_891)
-        #expect(store.load()?.ledger == 64_140_891)
-    }
-
-    @Test("Le repère testnet de Config est celui relevé sur la chaîne")
-    func testnetAnchor() {
-        #expect(ChimpNetworkConfig.testnet.ledgerAnchor == anchor)
+        let blankStore = MemoryLedgerAnchorStore()
+        let blank = LedgerClock(anchor: nil, store: blankStore)
+        #expect(try blank.checked(64_140_891) == 64_140_891)
+        #expect(blankStore.load()?.ledger == 64_140_891)
     }
 }

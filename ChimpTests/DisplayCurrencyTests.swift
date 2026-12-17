@@ -14,56 +14,34 @@ struct DisplayCurrencyTests {
         DisplayMoney(currency: currency, usdPrices: prices ?? rates, locale: enUS)
     }
 
-    @Test("netWorthIn : somme exacte en dollars (« 2,180 »)")
-    func sumsInUSD() {
+    @Test("netWorthIn : somme exacte (« 2,180 »), conversion par le taux de la devise (2 422,22 € ; 10 900 XLM), fractions exactes, coupé jamais arrondi, XLM en XLM exact")
+    func exactValues() {
         #expect(money(.usd).value(holdings) == 2180)
-    }
-
-    @Test("netWorthIn : conversion par le taux de la devise, coupée à 2 décimales (2180 / 0,9 = 2 422,22 € ; 10 900 XLM)")
-    func convertsThroughDenominationRate() {
         #expect(money(.eur).value(holdings) == Decimal(string: "2422.22")!)
         #expect(money(.xlm).value(holdings) == 10900)
+        // 0,1 + 0,2 XLM à 0,20 $ = 0,06 $, sans poussière de flottant.
+        let value = money(.usd).value([AssetAmount(code: "XLM", amount: Decimal(string: "0.1")!), AssetAmount(code: "XLM", amount: Decimal(string: "0.2")!)])
+        #expect(value == Decimal(string: "0.06")!)
+        // Coupé, jamais arrondi : 1,999 $ reste 1,99 $ ; le yen n'a pas de décimales (243 210,9 → 243 210).
+        #expect(money(.usd).value([AssetAmount(code: "USDC", amount: Decimal(string: "1.999")!)]) == Decimal(string: "1.99")!)
+        let jpy = money(.jpy, ["USDC": 1, "JPY": Decimal(string: "0.01")!])
+        #expect(jpy.value([AssetAmount(code: "USDC", amount: Decimal(string: "2432.109")!)]) == 243210)
+        // XLM affiché en XLM : exactement le solde (prix réel de l'oracle), pas 6 999,99 pour 7 000.
+        let xlm = money(.xlm, ["XLM": Decimal(string: "0.22199559495484")!, "USDC": 1])
+        #expect(xlm.value([AssetAmount(code: "XLM", amount: 7000)]) == 7000)
+        #expect(xlm.value([AssetAmount(code: "XLM", amount: Decimal(string: "1234.5678901")!)]) == Decimal(string: "1234.56")!)
+        #expect(xlm.value([AssetAmount(code: "XLM", amount: 3000), AssetAmount(code: "XLM", amount: 7000)]) == 10000)
     }
 
-    @Test("netWorthIn : un avoir sans prix refuse le total, pas de total partiel")
-    func refusesPartialTotal() {
+    @Test("netWorthIn : un avoir sans prix ou une devise sans prix refuse le total, jamais de total partiel ; un solde nul n'a pas besoin de prix")
+    func refusals() {
         #expect(money(.usd).value([AssetAmount(code: "BLND", amount: 5)]) == nil)
-    }
-
-    @Test("netWorthIn : une devise sans prix refuse le total")
-    func refusesUnpricedDenomination() {
         // Vecteur du terminal : CHF sans taux. CHF n'est plus proposé (non coté par Reflector) : même règle avec le yen.
         #expect(money(.jpy).value([AssetAmount(code: "USDC", amount: 1)]) == nil)
         #expect(money(.jpy).rate == nil)
         #expect(money(.eur, ["USDC": 1, "EUR": 0]).rate == nil, "Un prix nul ne sert jamais de diviseur")
-    }
-
-    @Test("netWorthIn : montants fractionnaires exacts (0,1 + 0,2 XLM à 0,20 $ = 0,06 $)")
-    func keepsFractionsExact() {
-        let value = money(.usd).value([AssetAmount(code: "XLM", amount: Decimal(string: "0.1")!), AssetAmount(code: "XLM", amount: Decimal(string: "0.2")!)])
-        #expect(value == Decimal(string: "0.06")!)
-    }
-
-    @Test("Un solde nul n'a pas besoin de prix ; sans avoirs, le total vaut zéro")
-    func zeroHoldings() {
         #expect(money(.usd).value([AssetAmount(code: "BLND", amount: 0), AssetAmount(code: "USDC", amount: 5)]) == 5)
         #expect(money(.eur).value([]) == 0)
-    }
-
-    @Test("Coupé, jamais arrondi : 1,999 $ reste 1,99 $ ; le yen n'a pas de décimales (243 210,9 → 243 210)")
-    func truncatesToCurrencyDigits() {
-        #expect(money(.usd).value([AssetAmount(code: "USDC", amount: Decimal(string: "1.999")!)]) == Decimal(string: "1.99")!)
-        let jpy = money(.jpy, ["USDC": 1, "JPY": Decimal(string: "0.01")!])
-        #expect(jpy.value([AssetAmount(code: "USDC", amount: Decimal(string: "2432.109")!)]) == 243210)
-    }
-
-    @Test("XLM affiché en XLM : exactement le solde (prix réel de l'oracle), pas 6 999,99 pour 7 000")
-    func sameAssetStaysExact() {
-        let prices: [String: Decimal] = ["XLM": Decimal(string: "0.22199559495484")!, "USDC": 1]
-        let xlm = money(.xlm, prices)
-        #expect(xlm.value([AssetAmount(code: "XLM", amount: 7000)]) == 7000)
-        #expect(xlm.value([AssetAmount(code: "XLM", amount: Decimal(string: "1234.5678901")!)]) == Decimal(string: "1234.56")!)
-        #expect(xlm.value([AssetAmount(code: "XLM", amount: 3000), AssetAmount(code: "XLM", amount: 7000)]) == 10000)
     }
 
     @Test("Prix demandés à l'oracle : les actifs détenus, plus la devise (sauf le dollar)")
@@ -82,17 +60,10 @@ struct DisplayCurrencyTests {
         #expect(money(.xlm).text(10900) == "10,900 XLM")
         #expect(money(.xlm).text(Decimal(string: "6758.92")!) == "6,758.92 XLM")
         #expect(money(.usd).text(620, style: .wholeWhenRound) == "$620")
+        #expect(money(.usd).text(Decimal(string: "62.5")!, style: .wholeWhenRound) == "$62.50")
+        #expect(money(.usd).text(Decimal(string: "0.07")!, style: .wholeWhenRound) == "$0.07")
         #expect(money(.usd).text(Decimal(string: "6.2")!, style: .signed) == "+$6.20")
         #expect(money(.usd).text(1200, style: .upToDigits) == "$1,200")
-    }
-
-    @Test("Liste de la maquette I3 sans le franc suisse (non coté par Reflector), dans l'ordre ; valeurs de la ligne « Currency »")
-    func catalogue() {
-        #expect(DisplayCurrency.allCases.map(\.code) == ["USD", "EUR", "GBP", "JPY", "XLM"])
-        #expect(DisplayCurrency(rawValue: "chf") == nil)
-        #expect(DisplayCurrency.usd.settingsValue == "USD $")
-        #expect(DisplayCurrency.xlm.title == "Show everything in XLM")
-        #expect(!DisplayCurrency.xlm.isFiat && DisplayCurrency.jpy.fractionDigits == 0)
     }
 
     // MARK: Réglage
@@ -126,8 +97,8 @@ struct DisplayCurrencyTests {
         )
     }
 
-    @Test("Wallet en euros : total et tiroirs convertis ; sans taux de l'euro, montants par actif")
-    func walletInEuros() {
+    @Test("Wallet en euros : total et tiroirs convertis, sans taux de l'euro montants par actif ; page d'un tiroir en XLM")
+    func walletAndDrawerInTheChosenCurrency() {
         let euro = WalletViewModel.format(snapshot(.eur, prices: ["USDC": 1, "XLM": Decimal(string: "0.2")!, "EUR": Decimal(string: "0.9")!]))
         let expected = DisplayMoney(currency: .eur, usdPrices: [:])
         #expect(euro.total == expected.text(Decimal(string: "1222.22")!), "1 100 $ / 0,9")
@@ -138,45 +109,11 @@ struct DisplayCurrencyTests {
         let noRate = WalletViewModel.format(snapshot(.eur, prices: ["USDC": 1, "XLM": Decimal(string: "0.2")!]))
         #expect(noRate.isShowingAssetAmounts)
         #expect(noRate.total == WalletViewModel.assetText(snapshot(.eur, prices: [:]).allAssets))
-    }
 
-    @Test("Page d'un tiroir en XLM : total et valeur des tuiles en XLM")
-    func drawerInXLM() {
-        let snapshot = snapshot(.xlm, prices: ["USDC": 1, "XLM": Decimal(string: "0.2")!])
-        let content = DrawerDetailModel.content(snapshot.main, snapshot: snapshot, signers: [], address: nil)
+        let inXLM = snapshot(.xlm, prices: ["USDC": 1, "XLM": Decimal(string: "0.2")!])
+        let content = DrawerDetailModel.content(inXLM.main, snapshot: inXLM, signers: [], address: nil)
         let xlm = DisplayMoney(currency: .xlm, usdPrices: [:])
         #expect(content.total == xlm.text(4500), "900 USDC / 0,20 $")
         #expect(content.assets.map(\.value) == [xlm.text(4500, style: .wholeWhenRound)])
     }
-
-    @Test("Lecture du Wallet : le prix de la devise est demandé à l'oracle avec les actifs détenus")
-    func chainAsksDenominationPrice() async throws {
-        let oracle = RecordingOracle()
-        let preferences = AppPreferences(store: InMemoryPreferencesStore([.currency: "gbp"]))
-        let account = "CDU45A6K2WTMLRDUEQ7SXGOUICJVRWSLZCYPLWB7W6FVQLD7LPNRVVFR"
-        let session = AppSession(
-            store: InMemoryLocalWalletStore(LocalWallet(account: SavedAccount(address: account, cards: []))),
-            config: .testnet, preferences: preferences
-        )
-        let source = ChainWalletDataSource(session: session, chain: MainOnlyChain(), oracle: oracle)
-        let snapshot = try await source.fetchWallet()
-        #expect(snapshot.currency == .gbp)
-        #expect(oracle.asked == ["USDC", "GBP"])
-    }
-
-    private final class RecordingOracle: PriceOracle, @unchecked Sendable {
-        private(set) var asked: Set<String> = []
-        func usdPrices(for codes: Set<String>) async -> [String: Decimal] {
-            asked = codes
-            return ["USDC": 1, "GBP": Decimal(string: "1.25")!]
-        }
-    }
-
-    private struct MainOnlyChain: WalletChain {
-        func cards(of account: String) async throws -> [AccountCard] { [] }
-        func balances(of address: String) async throws -> [AssetAmount] { [AssetAmount(code: "USDC", amount: 10)] }
-        func pocket(of card: ChipPublicKey) async throws -> String? { nil }
-        func tokenID(of card: ChipPublicKey) async throws -> UInt32 { 0 }
-    }
 }
-

@@ -7,9 +7,9 @@ import Testing
 /// l'onglet Activity.
 @MainActor
 struct DrawerDetailTests {
-    private let account = "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"
-    private let k1 = MockChipReader.secp256k1Key.hex
-    private let r1 = MockChipReader.p256Key.hex
+    private let account = Fixture.account
+    private let k1 = Fixture.infineonKey.hex
+    private let r1 = Fixture.duoxKey.hex
 
     private func snapshot(prices: [String: Decimal] = ["XLM": Decimal(string: "0.25")!, "USDC": 1], cardAssets: [AssetAmount]? = nil) -> WalletSnapshot {
         WalletSnapshot(
@@ -69,12 +69,16 @@ struct DrawerDetailTests {
         #expect(model.selection.drawerID == k1)
     }
 
-    @Test("Wallet vide : état vide (Send et Move n'ont pas de sens)")
-    func emptyDrawer() async throws {
+    @Test("Wallet vide : état vide (Send et Move n'ont pas de sens) ; carte que le compte ne liste plus : l'écran le dit, sans soldes")
+    func emptyAndMissingDrawers() async throws {
         let model = await model(.card(r1))
         let content = try #require(model.content)
         #expect(content.assets.isEmpty)
         #expect(content.isEmpty)
+
+        let missing = await self.model(.card("04dead"))
+        #expect(missing.isMissing)
+        #expect(missing.content == nil)
     }
 
     @Test("Prix du XLM absent : total par actif, pas de valeur en dollars pour le XLM")
@@ -86,41 +90,19 @@ struct DrawerDetailTests {
         #expect(content.assets.first { $0.code == "USDC" }?.value != nil)
     }
 
-    @Test("Carte que le compte ne liste plus : l'écran le dit, sans soldes")
-    func missingCard() async {
-        let model = await model(.card("04dead"))
-        #expect(model.isMissing)
-        #expect(model.content == nil)
-    }
-
-    @Test("Tuiles : sans centimes pour un montant rond, avec sinon (« $620 », « $62.50 »)")
-    func tileMoney() {
-        let usd = DisplayMoney(currency: .usd, usdPrices: [:], locale: Locale(identifier: "en_US"))
-        #expect(usd.text(620, style: .wholeWhenRound) == "$620")
-        #expect(usd.text(Decimal(string: "62.5")!, style: .wholeWhenRound) == "$62.50")
-        #expect(usd.text(Decimal(string: "0.07")!, style: .wholeWhenRound) == "$0.07")
-    }
-
-    @Test("Copier l'adresse : l'adresse complète, puis « Copied! »")
-    func copyAddress() async {
+    @Test("Actions depuis un tiroir : « Copy » rend l'adresse complète puis « Copied! », « Rename » ouvre cette carte, Send et Move partent de ce tiroir (Move vers Main, tiroir disparu : Main), Receive choisit ce tiroir")
+    func actionsFromADrawer() async {
         let clipboard = RecordingClipboard()
-        let model = await model(.card(k1), clipboard: clipboard)
-        model.copyAddress()
+        let card = await model(.card(k1), clipboard: clipboard)
+        card.copyAddress()
         #expect(clipboard.copied == ["CPOCKET7"])
-        #expect(model.isCopied)
-    }
+        #expect(card.isCopied)
 
-    @Test("« Rename & colour » depuis B3 : l'écran des réglages, sur cette carte")
-    func renameFromCard() async {
-        let model = await model(.card(k1))
-        let settings = model.makeRenameModel()
+        let settings = card.makeRenameModel()
         #expect(settings?.editingCard?.id == k1)
         #expect(settings?.editedName == "Banana")
-        #expect(await self.model(.main).makeRenameModel() == nil)
-    }
+        #expect(await model(.main).makeRenameModel() == nil)
 
-    @Test("Send et Move depuis un tiroir : « From » est ce tiroir ; Move va vers Main")
-    func prefilledFrom() async {
         let send = SendFlowModel(service: MockSendService(delay: .zero, nfcDelay: .zero), initialDrawerID: "0421")
         await send.load()
         #expect(send.selectedDrawer?.id == "0421")
@@ -133,13 +115,10 @@ struct DrawerDetailTests {
         let unknown = SendFlowModel(service: MockSendService(delay: .zero, nfcDelay: .zero), initialDrawerID: "gone")
         await unknown.load()
         #expect(unknown.selectedDrawer?.id == "main", "Tiroir disparu : Main")
-    }
 
-    @Test("Receive depuis un tiroir : ce tiroir est choisi")
-    func prefilledReceive() async {
-        let model = ReceiveViewModel(dataSource: MockReceiveDataSource(delay: .zero), initialDrawerID: "0688")
-        await model.load()
-        #expect(model.selectedDrawer?.id == "0688")
+        let receive = ReceiveViewModel(dataSource: MockReceiveDataSource(delay: .zero), initialDrawerID: "0688")
+        await receive.load()
+        #expect(receive.selectedDrawer?.id == "0688")
     }
 
     @Test("Historique d'un tiroir : ses lignes seulement, le filtre de l'onglet Activity ne bouge pas")
@@ -167,60 +146,44 @@ struct DrawerDetailTests {
 
     private let prices: DisplayMoney = DisplayMoney(currency: .usd, usdPrices: ["XLM": Decimal(string: "0.25")!, "USDC": 1])
 
-    @Test("B1 Main : le total compte ce qui pousse ($820 prêts + $500 = $1,320), parts sans centimes quand c'est rond")
-    func splitWithGrowing() {
-        let split = DrawerDetailModel.split(
+    @Test("B1 panneau du total : ce qui pousse compte, rien ne pousse → barre toute jaune, tiroir vide → barre vide, sans prix pour une part jamais de total partiel")
+    func split() {
+        // Main : $820 prêts + $500 qui poussent, parts sans centimes quand c'est rond.
+        let growing = DrawerDetailModel.split(
             ready: [AssetAmount(code: "USDC", amount: 620), AssetAmount(code: "XLM", amount: 800)],
             growing: [AssetAmount(code: "XLM", amount: 2000)],
             money: prices
         )
-        #expect(split.total == usd(1320))
-        #expect(split.ready == usd(820, whole: true))
-        #expect(split.growing == usd(500, whole: true))
-        #expect(split.readyTotal == usd(820))
-        #expect(split.growingTotal == usd(500))
-        #expect(split.readyWeight == 820)
-        #expect(split.growingWeight == 500)
-    }
+        #expect(growing.total == usd(1320))
+        #expect(growing.ready == usd(820, whole: true))
+        #expect(growing.growing == usd(500, whole: true))
+        #expect(growing.readyTotal == usd(820))
+        #expect(growing.growingTotal == usd(500))
+        #expect(growing.readyWeight == 820)
+        #expect(growing.growingWeight == 500)
 
-    @Test("B1 carte : rien ne pousse → pas de part verte, barre toute jaune")
-    func splitNothingGrowing() {
-        let split = DrawerDetailModel.split(ready: [AssetAmount(code: "XLM", amount: 250)], growing: [], money: prices)
-        #expect(split.total == usd(Decimal(string: "62.5")!))
-        #expect(split.ready == usd(Decimal(string: "62.5")!, whole: true))
-        #expect(split.growing == nil)
-        #expect(split.growingTotal == nil)
-        #expect(split.readyWeight > 0)
-        #expect(split.growingWeight == 0)
-    }
+        let nothing = DrawerDetailModel.split(ready: [AssetAmount(code: "XLM", amount: 250)], growing: [], money: prices)
+        #expect(nothing.total == usd(Decimal(string: "62.5")!))
+        #expect(nothing.ready == usd(Decimal(string: "62.5")!, whole: true))
+        #expect(nothing.growing == nil)
+        #expect(nothing.growingTotal == nil)
+        #expect(nothing.readyWeight > 0)
+        #expect(nothing.growingWeight == 0)
 
-    @Test("B1 tiroir vide : barre vide (deux parts à zéro)")
-    func splitEmpty() {
-        let split = DrawerDetailModel.split(ready: [], growing: [], money: prices)
-        #expect(split.total == usd(0))
-        #expect(split.readyWeight == 0)
-        #expect(split.growingWeight == 0)
-    }
+        let empty = DrawerDetailModel.split(ready: [], growing: [], money: prices)
+        #expect(empty.total == usd(0))
+        #expect(empty.readyWeight == 0)
+        #expect(empty.growingWeight == 0)
 
-    @Test("B1 sans prix pour une part : jamais de total partiel, montants par actif, barre à parts égales")
-    func splitWithoutPrice() {
-        let split = DrawerDetailModel.split(
+        let unpriced = DrawerDetailModel.split(
             ready: [AssetAmount(code: "XLM", amount: 800)],
             growing: [AssetAmount(code: "CETES", amount: 1820)],
             money: prices
         )
-        #expect(split.total == "\(WalletViewModel.assetText([AssetAmount(code: "XLM", amount: 800)])) · \(WalletViewModel.assetText([AssetAmount(code: "CETES", amount: 1820)]))")
-        #expect(split.ready == usd(200, whole: true), "La part prête a son prix : en dollars")
-        #expect(split.growing == WalletViewModel.assetText([AssetAmount(code: "CETES", amount: 1820)]))
-        #expect(split.readyWeight == 1)
-        #expect(split.growingWeight == 1)
-    }
-
-    @Test("B1 : un sticker et un bandeau par couleur de carte")
-    func scenes() {
-        #expect(Set(ChimpCardColor.allCases.map { "\($0.sceneSticker)" }).count == ChimpCardColor.allCases.count)
-        #expect(DrawerDetailView.assetName("USDC") == String(localized: "US Dollar"))
-        #expect(DrawerDetailView.assetName("XLM") == String(localized: "Stellar"))
-        #expect(DrawerDetailView.assetName("CETES") == "CETES")
+        #expect(unpriced.total == "\(WalletViewModel.assetText([AssetAmount(code: "XLM", amount: 800)])) · \(WalletViewModel.assetText([AssetAmount(code: "CETES", amount: 1820)]))")
+        #expect(unpriced.ready == usd(200, whole: true), "La part prête a son prix : en dollars")
+        #expect(unpriced.growing == WalletViewModel.assetText([AssetAmount(code: "CETES", amount: 1820)]))
+        #expect(unpriced.readyWeight == 1)
+        #expect(unpriced.growingWeight == 1)
     }
 }

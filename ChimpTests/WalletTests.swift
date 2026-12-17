@@ -10,8 +10,8 @@ struct WalletTests {
     private static let cardKey = try! ChipPublicKey(hex:
         "049c8b29c76710018ed080005d7219800fb5fdc6d60c241a720a019545780def86c60bd495b97fc35aa3b144cf5f3bdda514cf9579eac3b426ee02e17797255beb"
     )
-    private static let otherKey = MockChipReader.secp256k1Key
-    private static let account = "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"
+    private static let otherKey = Fixture.infineonKey
+    private static let account = Fixture.account
     private static let pocket = "CCGYGX2HBP464WZWXHHFOMS25CMIBKH3PUKOKRESOM3Z2W4UJRLLJ72Q"
 
     private func decode(_ base64: String) throws -> SCValXDR {
@@ -22,50 +22,18 @@ struct WalletTests {
         Data(try XDREncoder.encode(value)).base64EncodedString()
     }
 
-    // MARK: Prix (netWorthIn, prices.test.ts)
+    // MARK: Prix (prices.test.ts ; les totaux sont dans `DisplayCurrencyTests`)
 
-    @Test("Total en dollars exact : 9 900 XLM à 0,20 $ + 100 XRP à 2 $ = 2 180 $")
-    func netWorthSums() {
-        let prices: [String: Decimal] = ["XLM": Decimal(string: "0.2")!, "XRP": 2, "USDC": 1]
-        #expect(NetWorth.usd([("XLM", 9900), ("XRP", 100)], prices: prices) == 2180)
-    }
-
-    @Test("Pas de poussière de flottant : 0,1 + 0,2 XLM à 0,20 $ = 0,06 $")
-    func netWorthExact() {
-        let prices: [String: Decimal] = ["XLM": Decimal(string: "0.2")!]
-        #expect(NetWorth.usd([("XLM", Decimal(string: "0.1")!), ("XLM", Decimal(string: "0.2")!)], prices: prices) == Decimal(string: "0.06")!)
-    }
-
-    @Test("Un avoir sans prix : pas de total partiel")
-    func netWorthRefusesPartial() {
-        #expect(NetWorth.usd([("BLND", 5)], prices: ["USDC": 1]) == nil)
-        #expect(NetWorth.usd([("USDC", 1), ("XLM", 3)], prices: ["USDC": 1]) == nil)
-    }
-
-    @Test("Un solde nul n'a pas besoin de prix ; le total est tronqué au centime, jamais arrondi")
-    func netWorthTruncates() {
-        #expect(NetWorth.usd([("XLM", 0), ("USDC", 5)], prices: ["USDC": 1]) == 5)
-        // 3 XLM à 0,23101338614133 $ = 0,69304… $ → 0,69 $ ; 0,999 USDC → 0,99 $.
-        #expect(NetWorth.usd([("XLM", 3)], prices: ["XLM": Decimal(string: "0.23101338614133")!]) == Decimal(string: "0.69")!)
-        #expect(NetWorth.usd([("USDC", Decimal(string: "0.999")!)], prices: ["USDC": 1]) == Decimal(string: "0.99")!)
-    }
-
-    @Test("Oracle : argument `Asset::Other(XLM)` identique au SDK JS")
-    func oracleArgument() throws {
+    @Test("Oracle : argument `Asset::Other(XLM)` identique au SDK JS ; `PriceData` décodé à 14 décimales, `None` ou prix nul → pas de prix ; stablecoins à 1 $ sans aucune lecture réseau")
+    @MainActor func oracle() async throws {
         #expect(try base64(ReflectorPriceOracle.assetArgument("XLM")) == "AAAAEAAAAAEAAAACAAAADwAAAAVPdGhlcgAAAAAAAA8AAAADWExNAA==")
-    }
 
-    @Test("Oracle : `PriceData` décodé à 14 décimales ; `None` ou prix nul → pas de prix")
-    func oraclePriceDecoding() throws {
         let priceData = try decode("AAAAEQAAAAEAAAACAAAADwAAAAVwcmljZQAAAAAAAAoAAAAAAAAAAAAAFQKzFPl1AAAADwAAAAl0aW1lc3RhbXAAAAAAAAAFAAAAAGqxO4A=")
         #expect(ReflectorPriceOracle.price(from: priceData, decimals: 14) == Decimal(string: "0.23101338614133")!)
         #expect(ReflectorPriceOracle.price(from: .void, decimals: 14) == nil)
         let zero = SCValXDR.map([SCMapEntryXDR(key: .symbol("price"), val: .i128(Int128PartsXDR(hi: 0, lo: 0)))])
         #expect(ReflectorPriceOracle.price(from: zero, decimals: 14) == nil)
-    }
 
-    @Test("Oracle : stablecoins à 1 $ sans aucune lecture réseau")
-    @MainActor func oracleStables() async {
         // Adresse RPC invalide : un appel réseau échouerait, la réponse prouve qu'il n'y en a pas eu.
         let config = PriceOracleConfig(
             rpc: URL(string: "https://invalid.invalid")!, passphrase: "", cexFeed: "", fxFeed: "",
@@ -77,7 +45,7 @@ struct WalletTests {
 
     // MARK: cards() (readAccountCards)
 
-    @Test("`cards()` : Vec<CardSigner> du SDK JS décodé (clé et courbe)")
+    @Test("`cards()` : Vec<CardSigner> du SDK JS décodé (clé et courbe, P-256 aussi) ; courbe inconnue ou clé mal formée → erreur, jamais une liste raccourcie")
     func decodeCards() throws {
         let raw = try decode("AAAAEAAAAAEAAAABAAAAEQAAAAEAAAACAAAADwAAAAVjdXJ2ZQAAAAAAABAAAAABAAAAAQAAAA8AAAAJU2VjcDI1NmsxAAAAAAAADwAAAANrZXkAAAAADQAAAEEEnIspx2cQAY7QgABdchmAD7X9xtYMJBpyCgGVRXgN74bGC9SVuX/DWqOxRM9fO92lFM+VeerDtCbuAuF3lyVb6wAAAA==")
         let cards = try ChimpAccountClient.decodeCards(raw)
@@ -85,12 +53,9 @@ struct WalletTests {
         #expect(cards.first?.publicKey == Self.cardKey)
         #expect(cards.first?.curve == .secp256k1)
         // Aller-retour avec l'encodage du constructeur (déjà vérifié contre le terminal), pour P-256 aussi.
-        let r1 = ChipAuthEncoding.cardSigner(publicKey: MockChipReader.p256Key, curve: .p256)
+        let r1 = ChipAuthEncoding.cardSigner(publicKey: Fixture.duoxKey, curve: .p256)
         #expect(try ChimpAccountClient.decodeCards(.vec([r1])).first?.curve == .p256)
-    }
 
-    @Test("`cards()` : courbe inconnue ou clé mal formée → erreur, jamais une liste raccourcie")
-    func decodeCardsRejects() {
         let unknown = SCValXDR.map([
             SCMapEntryXDR(key: .symbol("curve"), val: .vec([.symbol("Ed25519")])),
             SCMapEntryXDR(key: .symbol("key"), val: .bytes(Self.cardKey.bytes)),
@@ -145,11 +110,56 @@ struct WalletTests {
         // Prix demandés seulement pour les actifs détenus.
         #expect(oracle.requested == [["XLM", "USDC"]])
         #expect(snapshot.usdPrices["XLM"] == Decimal(string: "0.25")!)
+
+        // Numéro illisible → « ···· » ; carte sans Pocket → aucun solde ; tout à zéro → aucun prix à demander.
+        let bare = FakeWalletChain()
+        bare.members = [Self.otherKey]
+        bare.balances = [Self.account: [AssetAmount(code: "XLM", amount: 0), AssetAmount(code: "USDC", amount: 0)]]
+        let bareOracle = FakeOracle(prices: [:])
+        let bareSnapshot = try await ChainWalletDataSource(session: session(cards: []), chain: bare, oracle: bareOracle).fetchWallet()
+        #expect(bareSnapshot.cards.first?.number == "····")
+        #expect(bareSnapshot.cards.first?.assets == [])
+        #expect(bareOracle.requested.isEmpty)
+
+        // Les cartes du compte deviennent des indices « carte → compte », sans réécrire s'ils existent.
+        let hinted = FakeWalletChain()
+        hinted.members = [Self.cardKey]
+        hinted.balances = [
+            Self.account: [AssetAmount(code: "XLM", amount: 0)],
+            Self.pocket: [AssetAmount(code: "XLM", amount: 0)],
+        ]
+        var stored = LocalWallet()
+        stored.account = SavedAccount(address: Self.account, cards: [Self.savedCard])
+        let store = InMemoryLocalWalletStore(stored)
+        let hintedSession = AppSession(store: store, config: .testnet)
+        let hintedSource = ChainWalletDataSource(session: hintedSession, chain: hinted, oracle: FakeOracle(prices: [:]))
+        _ = try await hintedSource.fetchWallet()
+        #expect(hintedSession.wallet.hint(for: Self.cardKey) == Self.account)
+        let saves = store.saveCount
+        _ = try await hintedSource.fetchWallet()
+        #expect(store.saveCount == saves)
+
+        // La devise choisie est lue avec les actifs détenus : le prix de la livre est demandé à l'oracle.
+        let gbpOracle = FakeOracle(prices: ["USDC": 1, "GBP": Decimal(string: "1.25")!])
+        let gbpChain = FakeWalletChain()
+        gbpChain.balances = [Self.account: [AssetAmount(code: "USDC", amount: 10)]]
+        let gbpSession = AppSession(
+            store: InMemoryLocalWalletStore(LocalWallet(account: SavedAccount(address: Self.account, cards: []))),
+            config: .testnet, preferences: AppPreferences(store: InMemoryPreferencesStore([.currency: "gbp"]))
+        )
+        let gbp = try await ChainWalletDataSource(session: gbpSession, chain: gbpChain, oracle: gbpOracle).fetchWallet()
+        #expect(gbp.currency == .gbp)
+        #expect(gbpOracle.requested == [["USDC", "GBP"]])
+
+        // Pas de compte sur le téléphone : erreur.
+        let empty = AppSession(store: InMemoryLocalWalletStore(), config: .testnet)
+        let noAccount = ChainWalletDataSource(session: empty, chain: FakeWalletChain(), oracle: FakeOracle(prices: [:]))
+        await #expect(throws: ChainWalletDataSource.ReadError.self) { try await noAccount.fetchWallet() }
     }
 
     // MARK: Revue de sécurité F2 (2026-10-16)
 
-    private static let attackerPocket = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+    private static let attackerPocket = Fixture.xlmSAC
 
     @Test("F2 : la Pocket de la carte n°7 est bien l'adresse prédite (factory + sha256(clé)) sur testnet")
     func realPocketMatchesPrediction() throws {
@@ -189,66 +199,16 @@ struct WalletTests {
         await #expect(throws: (any Error).self) { try await LocalReceiveDataSource(session: session(cards: [tampered]), chain: chain).fetchReceiveOptions() }
     }
 
-    @Test("Wallet : numéro illisible → « ···· » ; carte sans Pocket → aucun solde")
-    @MainActor func unknownNumberAndNoPocket() async throws {
-        let chain = FakeWalletChain()
-        chain.members = [Self.otherKey]
-        chain.balances = [Self.account: [AssetAmount(code: "XLM", amount: 0), AssetAmount(code: "USDC", amount: 0)]]
-        let oracle = FakeOracle(prices: [:])
-        let snapshot = try await ChainWalletDataSource(session: session(cards: []), chain: chain, oracle: oracle).fetchWallet()
-        #expect(snapshot.cards.first?.number == "····")
-        #expect(snapshot.cards.first?.assets == [])
-        // Tout est à zéro : aucun prix à demander.
-        #expect(oracle.requested.isEmpty)
-    }
-
-    @Test("Wallet : un solde illisible fait échouer la lecture (jamais « zéro »), pour garder les soldes précédents")
+    @Test("Wallet : un solde illisible fait échouer la lecture (jamais « zéro »), pour garder les soldes précédents ; le prénom reste affiché")
     @MainActor func balanceFailureThrows() async {
         let chain = FakeWalletChain()
         chain.members = [Self.cardKey]
         chain.balances = [Self.account: [AssetAmount(code: "XLM", amount: 1)]]
         // Pas de solde pour la Pocket : le faux lève une erreur.
-        let source = ChainWalletDataSource(session: session(cards: [Self.savedCard]), chain: chain, oracle: FakeOracle(prices: [:]))
+        let source = ChainWalletDataSource(session: session(cards: [Self.savedCard], firstName: "Barth"), chain: chain, oracle: FakeOracle(prices: [:]))
         await #expect(throws: (any Error).self) { try await source.fetchWallet() }
-    }
 
-    @Test("Wallet : les cartes du compte deviennent des indices « carte → compte » (sans réécrire s'ils existent)")
-    @MainActor func remembersHints() async throws {
-        let chain = FakeWalletChain()
-        chain.members = [Self.cardKey]
-        chain.balances = [
-            Self.account: [AssetAmount(code: "XLM", amount: 0)],
-            Self.pocket: [AssetAmount(code: "XLM", amount: 0)],
-        ]
-        let store = InMemoryLocalWalletStore({
-            var wallet = LocalWallet()
-            wallet.account = SavedAccount(address: Self.account, cards: [Self.savedCard])
-            return wallet
-        }())
-        let session = AppSession(store: store, config: .testnet)
-        let source = ChainWalletDataSource(session: session, chain: chain, oracle: FakeOracle(prices: [:]))
-        _ = try await source.fetchWallet()
-        #expect(session.wallet.hint(for: Self.cardKey) == Self.account)
-        let saves = store.saveCount
-        _ = try await source.fetchWallet()
-        #expect(store.saveCount == saves)
-    }
-
-    @Test("Wallet : pas de compte sur le téléphone → erreur")
-    @MainActor func noAccount() async {
-        let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet)
-        let source = ChainWalletDataSource(session: session, chain: FakeWalletChain(), oracle: FakeOracle(prices: [:]))
-        await #expect(throws: ChainWalletDataSource.ReadError.self) { try await source.fetchWallet() }
-    }
-
-    @Test("Prénom : lu sur le téléphone, affiché même si le premier chargement échoue")
-    @MainActor func firstNameWithoutNetwork() async {
-        let chain = FakeWalletChain()
-        chain.members = [Self.cardKey]
-        // Aucun solde : la lecture échoue.
-        let model = WalletViewModel(dataSource: ChainWalletDataSource(
-            session: session(cards: [Self.savedCard], firstName: "Barth"), chain: chain, oracle: FakeOracle(prices: [:])
-        ))
+        let model = WalletViewModel(dataSource: source)
         #expect(model.firstName == "Barth")
         await model.refresh()
         #expect(model.phase == .failed)
@@ -266,37 +226,31 @@ struct WalletTests {
         )
     }
 
-    @Test("Affichage : tout est en dollars quand chaque actif détenu a un prix")
-    @MainActor func formatsDollars() {
-        let content = WalletViewModel.format(snapshot(prices: ["XLM": Decimal(string: "0.2")!, "USDC": 1]))
+    @Test("Affichage : tout en dollars quand chaque actif détenu a un prix ; sans prix du XLM, montants par actif là où il y a du XLM ; tout à zéro, solde nul")
+    @MainActor func formats() {
+        let dollars = WalletViewModel.format(snapshot(prices: ["XLM": Decimal(string: "0.2")!, "USDC": 1]))
         let currency = Decimal.FormatStyle.Currency(code: "USD").presentation(.narrow)
-        #expect(content.total == Decimal(245).formatted(currency))
-        #expect(content.mainAmount == Decimal(220).formatted(currency))
-        #expect(content.cards.first?.amount == Decimal(25).formatted(currency))
-        #expect(content.cards.first?.number == "0007")
-        #expect(!content.isShowingAssetAmounts)
-        #expect(content.weeklyChange != nil)
-    }
+        #expect(dollars.total == Decimal(245).formatted(currency))
+        #expect(dollars.mainAmount == Decimal(220).formatted(currency))
+        #expect(dollars.cards.first?.amount == Decimal(25).formatted(currency))
+        #expect(dollars.cards.first?.number == "0007")
+        #expect(!dollars.isShowingAssetAmounts)
+        #expect(dollars.weeklyChange != nil)
 
-    @Test("Affichage : prix du XLM absent → montants par actif là où il y a du XLM, dollars ailleurs")
-    @MainActor func formatsAssetAmounts() {
-        let content = WalletViewModel.format(snapshot(prices: ["USDC": 1]))
+        let mixed = WalletViewModel.format(snapshot(prices: ["USDC": 1]))
         let number = { (value: Decimal) in value.formatted(.number.precision(.fractionLength(0...2))) }
-        #expect(content.isShowingAssetAmounts)
-        #expect(content.total == "\(number(1000)) XLM · \(number(45)) USDC")
-        #expect(content.mainAmount == "\(number(1000)) XLM · \(number(20)) USDC")
-        #expect(content.cards.first?.amount == Decimal(25).formatted(Decimal.FormatStyle.Currency(code: "USD").presentation(.narrow)))
-        #expect(content.weeklyChange == nil)
-    }
+        #expect(mixed.isShowingAssetAmounts)
+        #expect(mixed.total == "\(number(1000)) XLM · \(number(45)) USDC")
+        #expect(mixed.mainAmount == "\(number(1000)) XLM · \(number(20)) USDC")
+        #expect(mixed.cards.first?.amount == Decimal(25).formatted(currency))
+        #expect(mixed.weeklyChange == nil)
 
-    @Test("Affichage : tout à zéro → solde nul, sans prix")
-    @MainActor func formatsZero() {
         var empty = snapshot(prices: [:])
         empty.main.assets = [AssetAmount(code: "XLM", amount: 0)]
         empty.cards[0].assets = []
-        let content = WalletViewModel.format(empty)
-        #expect(content.isZeroBalance)
-        #expect(!content.isShowingAssetAmounts)
+        let zero = WalletViewModel.format(empty)
+        #expect(zero.isZeroBalance)
+        #expect(!zero.isShowingAssetAmounts)
     }
 
     // MARK: Ce qui pousse (2026-12-15)
@@ -405,8 +359,12 @@ struct WalletTests {
 
     // MARK: Soldes gardés et l'œil (2026-11-04)
 
-    @Test("Lancement : les derniers soldes gardés s'affichent tout de suite, puis ceux de la chaîne les remplacent")
+    @Test("Lancement : sans soldes gardés un squelette ; avec, les derniers soldes s'affichent tout de suite puis ceux de la chaîne les remplacent ; le fichier est relu tel quel, effacé avec le reste")
     @MainActor func storedBalancesShowFirst() async throws {
+        let fresh = WalletViewModel(dataSource: MockWalletDataSource())
+        #expect(fresh.phase == .loading)
+        #expect(fresh.content == nil)
+
         let session = session(cards: [Self.savedCard])
         var old = snapshot(prices: ["XLM": Decimal(string: "0.2")!, "USDC": 1])
         old.cards = []
@@ -418,29 +376,37 @@ struct WalletTests {
             Self.pocket: [AssetAmount(code: "USDC", amount: 25)],
         ]
         // Le Wallet lit aussi Grow (rien n'y pousse ici) : sans positions, une lecture n'est pas gardée.
-        let source = SlowSource(ChainWalletDataSource(
+        let gate = ReadGate()
+        let source = GatedSource(ChainWalletDataSource(
             session: session, chain: chain, oracle: FakeOracle(prices: ["XLM": 1, "USDC": 1]), positions: { GrowPositions(read: [:], isComplete: true) }
-        ))
+        ), gate: gate)
         let model = WalletViewModel(dataSource: source)
         let loading = Task { await model.loadIfNeeded() }
-        for _ in 0..<100 where model.content == nil { try? await Task.sleep(for: .milliseconds(5)) }
+        await eventually { model.content != nil }
         #expect(model.phase == .loaded, "Pas de squelette : les soldes du téléphone d'abord")
         #expect(model.content == WalletViewModel.format(old))
         #expect(model.isUpdatingStoredData)
+        gate.open()
         await loading.value
         #expect(!model.isUpdatingStoredData)
         #expect(model.snapshot?.cards.count == 1, "Remplacés par la lecture de la chaîne")
         #expect(session.balances.snapshot(of: Self.account)?.cards.count == 1, "La nouvelle lecture est gardée")
+
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let file = try FileBalanceStore(network: .testnet, directory: folder)
+        let saved = snapshot(prices: ["USDC": 1])
+        file.save(saved, of: Self.account)
+        #expect(try FileBalanceStore(network: .testnet, directory: folder).snapshot(of: Self.account) == saved)
+        try file.erase()
+        #expect(file.snapshot(of: Self.account) == nil)
+
+        let erased = AppSession(store: InMemoryLocalWalletStore(), config: .testnet, balances: InMemoryBalanceStore())
+        erased.balances.save(saved, of: Self.account)
+        try erased.eraseEverything()
+        #expect(erased.balances.snapshot(of: Self.account) == nil)
     }
 
-    @Test("Lancement sans soldes gardés : squelette, comme avant")
-    @MainActor func noStoredBalances() async {
-        let model = WalletViewModel(dataSource: SlowSource(MockWalletDataSource()))
-        #expect(model.phase == .loading)
-        #expect(model.content == nil)
-    }
-
-    @Test("L'œil : chaque montant devient « **** », variation comprise ; rien d'autre ne change")
+    @Test("L'œil : chaque montant devient « **** », variation comprise, rien d'autre ne change ; dans un reçu, seules les lignes de montant sont cachées")
     @MainActor func maskedAmounts() {
         let content = WalletViewModel.format(snapshot(prices: ["XLM": Decimal(string: "0.2")!, "USDC": 1]))
         let masked = WalletViewModel.masked(content)
@@ -450,22 +416,7 @@ struct WalletTests {
         #expect(masked.cards.map(\.amount) == ["****"])
         #expect(masked.cards.map(\.name) == content.cards.map(\.name))
         #expect(masked.isZeroBalance == content.isZeroBalance)
-    }
 
-    @Test("L'œil : gardé dans les préférences, effacé par « Erase everything »")
-    @MainActor func hiddenPreference() {
-        let store = InMemoryPreferencesStore()
-        let preferences = AppPreferences(store: store)
-        let model = WalletViewModel(dataSource: MockWalletDataSource(), preferences: preferences)
-        #expect(!model.hidesBalances)
-        model.toggleBalancesHidden()
-        #expect(AppPreferences(store: store).hidesBalances, "Retrouvé au prochain lancement")
-        preferences.reset()
-        #expect(!AppPreferences(store: store).hidesBalances)
-    }
-
-    @Test("L'œil partout : un montant devient « **** » ; dans un reçu, seules les lignes de montant sont cachées")
-    @MainActor func maskedEverywhere() {
         #expect(ChimpPrivacy.amount("$25.00", hidden: true) == "****")
         #expect(ChimpPrivacy.amount("$25.00", hidden: false) == "$25.00")
         #expect(WalletViewModel.hiddenAmount == ChimpPrivacy.hiddenAmount)
@@ -478,20 +429,16 @@ struct WalletTests {
         }
     }
 
-    @Test("Fichier des soldes : relu tel quel, effacé avec le reste")
-    @MainActor func balanceFile() throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        let store = try FileBalanceStore(network: .testnet, directory: folder)
-        let saved = snapshot(prices: ["USDC": 1])
-        store.save(saved, of: Self.account)
-        #expect(try FileBalanceStore(network: .testnet, directory: folder).snapshot(of: Self.account) == saved)
-        try store.erase()
-        #expect(store.snapshot(of: Self.account) == nil)
-
-        let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet, balances: InMemoryBalanceStore())
-        session.balances.save(saved, of: Self.account)
-        try session.eraseEverything()
-        #expect(session.balances.snapshot(of: Self.account) == nil)
+    @Test("L'œil : gardé dans les préférences, effacé par « Erase everything »")
+    @MainActor func hiddenPreference() {
+        let store = InMemoryPreferencesStore()
+        let preferences = AppPreferences(store: store)
+        let model = WalletViewModel(dataSource: MockWalletDataSource(), preferences: preferences)
+        #expect(!model.hidesBalances)
+        model.toggleBalancesHidden()
+        #expect(AppPreferences(store: store).hidesBalances, "Retrouvé au prochain lancement")
+        preferences.reset()
+        #expect(!AppPreferences(store: store).hidesBalances)
     }
 
     // MARK: Recevoir
@@ -522,15 +469,37 @@ struct WalletTests {
 
 // MARK: Faux
 
+/// Une porte que le test ouvre : la lecture d'une source se met en attente derrière, sans délai chronométré.
 @MainActor
-/// Une source dont la lecture prend un moment, pour voir ce que l'écran montre en attendant.
-private struct SlowSource: WalletDataSource {
+private final class ReadGate {
+    private var isOpen = false
+    private var waiting: CheckedContinuation<Void, Never>?
+
+    func wait() async {
+        if isOpen { return }
+        await withCheckedContinuation { waiting = $0 }
+    }
+
+    func open() {
+        isOpen = true
+        waiting?.resume()
+        waiting = nil
+    }
+}
+
+/// Une source dont la lecture attend la porte, pour voir ce que l'écran montre en attendant.
+@MainActor
+private struct GatedSource: WalletDataSource {
     let wrapped: WalletDataSource
-    init(_ wrapped: WalletDataSource) { self.wrapped = wrapped }
+    let gate: ReadGate
+    init(_ wrapped: WalletDataSource, gate: ReadGate) {
+        self.wrapped = wrapped
+        self.gate = gate
+    }
     var firstName: String? { wrapped.firstName }
     func storedWallet() -> WalletSnapshot? { wrapped.storedWallet() }
     func fetchWallet() async throws -> WalletSnapshot {
-        try await Task.sleep(for: .milliseconds(200))
+        await gate.wait()
         return try await wrapped.fetchWallet()
     }
 }
@@ -583,7 +552,7 @@ private final class FakeOracle: PriceOracle {
 /// Tranche 2, phase 5, étape 7 : les CETES comptent dans le total du Wallet au prix indicatif d'Etherfuse ; prix
 /// indisponible → la règle actuelle (pas de total partiel). Jamais demandés à Reflector.
 struct CetesWalletTests {
-    private static let account = "CCDO6J7WOGPTKZA73FWECCIJ75TTOMHMCWLEGPYWIFCNSINM63UJDDYB"
+    private static let account = Fixture.account
     private static let bond = IntegrationConfig.Stablebond(code: "CETES", contract: CetesAssetTests.cetes)
     private static let price = StablebondPrice(code: "CETES", usd: Decimal(string: "0.05")!, currency: "MXN", fiat: 1, asOf: .now)
 
@@ -603,20 +572,17 @@ struct CetesWalletTests {
         return (try await source.fetchWallet(), oracle, pricing)
     }
 
-    @Test("Prix d'Etherfuse : 200 CETES × 0,05 $ = 10 $ dans le total (25 + 10 + 10 = 45 $)")
-    @MainActor func counted() async throws {
+    @Test("Prix d'Etherfuse : 200 CETES × 0,05 $ = 10 $ dans le total (25 + 10 + 10 = 45 $) ; prix indisponible : pas de total partiel")
+    @MainActor func countedOrNoPartialTotal() async throws {
         let (snapshot, oracle, pricing) = try await snapshot(.price(Self.price))
         #expect(snapshot.usdPrices["CETES"] == Decimal(string: "0.05"))
         #expect(snapshot.money.value(snapshot.allAssets) == 45)
         #expect(pricing.calls == 1)
         #expect(oracle.requested.count == 1)
-    }
 
-    @Test("Prix d'Etherfuse indisponible : pas de total partiel (la règle actuelle)")
-    @MainActor func unavailable() async throws {
-        let (snapshot, _, _) = try await snapshot(.unavailable("down"))
-        #expect(snapshot.usdPrices["CETES"] == nil)
-        #expect(snapshot.money.value(snapshot.allAssets) == nil)
+        let (unavailable, _, _) = try await self.snapshot(.unavailable("down"))
+        #expect(unavailable.usdPrices["CETES"] == nil)
+        #expect(unavailable.money.value(unavailable.allAssets) == nil)
     }
 
     @Test("Page d'un tiroir : CETES n'est pas une tuile « READY » mais une tuile d'épargne ; le tiroir n'est pas vide")

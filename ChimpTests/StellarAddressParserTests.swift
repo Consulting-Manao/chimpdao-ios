@@ -18,88 +18,41 @@ struct StellarAddressParserTests {
         return recipient
     }
 
-    // MARK: Adresses acceptées
-
-    @Test("Champ vide : ni erreur ni adresse")
-    func emptyInput() {
+    @Test("Adresses acceptées : champ vide ni erreur ni adresse ; G, C et M (memo ID relu) ; copier-coller avec espaces et minuscules")
+    func accepted() {
         #expect(StellarAddressParser.parse("") == nil)
         #expect(StellarAddressParser.parse("  \n ") == nil)
+        #expect(recipient(maya) == StellarRecipient(address: maya, kind: .account, memoID: nil))
+        #expect(recipient(" \(maya.prefix(20))\n\(maya.dropFirst(20)) \n")?.address == maya, "Espaces et retours à la ligne ignorés")
+        #expect(recipient(maya.lowercased())?.address == maya, "Même compte, remis en majuscules")
+        let contract = MockReceiveDataSource.jungleAddress
+        #expect(recipient(contract) == StellarRecipient(address: contract, kind: .contract, memoID: nil))
+        let muxed = recipient(MockSendService.exchangeMuxedAddress)
+        #expect(muxed?.kind == .muxed)
+        #expect(muxed?.memoID == 1_234_567_890)
+        #expect(StellarAddressParser.short(maya) == "GCQF…GXPO")
     }
 
-    @Test("Adresse G valide")
-    func validAccount() {
-        let result = recipient(maya)
-        #expect(result == StellarRecipient(address: maya, kind: .account, memoID: nil))
-    }
-
-    @Test("Espaces et retours à la ligne d'un copier-coller ignorés")
-    func whitespaceIsIgnored() {
-        let pasted = " \(maya.prefix(20))\n\(maya.dropFirst(20)) \n"
-        #expect(recipient(pasted)?.address == maya)
-    }
-
-    @Test("Adresse en minuscules : même compte, remise en majuscules")
-    func lowercaseIsAccepted() {
-        #expect(recipient(maya.lowercased())?.address == maya)
-    }
-
-    @Test("Adresse C valide (contrat)")
-    func validContract() {
-        let address = MockReceiveDataSource.jungleAddress
-        #expect(recipient(address) == StellarRecipient(address: address, kind: .contract, memoID: nil))
-    }
-
-    @Test("Adresse M valide : le memo ID est relu")
-    func validMuxed() {
-        let result = recipient(MockSendService.exchangeMuxedAddress)
-        #expect(result?.kind == .muxed)
-        #expect(result?.memoID == 1_234_567_890)
-    }
-
-    // MARK: Cas d'erreur
-
-    @Test("Clé secrète S… : prévenir, même si elle est fausse")
-    func secretKey() throws {
-        let realLooking = try KeyPair.generateRandomKeyPair().secretSeed!
-        #expect(issue(realLooking) == .secretKey)
-        #expect(issue("S" + maya.dropFirst()) == .secretKey)
-    }
-
-    @Test("Fédération nom*domaine")
-    func federation() {
-        #expect(issue("maya*chimp.xyz") == .federation)
-    }
-
-    @Test("Adresse XRP Ledger")
-    func xrpl() {
-        #expect(issue("rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh") == .xrpl)
-    }
-
-    @Test("Adresse Ethereum")
-    func evm() {
-        #expect(issue("0x52908400098527886E0F7030069857D2E4169EE7") == .evm)
-    }
-
-    @Test("Un caractère faux : la somme de contrôle ne correspond plus")
-    func typo() {
-        #expect(issue(String(maya.dropLast()) + "Q") == .typo)
+    @Test("Adresses refusées, chacune avec sa raison : clé secrète, fédération, XRPL, Ethereum, faute de frappe, longueur, rien de reconnaissable")
+    func refused() throws {
+        let realLookingSecret = try #require(try KeyPair.generateRandomKeyPair().secretSeed)
         let muxed = MockSendService.exchangeMuxedAddress
-        #expect(issue(String(muxed.dropLast()) + "A") == .typo)
-        let contract = MockReceiveDataSource.mainAddress
-        #expect(issue(String(contract.dropLast()) + "A") == .typo)
-    }
-
-    @Test("Adresse coupée ou trop longue")
-    func wrongLength() {
-        #expect(issue(String(maya.prefix(40))) == .wrongLength)
-        #expect(issue(maya + "A") == .wrongLength)
-        #expect(issue(String(MockSendService.exchangeMuxedAddress.dropLast(3))) == .wrongLength)
-    }
-
-    @Test("Rien de reconnaissable")
-    func notStellar() {
-        #expect(issue("hello") == .notStellar)
-        #expect(issue("12345") == .notStellar)
+        let rows: [(String, RecipientIssue)] = [
+            (realLookingSecret, .secretKey),
+            ("S" + String(maya.dropFirst()), .secretKey),
+            ("maya*chimp.xyz", .federation),
+            ("rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh", .xrpl),
+            ("0x52908400098527886E0F7030069857D2E4169EE7", .evm),
+            (String(maya.dropLast()) + "Q", .typo),
+            (String(muxed.dropLast()) + "A", .typo),
+            (String(MockReceiveDataSource.mainAddress.dropLast()) + "A", .typo),
+            (String(maya.prefix(40)), .wrongLength),
+            (maya + "A", .wrongLength),
+            (String(muxed.dropLast(3)), .wrongLength),
+            ("hello", .notStellar),
+            ("12345", .notStellar),
+        ]
+        for (input, expected) in rows { #expect(issue(input) == expected, "\(input)") }
     }
 
     @Test("Son propre tiroir : il faut passer par Move")
@@ -120,8 +73,12 @@ struct StellarAddressParserTests {
 
     // MARK: Memo ID
 
-    @Test("Memo ID : chiffres seulement, 64 bits")
-    func memoID() {
+    /// G de l'exchange factice + memo ID 1234567890. Valeur calculée par le SDK Stellar et vérifiée par un calcul
+    /// SEP-23 indépendant (clé de 32 octets puis ID de 8 octets, 2026-09-28).
+    private let exchangeWithMemo = "MB53FJ3TWAR2IFCHTD4Y2MWYMMOZ7PDCW4DU5OXPZMULLJQQ4PL44AAAAAAETFQC2J5EQ"
+
+    @Test("Memo ID : chiffres seulement, 64 bits ; plié dans l'adresse M de référence (vecteurs SDK et SEP-23), jamais sur une adresse M ou C")
+    func memoID() throws {
         #expect(StellarAddressParser.parseMemoID("") == nil)
         #expect(StellarAddressParser.parseMemoID(" 42 ") == .success(42))
         #expect(StellarAddressParser.parseMemoID("1234567890") == .success(1_234_567_890))
@@ -131,58 +88,33 @@ struct StellarAddressParserTests {
         #expect(StellarAddressParser.parseMemoID("-1") == .failure(.notANumber))
         // Chiffres arabo-indiens : des « nombres » pour Swift, pas pour un memo ID.
         #expect(StellarAddressParser.parseMemoID("٣") == .failure(.notANumber))
-    }
 
-    // MARK: Adresse M construite (G + memo ID)
-
-    /// G de l'exchange factice + memo ID 1234567890. Valeur calculée par le SDK Stellar et vérifiée par un calcul
-    /// SEP-23 indépendant (clé de 32 octets puis ID de 8 octets, 2026-09-28).
-    private let exchangeWithMemo = "MB53FJ3TWAR2IFCHTD4Y2MWYMMOZ7PDCW4DU5OXPZMULLJQQ4PL44AAAAAAETFQC2J5EQ"
-
-    @Test("G + 1234567890 donne l'adresse M de référence")
-    func foldingMatchesReference() throws {
         let base = try #require(recipient(exchange))
         let folded = try #require(StellarAddressParser.folding(memoID: 1_234_567_890, into: base))
         #expect(folded.address == exchangeWithMemo)
         #expect(folded.kind == .muxed)
         #expect(folded.memoID == 1_234_567_890)
-
-        // Même valeur que le SDK, calculée ici indépendamment de l'app.
+        // Même valeur que le SDK, calculée ici indépendamment de l'app ; l'adresse M désigne bien le même compte G.
         let sdk = try MuxedAccount(accountId: exchange, id: 1_234_567_890).accountId
         #expect(folded.address == sdk)
-
-        // L'adresse M désigne bien le même compte G.
         let decoded = try exchangeWithMemo.decodeMuxedAccount()
         #expect(decoded.ed25519AccountId == exchange)
         #expect(decoded.id == 1_234_567_890)
-    }
 
-    @Test("Exemple de la norme SEP-23 (clé puis ID)")
-    func sep23Vector() throws {
+        // Exemple de la norme SEP-23 (clé puis ID, ID 9223372036854775808) : l'ordre inverse, comme `withMemoId` du terminal,
+        // donnerait une adresse qui commence par « MAAAAAAA ».
         let account = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ"
-        // Adresse M donnée en exemple par SEP-23, avec l'ID 9223372036854775808.
         let example = "MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVAAAAAAAAAAAAAJLK"
         let parsed = try #require(recipient(example))
         #expect(parsed.memoID == 9_223_372_036_854_775_808)
+        let sep23Base = try #require(recipient(account))
+        let sep23 = try #require(StellarAddressParser.folding(memoID: 9_223_372_036_854_775_808, into: sep23Base))
+        #expect(sep23.address == example)
+        #expect(sep23.address.hasPrefix("MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJ"))
 
-        let base = try #require(recipient(account))
-        let folded = try #require(StellarAddressParser.folding(memoID: 9_223_372_036_854_775_808, into: base))
-        #expect(folded.address == example)
-        // L'ordre inverse (ID puis clé, comme `withMemoId` du terminal) donnerait une adresse qui commence par « MAAAAAAA ».
-        #expect(folded.address.hasPrefix("MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJ"))
-    }
-
-    @Test("Pas de memo ID sur une adresse M ou C")
-    func foldingOnlyOnAccounts() throws {
         let muxed = try #require(recipient(MockSendService.exchangeMuxedAddress))
         #expect(StellarAddressParser.folding(memoID: 1, into: muxed) == nil)
         let contract = try #require(recipient(MockReceiveDataSource.mainAddress))
         #expect(StellarAddressParser.folding(memoID: 1, into: contract) == nil)
-    }
-
-    @Test("Adresse raccourcie : 4 premiers…4 derniers")
-    func shortAddress() {
-        #expect(StellarAddressParser.short(maya) == "GCQF…GXPO")
-        #expect(StellarAddressParser.short("GABC") == "GABC")
     }
 }

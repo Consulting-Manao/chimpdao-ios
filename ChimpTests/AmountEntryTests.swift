@@ -20,104 +20,54 @@ struct AmountEntryTests {
         return entry
     }
 
-    // MARK: Indépendance vis-à-vis de la langue
-
-    @Test("« 25,5 » tapé en français vaut 25.5")
-    func frenchCommaIsDecimalSeparator() {
+    @Test("La valeur ne dépend jamais de la langue : « 25,5 » en français vaut 25.5, le séparateur de milliers n'est qu'à l'affichage")
+    func languageNeverChangesTheValue() {
         let entry = typed("25.5")
         #expect(entry.displayText(locale: french) == "25,5")
-        #expect(entry.value == Decimal(string: "25.5", locale: Locale(identifier: "en_US_POSIX")))
-        #expect(entry.canonicalText == "25.5")
-    }
-
-    @Test("Les mêmes touches donnent la même valeur en anglais et en français")
-    func sameValueInEveryLanguage() {
-        let entry = typed("25.5")
         #expect(entry.displayText(locale: english) == "25.5")
-        #expect(entry.displayText(locale: french) == "25,5")
         #expect(entry.value == Decimal(255) / 10)
-    }
+        #expect(entry.canonicalText == "25.5")
 
-    @Test("Séparateur de milliers de la région à l'affichage, jamais dans la valeur")
-    func groupingSeparatorOnlyInDisplay() {
-        let entry = typed("4001")
-        #expect(entry.displayText(locale: english) == "4,001")
-        let frenchText = entry.displayText(locale: french)
+        let thousands = typed("4001")
+        #expect(thousands.displayText(locale: english) == "4,001")
+        let frenchText = thousands.displayText(locale: french)
         #expect(frenchText.filter(\.isNumber) == "4001")
         #expect(!frenchText.contains(","))
-        #expect(entry.value == 4001)
-        #expect(entry.canonicalText == "4001")
+        #expect(thousands.value == 4001)
+        #expect(thousands.canonicalText == "4001")
     }
 
-    // MARK: Décimales maximales par actif
-
-    @Test("USDC : 2 décimales au plus")
-    func usdcAllowsTwoDecimals() {
-        var entry = typed("1.23", maxFractionDigits: SendAsset.usdc.maxFractionDigits)
-        #expect(entry.canonicalText == "1.23")
-        #expect(entry.apply(.digit(4), maxFractionDigits: SendAsset.usdc.maxFractionDigits) == false)
-        #expect(entry.canonicalText == "1.23")
+    @Test("Limites du pavé : décimales par actif, une seule touche décimale, 12 chiffres au plus (décimales comprises)")
+    func keypadLimits() {
+        // (touches tapées, décimales max, touche en plus, texte attendu après la touche refusée)
+        let rows: [(keys: String, maxFraction: Int, extra: ChimpKeypadKey, text: String)] = [
+            ("1.23", SendAsset.usdc.maxFractionDigits, .digit(4), "1.23"),
+            ("1.1234567", SendAsset.xlm.maxFractionDigits, .digit(8), "1.1234567"),
+            ("5", 0, .decimal, "5"),
+            ("1.5", 7, .decimal, "1.5"),
+            ("123456789012", 7, .digit(3), "123456789012"),
+            ("1234567890.12", 7, .digit(3), "1234567890.12"),
+        ]
+        for row in rows {
+            var entry = typed(row.keys, maxFractionDigits: row.maxFraction)
+            #expect(entry.canonicalText == row.text, "\(row.keys)")
+            #expect(entry.apply(row.extra, maxFractionDigits: row.maxFraction) == false, "\(row.keys)")
+            #expect(entry.canonicalText == row.text, "\(row.keys)")
+        }
     }
 
-    @Test("XLM : 7 décimales au plus")
-    func xlmAllowsSevenDecimals() {
-        var entry = typed("1.1234567", maxFractionDigits: SendAsset.xlm.maxFractionDigits)
-        #expect(entry.canonicalText == "1.1234567")
-        #expect(entry.apply(.digit(8), maxFractionDigits: SendAsset.xlm.maxFractionDigits) == false)
-        #expect(entry.value == Decimal(string: "1.1234567", locale: Locale(identifier: "en_US_POSIX")))
-    }
+    @Test("Édition : pas de zéro inutile en tête, « 0, » si le séparateur vient en premier, effacer retire décimale, séparateur, puis partie entière")
+    func editing() {
+        var zero = typed("0")
+        #expect(zero.apply(.digit(0), maxFractionDigits: 7) == false)
+        zero.apply(.digit(7), maxFractionDigits: 7)
+        #expect(zero.canonicalText == "7")
 
-    @Test("Pas de touche décimale pour un actif sans décimales")
-    func noDecimalWhenAssetHasNone() {
-        var entry = typed("5", maxFractionDigits: 0)
-        #expect(entry.apply(.decimal, maxFractionDigits: 0) == false)
-        #expect(entry.canonicalText == "5")
-    }
+        let decimalFirst = typed(".")
+        #expect(decimalFirst.displayText(locale: french) == "0,")
+        #expect(decimalFirst.value == 0)
+        #expect(!decimalFirst.isEmpty)
 
-    @Test("Une seule touche décimale")
-    func singleDecimalSeparator() {
-        var entry = typed("1.5")
-        #expect(entry.apply(.decimal, maxFractionDigits: 7) == false)
-        #expect(entry.canonicalText == "1.5")
-    }
-
-    // MARK: 12 chiffres au plus
-
-    @Test("12 chiffres acceptés, le 13ᵉ refusé")
-    func twelveDigitsMaximum() {
-        var entry = typed("123456789012")
-        #expect(entry.canonicalText == "123456789012")
-        #expect(entry.apply(.digit(3), maxFractionDigits: 7) == false)
-        #expect(entry.canonicalText == "123456789012")
-    }
-
-    @Test("Les décimales comptent dans les 12 chiffres")
-    func fractionDigitsCountTowardsMaximum() {
-        var entry = typed("1234567890.12")
-        #expect(entry.canonicalText == "1234567890.12")
-        #expect(entry.apply(.digit(3), maxFractionDigits: 7) == false)
-    }
-
-    // MARK: Zéros, séparateur, effacement
-
-    @Test("Pas de zéro inutile en tête")
-    func noLeadingZero() {
-        var entry = typed("0")
-        #expect(entry.apply(.digit(0), maxFractionDigits: 7) == false)
-        entry.apply(.digit(7), maxFractionDigits: 7)
-        #expect(entry.canonicalText == "7")
-    }
-
-    @Test("Séparateur tapé en premier : « 0, »")
-    func decimalFirstAddsZero() {
-        let entry = typed(".")
-        #expect(entry.displayText(locale: french) == "0,")
-        #expect(entry.value == 0)
-        #expect(!entry.isEmpty)
-    }
-
-    @Test("Effacer retire une décimale, puis le séparateur, puis la partie entière")
-    func deleteOrder() {
         var entry = typed("12.3")
         entry.apply(.delete, maxFractionDigits: 7)
         #expect(entry.displayText(locale: english) == "12.")
@@ -130,54 +80,31 @@ struct AmountEntryTests {
         #expect(entry.displayText(locale: english) == "0")
     }
 
-    // MARK: Changement d'actif et montant repris d'un solde
-
-    @Test("Passer à un actif moins précis coupe les décimales en trop")
-    func clampingToFewerDecimals() {
+    @Test("Changement d'actif et « Max » : décimales en trop coupées, solde tronqué jamais arrondi, « 62,50 » affiché pour 62.5 envoyé")
+    func clampingAndMax() {
         let entry = typed("1.2345678")
         #expect(entry.clamped(toFractionDigits: 2).canonicalText == "1.23")
         #expect(entry.clamped(toFractionDigits: 0).canonicalText == "1")
         #expect(entry.clamped(toFractionDigits: 7).canonicalText == "1.2345678")
-    }
 
-    @Test("Montant repris d'un solde : tronqué, jamais arrondi au-dessus")
-    func entryFromBalanceTruncates() {
         let balance = Decimal(string: "1.239", locale: Locale(identifier: "en_US_POSIX"))!
-        let entry = AmountEntry(balance, maxFractionDigits: 2)
-        #expect(entry.canonicalText == "1.23")
-        #expect(entry.value <= balance)
-    }
+        let fromBalance = AmountEntry(balance, maxFractionDigits: 2)
+        #expect(fromBalance.canonicalText == "1.23")
+        #expect(fromBalance.value <= balance)
 
-    @Test("« Max » en USDC : « 62,50 » affiché, 62.5 envoyé")
-    func maxInUSDCKeepsCents() {
-        let entry = AmountEntry(Decimal(string: "62.5", locale: Locale(identifier: "en_US_POSIX"))!, maxFractionDigits: 2, minFractionDigits: 2)
-        #expect(entry.displayText(locale: french) == "62,50")
-        #expect(entry.value == Decimal(625) / 10)
+        let max = AmountEntry(Decimal(string: "62.5", locale: Locale(identifier: "en_US_POSIX"))!, maxFractionDigits: 2, minFractionDigits: 2)
+        #expect(max.displayText(locale: french) == "62,50")
+        #expect(max.value == Decimal(625) / 10)
         #expect(AmountEntry(720, maxFractionDigits: 2, minFractionDigits: 2).canonicalText == "720")
     }
 
-    // MARK: Formatage des soldes
-
-    @Test("Troncature d'un Decimal")
-    func decimalTruncation() {
-        let value = Decimal(string: "6.375", locale: Locale(identifier: "en_US_POSIX"))!
-        #expect(value.truncated(to: 2) == Decimal(637) / 100)
-        #expect(Decimal(720).isWhole)
-        #expect(!value.isWhole)
-    }
-
-    @Test("Soldes affichés : USDC en 0 ou 2 décimales, XLM avec les décimales utiles")
-    func assetFormatting() {
-        #expect(SendAsset.usdc.formatted(720, locale: english) == "720")
-        #expect(SendAsset.usdc.formatted(Decimal(string: "62.5", locale: Locale(identifier: "en_US_POSIX"))!, locale: english) == "62.50")
-        #expect(SendAsset.xlm.formatted(Decimal(string: "1250.5", locale: Locale(identifier: "en_US_POSIX"))!, locale: english) == "1,250.5")
-        #expect(SendAsset.usdc.formattedWithCode(Decimal(string: "62.5", locale: Locale(identifier: "en_US_POSIX"))!, locale: french) == "62,50 USDC")
-    }
-
-    @Test("Soldes affichés : 2 décimales au plus, tronquées vers le bas, « < 0.01 » pour un solde minuscule")
+    @Test("Soldes affichés : tronqués vers le bas jamais arrondis, 2 décimales au plus, « < 0.01 » pour un solde minuscule, valeur exacte disponible")
     func displayedBalances() {
         let posix = Locale(identifier: "en_US_POSIX")
         let value = { (text: String) in Decimal(string: text, locale: posix)! }
+        #expect(value("6.375").truncated(to: 2) == Decimal(637) / 100)
+        #expect(Decimal(720).isWhole)
+        #expect(!value("6.375").isWhole)
         // Capture de Barth : « 999,6196784 » illisible.
         #expect(SendAsset.xlm.displayed(value("999.6196784"), locale: french) == "999,61")
         #expect(SendAsset.xlm.displayedWithCode(value("994.6196784"), locale: english) == "994.61 XLM")
@@ -198,5 +125,8 @@ struct AmountEntryTests {
         #expect(SendAsset.displayed(value("3.14159"), code: "EURC", locale: english) == "3.14")
         // La valeur exacte reste disponible (Max, montant signé, reçus).
         #expect(SendAsset.xlm.formatted(value("999.6196784"), locale: english) == "999.6196784")
+        #expect(SendAsset.xlm.formatted(value("1250.5"), locale: english) == "1,250.5")
+        #expect(SendAsset.usdc.formatted(value("62.5"), locale: english) == "62.50")
+        #expect(SendAsset.usdc.formattedWithCode(value("62.5"), locale: french) == "62,50 USDC")
     }
 }

@@ -34,56 +34,52 @@ struct ReadCacheTests {
         ReadCache(now: { clock.now })
     }
 
-    @Test("Une lecture gardée sert dans la durée, sans relire")
-    func hitWithinTTL() async throws {
+    @Test("Une lecture gardée sert dans la durée sans relire, est relue une fois la durée passée ; une lecture ratée n'est jamais servie")
+    func ttlAndFailures() async throws {
         let clock = Clock()
         let cache = cache(clock)
         let reader = Reader("a")
         _ = try await cache.read("k") { try await reader.read() }
         _ = try await cache.read("k") { try await reader.read() }
         #expect(reader.count == 1)
-    }
-
-    @Test("Relue une fois la durée passée")
-    func rereadAfterTTL() async throws {
-        let clock = Clock()
-        let cache = cache(clock)
-        let reader = Reader("a")
-        _ = try await cache.read("k") { try await reader.read() }
         clock.advance(.seconds(61))
         _ = try await cache.read("k") { try await reader.read() }
         #expect(reader.count == 2)
+
+        let failing = Reader("a", failure: RPCDown())
+        let other = self.cache(Clock())
+        await #expect(throws: RPCDown.self) { try await other.read("k") { try await failing.read() } }
+        await #expect(throws: RPCDown.self) { try await other.read("k") { try await failing.read() } }
+        #expect(failing.count == 2)
     }
 
-    @Test("Une lecture ratée n'est jamais servie")
-    func failureNeverServed() async {
-        let cache = cache(Clock())
-        let reader = Reader("a", failure: RPCDown())
-        await #expect(throws: RPCDown.self) { try await cache.read("k") { try await reader.read() } }
-        await #expect(throws: RPCDown.self) { try await cache.read("k") { try await reader.read() } }
-        #expect(reader.count == 2)
-    }
+    @Test("Une écriture vide tout ; juste après, une lecture ne colle pas pendant toute la durée ; après la fenêtre, retour à la durée normale")
+    func writeInvalidatesAndSettles() async throws {
+        let dropped = cache(Clock())
+        let first = Reader("a")
+        _ = try await dropped.read("k") { try await first.read() }
+        dropped.invalidate()
+        _ = try await dropped.read("k") { try await first.read() }
+        #expect(first.count == 2)
 
-    @Test("Une écriture vide tout")
-    func invalidateDropsEverything() async throws {
-        let cache = cache(Clock())
-        let reader = Reader("a")
-        _ = try await cache.read("k") { try await reader.read() }
-        cache.invalidate()
-        _ = try await cache.read("k") { try await reader.read() }
-        #expect(reader.count == 2)
-    }
-
-    @Test("Juste après une écriture, une lecture ne colle pas pendant toute la durée")
-    func settlingReadDoesNotStick() async throws {
         let clock = Clock()
-        let cache = cache(clock)
+        let settling = cache(clock)
         let reader = Reader("before", "after")
-        cache.invalidate()
-        #expect(try await cache.read("k") { try await reader.read() } == "before")
+        settling.invalidate()
+        #expect(try await settling.read("k") { try await reader.read() } == "before")
         clock.advance(.seconds(2))
-        #expect(try await cache.read("k") { try await reader.read() } == "after")
+        #expect(try await settling.read("k") { try await reader.read() } == "after")
         #expect(reader.count == 2)
+
+        let lateClock = Clock()
+        let late = cache(lateClock)
+        let lateReader = Reader("a")
+        late.invalidate()
+        lateClock.advance(.seconds(21))
+        _ = try await late.read("k") { try await lateReader.read() }
+        lateClock.advance(.seconds(2))
+        _ = try await late.read("k") { try await lateReader.read() }
+        #expect(lateReader.count == 1, "Une lecture faite bien après l'écriture est gardée normalement")
     }
 
     @Test("Pendant la fenêtre d'après écriture, des lectures identiques simultanées n'en font qu'une")
@@ -96,19 +92,6 @@ struct ReadCacheTests {
         async let third = cache.read("k") { try await reader.read() }
         _ = try await (first, second, third)
         #expect(reader.count == 1)
-    }
-
-    @Test("Après la fenêtre, retour à la durée normale")
-    func fullTTLAfterWindow() async throws {
-        let clock = Clock()
-        let cache = cache(clock)
-        let reader = Reader("a")
-        cache.invalidate()
-        clock.advance(.seconds(21))
-        _ = try await cache.read("k") { try await reader.read() }
-        clock.advance(.seconds(2))
-        _ = try await cache.read("k") { try await reader.read() }
-        #expect(reader.count == 1, "Une lecture faite bien après l'écriture est gardée normalement")
     }
 
     @Test("Sans durée (Pocket trouvée) : gardée jusqu'à une écriture ; « Tirer pour rafraîchir » vide sans fenêtre")

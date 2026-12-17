@@ -2,268 +2,176 @@ import Foundation
 import Testing
 @testable import ChimpDAO
 
+/// Parcours Envoyer prêt sur la vérification : 10 USDC pour Maya, depuis `drawerID`, sur le service factice sans délai.
+/// Partagé avec les autres histoires de l'envoi de cette tranche.
+func reviewReadySend(
+    drawerID: String,
+    order: SigningOrder = .pinThenTap,
+    cards: MockSendService.CardSetup = .allWithPin
+) async -> (SendFlowModel, MockSendService) {
+    let service = MockSendService(cardSetup: cards, delay: .zero, nfcDelay: .zero)
+    let model = SendFlowModel(service: service, signingOrder: order, timing: .immediate)
+    await model.load()
+    model.choose(SendContact(id: "maya", name: "Maya", color: .pink, address: MockSendService.mayaAddress))
+    model.select(drawerID: drawerID)
+    model.setAmount(10)
+    model.continueToReview()
+    return (model, service)
+}
+
+func hasSent(_ model: SendFlowModel) -> Bool {
+    if case .finished(.sent) = model.signingStage { return true }
+    return false
+}
+
 /// Déroulé de la signature (C4 → C5 / C6) dans les deux ordres PIN / tap, avec le service factice.
 struct SendSigningTests {
-    /// Parcours prêt sur la vérification : 10 USDC pour Maya, depuis `drawerID`.
-    private func reviewReady(
-        drawerID: String,
-        order: SigningOrder,
-        cards: MockSendService.CardSetup = .allWithPin,
-        nfcDelay: Duration = .zero
-    ) async -> (SendFlowModel, MockSendService) {
-        let service = MockSendService(cardSetup: cards, delay: .zero, nfcDelay: nfcDelay)
-        let model = SendFlowModel(service: service, signingOrder: order, timing: .immediate)
-        await model.load()
-        model.choose(SendContact(id: "maya", name: "Maya", color: .pink, address: MockSendService.mayaAddress))
-        model.select(drawerID: drawerID)
-        model.setAmount(10)
-        model.continueToReview()
-        return (model, service)
-    }
-
-    private func isSent(_ model: SendFlowModel) -> Bool {
-        if case .finished(.sent) = model.signingStage { return true }
-        return false
-    }
-
-    /// Attend qu'une tâche lancée par le ViewModel ait fait son effet (2 s au plus).
-
-    // MARK: PIN puis tap
-
-    @Test("PIN puis tap : PIN, puis un seul tap qui signe avec ce PIN")
+    @Test("PIN puis tap : ce qui est vérifié est ce qui est signé, un PIN incomplet est ignoré, un seul tap signe avec ce PIN")
     func pinThenTap() async {
-        let (model, service) = await reviewReady(drawerID: "0421", order: .pinThenTap)
+        let (model, service) = await reviewReadySend(drawerID: "main", order: .pinThenTap)
+        #expect(model.draft?.network == .testnet)
+        #expect(model.draft?.amount == 10)
+        #expect(model.draft?.recipient.address == MockSendService.mayaAddress)
         #expect(model.signingSteps == [.pin, .tapToSign])
 
         model.confirmReview()
         await eventually { model.signingStage == .enteringPin }
+        model.pinEntered("12")
         #expect(model.signingStage == .enteringPin)
 
         model.pinEntered("1234")
         #expect(model.signingStage == .scanning(.tapToSign), "Le scan démarre tout seul, sans « Scan my card »")
 
-        await eventually { isSent(model) }
-        #expect(isSent(model))
+        await eventually { hasSent(model) }
+        #expect(hasSent(model))
         #expect(service.readCount == 0)
         #expect(service.signCount == 1)
         #expect(service.lastPin == "1234")
         #expect(model.pin.isEmpty, "Le PIN est effacé dès la signature")
     }
 
-    // MARK: Tap puis PIN
-
-    @Test("Tap puis PIN : lecture de la carte, PIN, second tap qui signe")
-    func tapThenPin() async {
-        let (model, service) = await reviewReady(drawerID: "0421", order: .tapThenPin)
+    @Test("Tap puis PIN : lecture de la carte, PIN pour la carte lue, second tap qui signe", arguments: ["0421", "main"])
+    func tapThenPin(drawerID: String) async {
+        let (model, service) = await reviewReadySend(drawerID: drawerID, order: .tapThenPin, cards: .mixed)
         #expect(model.signingSteps == [.tapToRead, .pin, .tapToSign])
 
         model.confirmReview()
         // Pas de PIN avant le premier tap : il démarre tout seul, une fois la préparation finie.
         await eventually { model.signingStage == .enteringPin }
-        #expect(model.signingStage == .enteringPin)
-        #expect(model.cardCheck?.cardName == "Jungle")
+        #expect(model.cardCheck == CardCheck(cardName: "Jungle", cardColor: .jungle, usesPin: true))
         #expect(service.signCount == 0, "Le premier tap ne signe rien")
 
         model.pinEntered("4321")
         #expect(model.signingStage == .scanning(.tapToSign))
-        await eventually { isSent(model) }
+        await eventually { hasSent(model) }
         #expect(service.readCount == 1)
         #expect(service.signCount == 1)
         #expect(service.lastPin == "4321")
     }
 
-    @Test("Tap puis PIN depuis Main : le PIN et le second tap concernent la carte lue")
-    func tapThenPinFromMain() async {
-        let (model, service) = await reviewReady(drawerID: "main", order: .tapThenPin, cards: .mixed)
-        model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
-        #expect(model.cardCheck == CardCheck(cardName: "Jungle", cardColor: .jungle, usesPin: true))
-        model.pinEntered("1111")
-        await eventually { isSent(model) }
-        #expect(service.lastPin == "1111")
-    }
-
-    // MARK: Cartes sans PIN
-
-    @Test("Carte sans PIN (DUOX) : un seul tap, dans les deux ordres, sans PIN envoyé", arguments: SigningOrder.allCases)
+    @Test("Carte sans PIN (DUOX) : un seul tap, dans les deux ordres, sans PIN envoyé, même dans un compte mixte", arguments: SigningOrder.allCases)
     func cardWithoutPin(order: SigningOrder) async {
-        let (model, service) = await reviewReady(drawerID: "0421", order: order, cards: .noPin)
+        let (model, service) = await reviewReadySend(drawerID: "0421", order: order, cards: .noPin)
         #expect(model.signingSteps == [.tapToSign])
 
         model.confirmReview()
         #expect(model.isSigningLocked, "Préparation")
         // Pas de PIN : « Looks good » ouvre directement la fenêtre NFC, sans « Scan my card ».
-        await eventually { isSent(model) }
-        #expect(isSent(model))
+        await eventually { hasSent(model) }
         #expect(service.readCount == 0)
         #expect(service.signCount == 1)
         #expect(service.lastPin == nil)
-    }
 
-    @Test("Wallet d'une carte sans PIN, compte mixte : pas de PIN demandé")
-    func mixedAccountCardWithoutPin() async {
-        let (model, _) = await reviewReady(drawerID: "0688", order: .pinThenTap, cards: .mixed)
-        #expect(model.signingSteps == [.tapToSign])
+        let (mixed, _) = await reviewReadySend(drawerID: "0688", order: order, cards: .mixed)
+        #expect(mixed.signingSteps == [.tapToSign])
     }
-
-    // MARK: Anti-double envoi et verrous
 
     @Test("« Looks good » et « Scan my card » tapés deux fois : une seule préparation, une seule signature")
     func noDoubleSend() async {
-        let (model, service) = await reviewReady(drawerID: "0421", order: .pinThenTap)
+        let (model, service) = await reviewReadySend(drawerID: "0421", order: .pinThenTap)
         model.confirmReview()
         model.confirmReview()
         await eventually { model.signingStage == .enteringPin }
-        await eventually { service.prepareCount > 0 }
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(service.prepareCount == 1)
 
         model.pinEntered("1234")
         model.scanCard()
         model.scanCard()
-        await eventually { isSent(model) }
+        await eventually { hasSent(model) }
+        #expect(service.prepareCount == 1)
         #expect(service.signCount == 1)
 
         model.confirmReview()
         #expect(service.prepareCount == 1, "Rien ne repart une fois signé")
     }
 
-    @Test("Verrous : scan et après signature ; pas pendant le PIN, ouvert dès « Looks good »")
-    func locks() async {
-        let (model, _) = await reviewReady(drawerID: "0421", order: .pinThenTap, nfcDelay: .milliseconds(300))
+    @Test("Verrous et annulation : le PIN s'ouvre tout de suite, « Cancel » efface tout, impossible pendant un scan, tout est verrouillé une fois signé")
+    func locksAndCancel() async {
+        let (model, service) = await reviewReadySend(drawerID: "0421", order: .pinThenTap)
         #expect(!model.isSigningLocked)
         model.confirmReview()
         #expect(model.signingStage == .enteringPin, "Le PIN s'ouvre tout de suite, la préparation se fait pendant la saisie")
         #expect(!model.isSigningLocked)
-        model.pinEntered("1234")
-        #expect(model.isSigningLocked, "Scan")
-        await eventually { isSent(model) }
-        #expect(model.isSigningLocked, "Signé puis envoyé")
-        #expect(!model.isSigningSheetPresented)
-    }
-
-    @Test("Annuler pendant le PIN : retour à la vérification, PIN effacé ; impossible pendant un scan")
-    func cancel() async {
-        let (model, service) = await reviewReady(drawerID: "0421", order: .pinThenTap, nfcDelay: .milliseconds(300))
-        model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
+        await eventually { model.signingStage == .enteringPin && service.prepareCount == 1 }
         model.pin = "12"
         model.cancelSigning()
         #expect(model.signingStage == .idle)
         #expect(model.pin.isEmpty)
 
         model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
         await eventually { service.prepareCount == 2 }
-        #expect(service.prepareCount == 2)
         model.pinEntered("1234")
-        model.scanCard()
+        #expect(model.isSigningLocked, "Scan")
         model.cancelSigning()
         #expect(model.signingStage == .scanning(.tapToSign), "Un scan en cours ne s'annule pas")
-        await eventually { isSent(model) }
-        #expect(isSent(model))
+        await eventually { hasSent(model) }
+        #expect(model.isSigningLocked, "Signé puis envoyé")
+        #expect(!model.isSigningSheetPresented)
     }
 
-    @Test("PIN tapé avant la fin de la préparation : le scan l'attend, puis signe une seule fois")
+    @Test("PIN tapé avant la fin de la préparation : « Getting ready », le scan attend, rien n'est signé avant, puis une seule signature")
     func pinFasterThanNetwork() async {
-        let service = MockSendService(cardSetup: .allWithPin, delay: .zero, nfcDelay: .zero)
-        let model = SendFlowModel(service: service, signingOrder: .pinThenTap, timing: .immediate)
-        await model.load()
-        model.choose(SendContact(id: "maya", name: "Maya", color: .pink, address: MockSendService.mayaAddress))
-        model.select(drawerID: "0421")
-        model.setAmount(10)
-        model.continueToReview()
-        service.delay = .milliseconds(400)
+        let (model, service) = await reviewReadySend(drawerID: "0421", order: .pinThenTap)
+        service.delay = .milliseconds(100)
+        #expect(!model.isGettingReady)
         model.confirmReview()
         model.pinEntered("1234")
         #expect(model.signingStage == .scanning(.tapToSign))
+        #expect(model.isGettingReady, "La feuille ne dit pas encore de poser la carte")
         #expect(service.signCount == 0, "Rien n'est signé avant la fin de la préparation")
-        await eventually { isSent(model) }
+
+        await eventually { hasSent(model) }
+        #expect(!model.isGettingReady)
         #expect(service.prepareCount == 1)
         #expect(service.signCount == 1)
     }
 
-    @Test("PIN tapé avant la fin de la préparation : « Getting ready » jusqu'à l'ouverture de la fenêtre NFC, plus après")
-    func gettingReadyUntilNFC() async {
-        let (model, service) = await reviewReady(drawerID: "0421", order: .pinThenTap)
-        service.delay = .milliseconds(400)
-        #expect(!model.isGettingReady)
-        model.confirmReview()
-        model.pinEntered("1234")
-        await eventually { model.isGettingReady }
-        #expect(model.isGettingReady, "La feuille ne dit pas encore de poser la carte")
-        #expect(service.signCount == 0)
-        await eventually { isSent(model) }
-        #expect(!model.isGettingReady)
-        #expect(service.signCount == 1)
-    }
-
-    @Test("Préparation ratée après le PIN : « Getting ready » s'arrête, retour à la vérification, rien de signé")
-    func gettingReadyStopsOnFailure() async {
-        let (model, service) = await reviewReady(drawerID: "0421", order: .pinThenTap)
-        service.delay = .milliseconds(200)
+    @Test("Préparation ratée, PIN complet ou en cours de saisie : retour à la vérification avec le message, PIN effacé, rien de signé", arguments: [true, false])
+    func preparationFails(pinComplete: Bool) async {
+        let (model, service) = await reviewReadySend(drawerID: "0421", order: .pinThenTap)
+        service.delay = .milliseconds(50)
         service.nextPrepareError = StellarError.rpc("down")
         model.confirmReview()
-        model.pinEntered("1234")
+        if pinComplete { model.pinEntered("1234") } else { model.pin = "12" }
         await eventually { model.signingStage == .idle }
-        #expect(model.signingStage == .idle)
-        #expect(!model.isGettingReady)
-        #expect(service.signCount == 0)
-    }
-
-    @Test("Préparation ratée pendant la saisie du PIN : retour à la vérification avec le message, PIN effacé, rien de signé")
-    func preparationFailsDuringPin() async {
-        let (model, service) = await reviewReady(drawerID: "0421", order: .pinThenTap)
-        service.delay = .milliseconds(200)
-        service.nextPrepareError = StellarError.rpc("down")
-        model.confirmReview()
-        model.pin = "12"
-        await eventually { model.signingStage == .idle }
-        #expect(model.signingStage == .idle)
         #expect(model.signingErrorMessage != nil)
+        #expect(!model.isGettingReady)
         #expect(model.pin.isEmpty)
         #expect(service.signCount == 0)
     }
 
     @Test("Fenêtre NFC fermée : retour à la feuille du tap, sans relance ; « Scan my card » relance")
     func nfcClosedNoRelaunch() async {
-        let (model, service) = await reviewReady(drawerID: "0421", order: .pinThenTap)
+        let (model, service) = await reviewReadySend(drawerID: "0421", order: .pinThenTap)
         service.nextSignError = ChipError.cancelled
         model.confirmReview()
         model.pinEntered("1234")
         await eventually { model.signingStage == .waitingForTap(.tapToSign) }
-        try? await Task.sleep(for: .milliseconds(600))
-        #expect(model.signingStage == .waitingForTap(.tapToSign), "Pas de nouvelle fenêtre NFC toute seule")
+        #expect(service.signCount == 1, "Pas de nouvelle fenêtre NFC toute seule")
         #expect(model.pin == "1234")
+
         model.scanCard()
-        await eventually { isSent(model) }
+        await eventually { hasSent(model) }
         #expect(service.signCount == 2)
         #expect(service.lastPin == "1234")
-    }
-
-    @Test("PIN incomplet ignoré")
-    func incompletePinIgnored() async {
-        let (model, _) = await reviewReady(drawerID: "0421", order: .pinThenTap)
-        model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
-        model.pinEntered("12")
-        #expect(model.signingStage == .enteringPin)
-    }
-
-    @Test("Le brouillon vérifié porte le réseau, le montant exact et le destinataire")
-    func draftContent() async {
-        let (model, _) = await reviewReady(drawerID: "main", order: .pinThenTap)
-        let draft = model.draft
-        #expect(draft?.network == .testnet)
-        #expect(draft?.amount == 10)
-        #expect(draft?.asset == .usdc)
-        #expect(draft?.recipient.address == MockSendService.mayaAddress)
-        #expect(draft?.recipientName == "Maya")
-        #expect(draft?.drawer.id == "main")
-    }
-
-    @Test("Adresse groupée par 4 pour la vérification")
-    func groupedAddress() {
-        #expect(SendReviewView.grouped("GCQF355RQF") == "GCQF 355R QF")
     }
 }

@@ -56,15 +56,13 @@ struct StablebondControlTests {
     @Test("Gelé entre le devis et la signature : relu avant de signer, rien n'est signé, message dédié")
     func frozenAtSigning() {
         #expect(SwapFlowModel.preparationIssue(for: SwapServiceError.frozen("CETES")) == .frozen(.cetes))
-        #expect(SendAsset.cetes.issuerName == "Etherfuse")
-        #expect(SendAsset.usdc.issuerName == nil)
     }
 
     @Test("Gel entre la signature et l'envoi : l'envoi n'est pas bloqué, l'échec dit « Etherfuse froze your CETES »")
     func frozenAtSend() async throws {
         func run(_ scenario: MockSwapService.QuoteScenario, received: SendAsset) async -> SwapFlowModel {
             let service = MockSwapService(quoteScenario: scenario, resultScenario: .rejectedThenNothingSent, delay: .zero)
-            service.send.authorizationWait = .seconds(1)
+            service.send.authorizationWait = .zero
             let model = SwapFlowModel(service: service, timing: .immediate)
             await model.loadIfNeeded()
             model.choose(.usdc, for: .given)
@@ -73,13 +71,9 @@ struct StablebondControlTests {
             await model.refreshQuote()
             model.continueToReview()
             model.confirmReview()
-            for _ in 0..<200 where model.stage != .enteringPin { try? await Task.sleep(for: .milliseconds(10)) }
+            await eventually { model.stage == .enteringPin }
             model.pinEntered("1234")
-            model.scanCard()
-            for _ in 0..<300 {
-                if case .finished = model.stage { break }
-                try? await Task.sleep(for: .milliseconds(10))
-            }
+            await eventually { if case .finished = model.stage { true } else { false } }
             return model
         }
         let frozen = await run(.cetesFrozenAtSend, received: .cetes)

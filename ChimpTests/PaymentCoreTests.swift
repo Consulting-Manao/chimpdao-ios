@@ -10,47 +10,30 @@ import Testing
 /// `@stellar/stellar-sdk` 17.0.1 (version et empreinte du `bun.lock` du terminal).
 struct PaymentCoreTests {
     private let passphrase = ChimpNetworkConfig.testnet.passphrase
-    private let k1Key = MockChipReader.secp256k1Key
-    private let r1Key = MockChipReader.p256Key
+    private let k1Key = Fixture.infineonKey
+    private let r1Key = Fixture.duoxKey
     private let signature = Data(repeating: 0x11, count: 32) + Data(repeating: 0x22, count: 32)
     private let digest = Data((0..<32).map { UInt8($0) })
 
-    private let xlmSAC = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+    private let xlmSAC = Fixture.xlmSAC
     private let pocket = "CALWOI2Z6NZ5ULEYRXZZTN7M35CMWMS6YJXTQTVPIOQXKEKWKTVELEMX"
-    private let account = "CDU45A6K2WTMLRDUEQ7SXGOUICJVRWSLZCYPLWB7W6FVQLD7LPNRVVFR"
+    private let account = Fixture.otherAccount
     private let admin = "GBLWPGXVH47YGMODIUHZJ7FETRISFU3TB7JGADTRIMU36OLWJ7PYEZ6M"
     private let muxed = MockSendService.exchangeMuxedAddress
 
     // MARK: Montants → unités on-chain (toUnits)
 
-    @Test("toUnits : vecteurs du terminal (1.23 à 2 décimales, 0.001 à 6, 5 à 2) → 7 décimales on-chain")
-    func unitsTerminalVectors() throws {
+    @Test("toUnits : vecteurs du terminal vers 7 décimales on-chain (1.23 à 2 décimales, 0.001 à 6, 5 à 2, 25.5 USDC, 0.5 XLM, plus grand montant) ; nul, négatif, trop de décimales ou trop grand : refusé, jamais tronqué ni arrondi")
+    func units() throws {
         #expect(try SACClient.units(of: Decimal(string: "1.23")!, keypadDecimals: 2) == 12_300_000)
         #expect(try SACClient.units(of: Decimal(string: "0.001")!, keypadDecimals: 6) == 10_000)
         #expect(try SACClient.units(of: 5, keypadDecimals: 2) == 50_000_000)
-    }
-
-    @Test("XLM : 1 XLM = 10 000 000 stroops, 0,5 XLM = 5 000 000, 0,0000001 XLM = 1")
-    func unitsXLM() throws {
+        #expect(try SACClient.units(of: Decimal(string: "25.5")!, keypadDecimals: SendAsset.usdc.maxFractionDigits) == 255_000_000)
         #expect(try SACClient.units(of: 1, keypadDecimals: 7) == 10_000_000)
         #expect(try SACClient.units(of: Decimal(string: "0.5")!, keypadDecimals: 7) == 5_000_000)
         #expect(try SACClient.units(of: Decimal(string: "0.0000001")!, keypadDecimals: 7) == 1)
         #expect(try SACClient.units(of: Decimal(string: "1844674407370.9551615")!, keypadDecimals: 7) == UInt64.max)
-    }
 
-    @Test("« 0,5 » tapé sur un téléphone en français = 5 000 000 stroops, comme « 0.5 » en anglais")
-    func unitsFromKeypad() throws {
-        var entry = AmountEntry()
-        for key: ChimpKeypadKey in [.digit(0), .decimal, .digit(5)] {
-            let accepted = entry.apply(key, maxFractionDigits: SendAsset.xlm.maxFractionDigits)
-            #expect(accepted)
-        }
-        #expect(try SACClient.units(of: entry.value, keypadDecimals: SendAsset.xlm.maxFractionDigits) == 5_000_000)
-        #expect(try SACClient.units(of: Decimal(string: "25.5")!, keypadDecimals: SendAsset.usdc.maxFractionDigits) == 255_000_000)
-    }
-
-    @Test("Montant nul, négatif, trop de décimales ou trop grand : refusé (jamais tronqué ni arrondi)")
-    func unitsRefused() {
         #expect(throws: SACClient.AmountError.notPositive) { try SACClient.units(of: 0, keypadDecimals: 7) }
         #expect(throws: SACClient.AmountError.notPositive) { try SACClient.units(of: -1, keypadDecimals: 7) }
         #expect(throws: SACClient.AmountError.tooManyDecimals(allowed: 2)) {
@@ -66,8 +49,8 @@ struct PaymentCoreTests {
 
     // MARK: Ordre 1 : transfert déclaré par la Pocket
 
-    @Test("Pocket → admin, 0,5 XLM : entrée transfer déclarée et digest identiques au terminal, expiration = ledger + 120")
-    func declaredPocketTransfer() throws {
+    @Test("Transfert déclaré : entrée et digest identiques au terminal (Pocket → admin 0,5 XLM, expiration = ledger + 120 ; destinataire M avec memo ID plié)")
+    func declaredTransfers() throws {
         let declared = try SACClient.declareTransfer(
             token: xlmSAC, from: pocket, to: admin, units: 5_000_000,
             passphrase: passphrase, currentLedger: 1000, nonce: 1_234_567_890_123_456_789
@@ -76,26 +59,20 @@ struct PaymentCoreTests {
         #expect(try base64(declared.entry)
             == "AAAAAQAAAAEXZyNZ83PaLJiN85m37N9EyzJewm84Tq9DoXURVlTqRREiEPR96YEVAAAEYAAAAAEAAAAAAAAAAdeSi3LCcDzP6vfrn/TvTVBKVai5efybRQ6iyEK00c5hAAAACHRyYW5zZmVyAAAAAwAAABIAAAABF2cjWfNz2iyYjfOZt+zfRMsyXsJvOE6vQ6F1EVZU6kUAAAASAAAAAAAAAABXZ5r1Pz+DMcNFD5T8pJxRItNzD9JgDnFDKb85dk/fggAAAAoAAAAAAAAAAAAAAAAATEtAAAAAAA==")
         #expect(declared.digest.hexString == "e003c5a667e1cbfec4ad95ed399c9033848a97f687ad9eb16a4bd8605e13894d")
-    }
+        #expect(try SACClient.contractID(for: Asset(type: AssetType.ASSET_TYPE_NATIVE)!, network: .testnet) == xlmSAC,
+                "SAC XLM de testnet : même adresse que Asset.native().contractId(passphrase)")
 
-    @Test("Destinataire M (memo ID plié) : argument Address multiplexé et digest identiques au terminal")
-    func declaredMuxedTransfer() throws {
         #expect(try base64(SCValXDR.address(try SACClient.address(muxed))) == "AAAAEgAAAAIAAAAASZYC0nuyp3OwI6QUR5j5jTLYYx2fvGK3B06678sotaYQ49fO")
-        let declared = try SACClient.declareTransfer(
+        let toMuxed = try SACClient.declareTransfer(
             token: xlmSAC, from: pocket, to: muxed, units: 10_000_000,
             passphrase: passphrase, currentLedger: 1000, nonce: -42
         )
-        #expect(declared.digest.hexString == "41038fda293251f6240f1b066368ad43d4e130039125a290ad049162ccb6672c")
-    }
-
-    @Test("SAC XLM de testnet : même adresse que Asset.native().contractId(passphrase)")
-    func xlmContract() throws {
-        #expect(try SACClient.contractID(for: Asset(type: AssetType.ASSET_TYPE_NATIVE)!, network: .testnet) == xlmSAC)
+        #expect(toMuxed.digest.hexString == "41038fda293251f6240f1b066368ad43d4e130039125a290ad049162ccb6672c")
     }
 
     // MARK: AccountAuth
 
-    @Test("AccountAuth { auth, key } secp256k1 et P-256 : mêmes octets que accountChipSignature")
+    @Test("AccountAuth { auth, key } secp256k1 et P-256 : mêmes octets que accountChipSignature ; entrée du Main account signée dans la variante V2")
     func accountAuthBytes() throws {
         let k1 = ChipAuthEncoding.accountAuth(publicKey: k1Key, chipAuth: try ChipAuthEncoding.chipAuthSecp256k1(signature: signature, recoveryID: 1))
         #expect(try base64(k1) == Self.accountAuthK1)
@@ -105,10 +82,7 @@ struct PaymentCoreTests {
         )
         #expect(try base64(r1)
             == "AAAAEQAAAAEAAAACAAAADwAAAARhdXRoAAAAEAAAAAEAAAACAAAADwAAAAlTZWNwMjU2cjEAAAAAAAARAAAAAQAAAAIAAAAPAAAABXJuZF9iAAAAAAAADQAAABCrq6urq6urq6urq6urq6urAAAADwAAAAlzaWduYXR1cmUAAAAAAAANAAAAQBERERERERERERERERERERERERERERERERERERERERERIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIAAAAPAAAAA2tleQAAAAANAAAAQQRrF9Hy4SxCR/i85uVjpEDydwN9gS3rM6D0oTlF2JjClk/jQuL+Gn+bjufrSnwPnhYrzjNXazFezsu2QGg3v1H1AAAA")
-    }
 
-    @Test("Entrée du Main account signée : AccountAuth dans la variante reçue (V2), octets identiques au terminal")
-    func signedAccountEntry() throws {
         let prepared = preparedFromAccount()
         let chipAuth = try ChipAuthEncoding.chipAuthSecp256k1(signature: signature, recoveryID: 1)
         let signed = try SorobanAuth.restamped(prepared.entry, signature: ChipAuthEncoding.accountAuth(publicKey: k1Key, chipAuth: chipAuth))
@@ -160,23 +134,19 @@ struct PaymentCoreTests {
         ])
     }
 
-    @Test("Carte qui n'est pas dans la liste : refus avec sa clé, et AUCUN PIN (00 44) ni SIGN (00 18) envoyé")
-    func cardNotAcceptedGetsNoPIN() async {
+    @Test("Une carte étrangère ne voit jamais de PIN (00 44) ni de SIGN (00 18) : refus avec sa clé, et toujours « wrongCard » pour l'ancienne entrée à une seule carte")
+    func foreignCardGetsNoPIN() async {
         let card = FakeInfineon(key: k1Key)
         await #expect(throws: ChipError.cardNotAccepted(tapped: k1Key)) {
             try await ChipSigning.sign(card, digests: [digest], acceptedKeys: [r1Key], pin: "1234")
         }
-        #expect(!card.sent.contains { $0.count > 1 && $0[1] == 0x44 })
-        #expect(!card.sent.contains { $0.count > 1 && $0[1] == 0x18 })
-    }
+        #expect(!card.sent.contains { $0.count > 1 && ($0[1] == 0x44 || $0[1] == 0x18) })
 
-    @Test("Ancienne entrée (une seule carte attendue) : toujours « wrongCard », et toujours aucun PIN envoyé")
-    func singleKeyStillWrongCard() async {
-        let card = FakeInfineon(key: k1Key)
+        let single = FakeInfineon(key: k1Key)
         await #expect(throws: ChipError.wrongCard) {
-            try await ChipSigning.sign(card, digests: [digest], expectedKey: r1Key, pin: "1234")
+            try await ChipSigning.sign(single, digests: [digest], expectedKey: r1Key, pin: "1234")
         }
-        #expect(!card.sent.contains { $0.count > 1 && $0[1] == 0x44 })
+        #expect(!single.sent.contains { $0.count > 1 && ($0[1] == 0x44 || $0[1] == 0x18) })
     }
 
     @Test("Une carte a toujours un PIN : sans PIN actif, elle ne signe pas de paiement ; seule une carte attendue (enrôlement) signe avant son SET PIN")
@@ -194,71 +164,58 @@ struct PaymentCoreTests {
 
     // MARK: « Check again »
 
-    @Test("Transaction confirmée → envoyé")
-    func checkSent() async throws {
-        let ledger = FakeLedger(lookup: .init(status: .success, latestLedger: 1010, latestLedgerCloseTime: 5000))
-        #expect(try await PaymentClient.check(trace(hash: "aa", maxTime: 4990), ledger: ledger) == .sent(hash: "aa"))
-    }
+    @Test("« Check again » : confirmée → envoyé ; introuvable avant la limite de 60 s → peut encore passer ; après → attendre l'expiration ; refusée → attendre aussi ; après l'expiration : rien n'est parti seulement si certain")
+    func checkOutcomes() async throws {
+        // Confirmée.
+        let confirmed = FakeLedger(lookup: .init(status: .success, latestLedger: 1010, latestLedgerCloseTime: 5000))
+        #expect(try await PaymentClient.check(trace(hash: "aa", maxTime: 4990), ledger: confirmed) == .sent(hash: "aa"))
 
-    @Test("Introuvable, mais le dernier ledger a fermé avant la limite de 60 s → elle peut encore passer")
-    func checkPending() async throws {
-        let ledger = FakeLedger(lookup: .init(status: .notFound, latestLedger: 1010, latestLedgerCloseTime: 4990))
-        #expect(try await PaymentClient.check(trace(hash: "aa", maxTime: 4990), ledger: ledger) == .pending)
-        #expect(ledger.scanned == false)
-    }
+        // Introuvable, mais le dernier ledger a fermé avant la limite de 60 s : elle peut encore passer.
+        let early = FakeLedger(lookup: .init(status: .notFound, latestLedger: 1010, latestLedgerCloseTime: 4990))
+        #expect(try await PaymentClient.check(trace(hash: "aa", maxTime: 4990), ledger: early) == .pending)
+        #expect(early.scanned == false)
 
-    @Test("Introuvable après sa limite, autorisation encore valable → attendre, avec l'heure estimée de l'expiration")
-    func checkWaiting() async throws {
-        let ledger = FakeLedger(lookup: .init(status: .notFound, latestLedger: 1100, latestLedgerCloseTime: 5000))
-        let result = try await PaymentClient.check(trace(hash: "aa", maxTime: 4990), ledger: ledger)
-        // Expiration 1120 : l'autorisation est morte quand le ledger 1121 ferme, 21 ledgers après 1100, estimés à 6 s.
-        #expect(result == .waiting(untilLedger: 1120, estimatedEnd: Date(timeIntervalSince1970: 5000 + 21 * 6)))
-        #expect(ledger.scanned == false)
-    }
+        // Introuvable après sa limite, autorisation encore valable : attendre, avec l'heure estimée de l'expiration
+        // (expiration 1120 : morte quand le ledger 1121 ferme, 21 ledgers après 1100, estimés à 6 s).
+        let late = FakeLedger(lookup: .init(status: .notFound, latestLedger: 1100, latestLedgerCloseTime: 5000))
+        #expect(try await PaymentClient.check(trace(hash: "aa", maxTime: 4990), ledger: late)
+            == .waiting(untilLedger: 1120, estimatedEnd: Date(timeIntervalSince1970: 5000 + 21 * 6)))
+        #expect(late.scanned == false)
 
-    @Test("Échouée sur la chaîne : l'autorisation reste valable jusqu'à son expiration → attendre aussi")
-    func checkFailedStillWaits() async throws {
-        let ledger = FakeLedger(lookup: .init(status: .failed("txFailed"), latestLedger: 1050, latestLedgerCloseTime: 5000))
-        guard case .waiting = try await PaymentClient.check(trace(hash: "aa", maxTime: 9999), ledger: ledger) else {
+        // Échouée sur la chaîne : l'autorisation reste valable jusqu'à son expiration.
+        let failed = FakeLedger(lookup: .init(status: .failed("txFailed"), latestLedger: 1050, latestLedgerCloseTime: 5000))
+        guard case .waiting = try await PaymentClient.check(trace(hash: "aa", maxTime: 9999), ledger: failed) else {
             Issue.record("expected waiting"); return
         }
-    }
 
-    @Test("Refusée avant l'envoi (pas de hash) : on lit le dernier ledger ; avant l'expiration → attendre")
-    func checkWithoutHash() async throws {
-        let ledger = FakeLedger(latest: (1120, 6000))
-        guard case .waiting(1120, _) = try await PaymentClient.check(trace(hash: nil, maxTime: nil), ledger: ledger) else {
+        // Refusée avant l'envoi (pas de hash) : on lit le dernier ledger ; avant l'expiration, attendre.
+        let noHash = FakeLedger(latest: (1120, 6000))
+        guard case .waiting(1120, _) = try await PaymentClient.check(trace(hash: nil, maxTime: nil), ledger: noHash) else {
             Issue.record("expected waiting until 1120"); return
         }
-    }
 
-    @Test("Après l'expiration, notre autorisation (nonce) n'apparaît dans aucune transaction → rien n'est parti, certain")
-    func checkNothingSent() async throws {
-        let ledger = FakeLedger(latest: (1121, 6000))
-        ledger.scan = .init(transactionHashes: ["bb"], oldestLedger: 10, latestLedger: 1125)
-        ledger.envelopes = ["bb": try envelope(nonce: 7)]
-        #expect(try await PaymentClient.check(trace(hash: nil, maxTime: nil), ledger: ledger) == .nothingSent)
-        #expect(ledger.scannedRange == 1000...1120)
-    }
+        // Après l'expiration, notre autorisation (nonce) n'apparaît dans aucune transaction : rien n'est parti, certain.
+        let expired = FakeLedger(latest: (1121, 6000))
+        expired.scan = .init(transactionHashes: ["bb"], oldestLedger: 10, latestLedger: 1125)
+        expired.envelopes = ["bb": try envelope(nonce: 7)]
+        #expect(try await PaymentClient.check(trace(hash: nil, maxTime: nil), ledger: expired) == .nothingSent)
+        #expect(expired.scannedRange == 1000...1120)
 
-    @Test("Après l'expiration, notre autorisation a servi dans une autre transaction → envoyé, par celle-là")
-    func checkReplayed() async throws {
-        let ledger = FakeLedger(latest: (1121, 6000))
-        ledger.scan = .init(transactionHashes: ["bb", "cc"], oldestLedger: 10, latestLedger: 1125)
-        ledger.envelopes = ["bb": try envelope(nonce: 7), "cc": try envelope(nonce: -42)]
-        #expect(try await PaymentClient.check(trace(hash: nil, maxTime: nil), ledger: ledger) == .sent(hash: "cc"))
-    }
+        // Après l'expiration, elle a servi dans une autre transaction : envoyé, par celle-là.
+        let replayed = FakeLedger(latest: (1121, 6000))
+        replayed.scan = .init(transactionHashes: ["bb", "cc"], oldestLedger: 10, latestLedger: 1125)
+        replayed.envelopes = ["bb": try envelope(nonce: 7), "cc": try envelope(nonce: -42)]
+        #expect(try await PaymentClient.check(trace(hash: nil, maxTime: nil), ledger: replayed) == .sent(hash: "cc"))
 
-    @Test("Historique du RPC trop court, ou transaction illisible → impossible de trancher, jamais « rien n'est parti »")
-    func checkUndetermined() async throws {
-        let ledger = FakeLedger(latest: (1121, 6000))
-        ledger.scan = .init(transactionHashes: [], oldestLedger: 1001, latestLedger: 1125)
-        guard case .undetermined = try await PaymentClient.check(trace(hash: nil, maxTime: nil), ledger: ledger) else {
-            Issue.record("expected undetermined"); return
+        // Historique du RPC trop court, ou transaction illisible : impossible de trancher, jamais « rien n'est parti ».
+        let short = FakeLedger(latest: (1121, 6000))
+        short.scan = .init(transactionHashes: [], oldestLedger: 1001, latestLedger: 1125)
+        guard case .undetermined = try await PaymentClient.check(trace(hash: nil, maxTime: nil), ledger: short) else {
+            Issue.record("expected undetermined (history too short)"); return
         }
-        ledger.scan = .init(transactionHashes: ["dd"], oldestLedger: 10, latestLedger: 1125)
-        guard case .undetermined = try await PaymentClient.check(trace(hash: nil, maxTime: nil), ledger: ledger) else {
-            Issue.record("expected undetermined"); return
+        short.scan = .init(transactionHashes: ["dd"], oldestLedger: 10, latestLedger: 1125)
+        guard case .undetermined = try await PaymentClient.check(trace(hash: nil, maxTime: nil), ledger: short) else {
+            Issue.record("expected undetermined (unreadable transaction)"); return
         }
     }
 

@@ -11,8 +11,8 @@ struct MoveTests {
         return (model, service)
     }
 
-    @Test("Par défaut : de Main vers le wallet de la première carte (maquette E1)")
-    func defaults() async {
+    @Test("Par défaut de Main vers le wallet de la première carte, jamais le même tiroir des deux côtés, refus au-delà du solde")
+    func defaultsAndDrawers() async {
         let (model, _) = await loadedMove()
         #expect(model.isMove)
         #expect(model.selectedDrawer?.id == "main")
@@ -21,11 +21,7 @@ struct MoveTests {
         model.setAmount(50)
         #expect(model.canReview)
         #expect(model.destinationBalanceLine.after == SendAsset.usdc.formattedWithCode(Decimal(string: "112.5")!))
-    }
 
-    @Test("Jamais le même tiroir des deux côtés : choisir l'autre côté échange, ⇅ échange")
-    func neverSameDrawer() async {
-        let (model, _) = await loadedMove()
         model.select(drawerID: "0421")
         #expect(model.selectedDrawer?.id == "0421")
         #expect(model.destinationDrawer?.id == "main")
@@ -38,20 +34,15 @@ struct MoveTests {
         model.selectDestination(drawerID: "0688")
         #expect(model.selectedDrawer?.id == "0421")
         #expect(model.destinationDrawer?.id == "0688")
-    }
 
-    @Test("Montant au-delà du solde du tiroir de départ : refusé")
-    func insufficient() async {
-        let (model, _) = await loadedMove()
-        model.select(drawerID: "0421")
         model.setAmount(100)
-        #expect(model.amountIssue != nil)
+        #expect(model.amountIssue != nil, "Plus que le solde du tiroir de départ")
         #expect(!model.canReview)
     }
 
-    @Test("Brouillon : l'adresse exacte du tiroir d'arrivée, son nom, le tiroir de départ, marqué Move")
-    func draft() async throws {
-        let (model, _) = await loadedMove()
+    @Test("Un Move depuis Main : brouillon vers l'adresse exacte du tiroir d'arrivée, PIN puis un tap, le reçu nomme les deux tiroirs")
+    func moveFromMain() async throws {
+        let (model, service) = await loadedMove()
         model.setAmount(50)
         model.continueToReview()
         let draft = try #require(model.draft)
@@ -62,59 +53,33 @@ struct MoveTests {
         #expect(draft.drawer.kind == .main)
         #expect(draft.destination?.id == "0421")
         #expect(model.isReviewPresented)
-    }
 
-    @Test("Depuis Main : n'importe quelle carte, PIN puis un tap, puis C9")
-    func fromMain() async {
-        let (model, service) = await loadedMove()
-        model.setAmount(50)
-        model.continueToReview()
         #expect(model.signingSteps == [.pin, .tapToSign])
         model.confirmReview()
         await eventually { model.signingStage == .enteringPin }
         model.pinEntered("1234")
-        model.scanCard()
-        await eventually { if case .finished(.sent) = model.signingStage { true } else { false } }
+        await eventually { hasSent(model) }
         guard case .finished(.sent(let receipt)) = model.signingStage else { Issue.record("expected sent, got \(model.signingStage)"); return }
         #expect(receipt.summary.recipientLabel == "Jungle's wallet")
         #expect(receipt.summary.drawerTitle == "Main account")
         #expect(service.signCount == 1)
     }
 
-    @Test("Depuis le wallet d'une carte sans PIN : un seul tap ; vers Main")
-    func fromCardWithoutPIN() async {
-        let (model, service) = await loadedMove(cards: .noPin)
-        model.select(drawerID: "0421")
-        #expect(model.destinationDrawer?.id == "main")
-        model.setAmount(10)
-        model.continueToReview()
-        #expect(model.signingSteps == [.tapToSign])
-        model.confirmReview()
-        // Pas de PIN : la fenêtre NFC s'ouvre dès « Looks good ».
-        await eventually { if case .finished(.sent) = model.signingStage { true } else { false } }
-        #expect(service.lastPin == nil)
-        #expect(model.draft?.recipient.address == MockReceiveDataSource.mainAddress)
-    }
-
-    @Test("Un seul tiroir (Main seul) : pas de Move possible")
-    func mainOnly() async {
+    @Test("Pas de Move avec un seul tiroir (Main seul) ; un envoi n'a jamais de tiroir d'arrivée")
+    func noMoveWithoutTwoDrawers() async {
         let service = MockSendService(dataScenario: .mainOnly, delay: .zero, nfcDelay: .zero)
-        let model = SendFlowModel(service: service, kind: .move, timing: .immediate)
-        await model.load()
-        model.setAmount(1)
-        #expect(model.destinationDrawer == nil)
-        #expect(!model.canReview)
-    }
+        let move = SendFlowModel(service: service, kind: .move, timing: .immediate)
+        await move.load()
+        move.setAmount(1)
+        #expect(move.destinationDrawer == nil)
+        #expect(!move.canReview)
 
-    @Test("Un envoi n'a jamais de tiroir d'arrivée")
-    func sendHasNoDestination() async {
-        let service = MockSendService(delay: .zero, nfcDelay: .zero)
-        let model = SendFlowModel(service: service, timing: .immediate)
-        await model.load()
-        #expect(model.destinationDrawer == nil)
-        model.choose(SendContact(id: "maya", name: "Maya", color: .pink, address: MockSendService.mayaAddress))
-        model.setAmount(10)
-        model.continueToReview()
-        #expect(model.draft?.isMove == false)
+        let send = SendFlowModel(service: MockSendService(delay: .zero, nfcDelay: .zero), timing: .immediate)
+        await send.load()
+        #expect(send.destinationDrawer == nil)
+        send.choose(SendContact(id: "maya", name: "Maya", color: .pink, address: MockSendService.mayaAddress))
+        send.setAmount(10)
+        send.continueToReview()
+        #expect(send.draft?.isMove == false)
     }
 }

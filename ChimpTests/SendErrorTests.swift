@@ -8,73 +8,49 @@ import Testing
 /// lue), raisons d'un échec après la signature.
 struct SendErrorTests {
     private let digest = Data((0..<32).map { UInt8($0) })
-    private let k1Key = MockChipReader.secp256k1Key
-    private let r1Key = MockChipReader.p256Key
-
-    private func reviewReady(
-        drawerID: String,
-        order: SigningOrder = .pinThenTap,
-        cards: MockSendService.CardSetup = .allWithPin
-    ) async -> (SendFlowModel, MockSendService) {
-        let service = MockSendService(cardSetup: cards, delay: .zero, nfcDelay: .zero)
-        let model = SendFlowModel(service: service, signingOrder: order, timing: .immediate)
-        await model.loadIfNeeded()
-        model.choose(SendContact(id: "maya", name: "Maya", color: .pink, address: MockSendService.mayaAddress))
-        model.select(drawerID: drawerID)
-        model.setAmount(10)
-        model.continueToReview()
-        return (model, service)
-    }
-
-    private func isSent(_ model: SendFlowModel) -> Bool {
-        if case .finished(.sent) = model.signingStage { return true }
-        return false
-    }
+    private let k1Key = Fixture.infineonKey
+    private let r1Key = Fixture.duoxKey
 
     private func wrongCard(_ model: SendFlowModel) -> (WrongCard, SigningStep)? {
         if case .wrongCard(let card, let retry) = model.signingStage { return (card, retry) }
         return nil
     }
 
-    // MARK: Core : premier tap (readOrSign)
+    /// La carte n'a reçu ni VERIFY PIN ni SIGN.
+    private func neverVerifiedOrSigned(_ card: FakeInfineon) -> Bool {
+        !card.sent.contains { $0.count > 1 && ($0[1] == 0x44 || $0[1] == 0x18) }
+    }
 
-    @Test("readOrSign, carte avec PIN : lue seulement (SELECT, GET KEY INFO), ni VERIFY PIN ni SIGN")
-    func readOrSignWithPIN() async throws {
-        let card = FakeInfineon(key: k1Key)
-        let result = try await ChipSigning.readOrSign(card, digests: [digest], acceptedKeys: [k1Key])
+    @Test("Le premier tap ne signe jamais sans PIN : carte à PIN lue seulement, carte à PIN non posée refusée, carte hors du compte refusée")
+    func chipReadingNeverSignsWithoutPIN() async throws {
+        let withPIN = FakeInfineon(key: k1Key)
+        let result = try await ChipSigning.readOrSign(withPIN, digests: [digest], acceptedKeys: [k1Key])
         guard case .needsPIN(let info) = result else { Issue.record("expected needsPIN"); return }
         #expect(info.publicKey == k1Key)
-        #expect(!card.sent.contains { $0.count > 1 && ($0[1] == 0x44 || $0[1] == 0x18) })
-    }
+        #expect(neverVerifiedOrSigned(withPIN))
 
-    @Test("readOrSign, carte à PIN sans PIN (déblocage interrompu) : refusée, rien n'est signé")
-    func readOrSignWithoutPIN() async throws {
-        let card = FakeInfineon(key: k1Key, pin: nil)
+        let pinNotSet = FakeInfineon(key: k1Key, pin: nil)
         await #expect(throws: ChipError.pinNotSet) {
-            try await ChipSigning.readOrSign(card, digests: [digest], acceptedKeys: [r1Key, k1Key])
+            try await ChipSigning.readOrSign(pinNotSet, digests: [digest], acceptedKeys: [r1Key, k1Key])
         }
-        #expect(!card.sent.contains { $0.count > 1 && ($0[1] == 0x44 || $0[1] == 0x18) })
-    }
+        #expect(neverVerifiedOrSigned(pinNotSet))
 
-    @Test("readOrSign, carte refusée : refus avec sa clé, aucune commande après la lecture")
-    func readOrSignRefused() async {
-        let card = FakeInfineon(key: k1Key, pin: nil)
+        let outsider = FakeInfineon(key: k1Key, pin: nil)
         await #expect(throws: ChipError.cardNotAccepted(tapped: k1Key)) {
-            try await ChipSigning.readOrSign(card, digests: [digest], acceptedKeys: [r1Key])
+            try await ChipSigning.readOrSign(outsider, digests: [digest], acceptedKeys: [r1Key])
         }
-        #expect(!card.sent.contains { $0.count > 1 && ($0[1] == 0x44 || $0[1] == 0x18) })
+        #expect(neverVerifiedOrSigned(outsider))
     }
 
     // MARK: C7 · Wrong card
 
     @Test("Wallet de Jungle, Banana tapée : « Wrong banana! », retaper Jungle avec le même PIN, rien d'envoyé")
     func otherCardOfTheAccount() async {
-        let (model, service) = await reviewReady(drawerID: "0421")
+        let (model, service) = await reviewReadySend(drawerID: "0421")
         service.nextSignError = ChipError.cardNotAccepted(tapped: k1Key)
         model.confirmReview()
         await eventually { model.signingStage == .enteringPin }
         model.pinEntered("1234")
-        model.scanCard()
         await eventually { wrongCard(model) != nil }
         guard let (card, retry) = wrongCard(model) else { Issue.record("expected C7"); return }
         #expect(card == WrongCard(reason: .otherWallet, tapped: KnownCard(name: "Banana", color: .banana), needed: KnownCard(name: "Jungle", color: .jungle)))
@@ -85,44 +61,22 @@ struct SendErrorTests {
         model.retryAfterWrongCard()
         #expect(model.signingStage == .scanning(.tapToSign), "« Try again » relance le scan")
         #expect(model.pin == "1234", "Le PIN reste pour retaper la bonne carte")
-        await eventually { isSent(model) }
+        await eventually { hasSent(model) }
         #expect(service.lastPin == "1234")
         #expect(model.pin.isEmpty)
     }
 
-    @Test("Wallet d'une carte, carte inconnue : « That card isn't one of yours », carte attendue affichée")
-    func unknownCardForAWallet() async {
-        let (model, service) = await reviewReady(drawerID: "0421")
+    @Test("Carte hors du compte : la carte attendue du wallet est affichée, aucune pour Main ; « Cancel » efface le PIN", arguments: ["0421", "main"])
+    func unknownCard(drawerID: String) async {
+        let (model, service) = await reviewReadySend(drawerID: drawerID)
         service.nextSignError = ChipError.cardNotAccepted(tapped: r1Key)
         model.confirmReview()
         await eventually { model.signingStage == .enteringPin }
         model.pinEntered("1234")
-        model.scanCard()
         await eventually { wrongCard(model) != nil }
-        #expect(wrongCard(model)?.0 == WrongCard(reason: .notYours, tapped: nil, needed: KnownCard(name: "Jungle", color: .jungle)))
-    }
+        let needed = drawerID == "main" ? nil : KnownCard(name: "Jungle", color: .jungle)
+        #expect(wrongCard(model)?.0 == WrongCard(reason: .notYours, tapped: nil, needed: needed))
 
-    @Test("Main account, carte hors du compte : « Any card of your account can sign », pas de carte attendue")
-    func unknownCardForMain() async {
-        let (model, service) = await reviewReady(drawerID: "main")
-        service.nextSignError = ChipError.cardNotAccepted(tapped: r1Key)
-        model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
-        model.pinEntered("1234")
-        model.scanCard()
-        await eventually { wrongCard(model) != nil }
-        #expect(wrongCard(model)?.0 == WrongCard(reason: .notYours, tapped: nil, needed: nil))
-    }
-
-    @Test("C7 puis « Cancel » : retour à la vérification, PIN effacé, rien de préparé")
-    func cancelFromWrongCard() async {
-        let (model, service) = await reviewReady(drawerID: "0421")
-        service.nextSignError = ChipError.cardNotAccepted(tapped: k1Key)
-        model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
-        model.pinEntered("1234")
-        model.scanCard()
-        await eventually { wrongCard(model) != nil }
         model.cancelSigning()
         #expect(model.signingStage == .idle)
         #expect(model.pin.isEmpty)
@@ -132,7 +86,7 @@ struct SendErrorTests {
 
     @Test("Tap puis PIN : le premier tap refusé mène à C7 avant tout PIN")
     func tapThenPinFirstTapRefused() async {
-        let (model, service) = await reviewReady(drawerID: "0421", order: .tapThenPin)
+        let (model, service) = await reviewReadySend(drawerID: "0421", order: .tapThenPin)
         service.nextReadError = ChipError.cardNotAccepted(tapped: k1Key)
         model.confirmReview()
         await eventually { wrongCard(model) != nil }
@@ -142,51 +96,41 @@ struct SendErrorTests {
         #expect(model.signingStage == .scanning(.tapToRead))
     }
 
-    @Test("Tap puis PIN : le second tap n'accepte que la carte lue au premier (son PIN)")
+    @Test("Tap puis PIN : le second tap n'accepte que la carte lue au premier ; une autre carte → « your PIN is for Jungle »")
     func tapThenPinSecondTapLimitedToFirstCard() async {
-        let (model, service) = await reviewReady(drawerID: "main", order: .tapThenPin)
-        service.readCardKey = k1Key
-        model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
-        model.pinEntered("4321")
-        model.scanCard()
-        await eventually { isSent(model) }
-        #expect(service.lastOnlyCard == k1Key)
-        #expect(service.lastPin == "4321")
-    }
-
-    @Test("Tap puis PIN : au second tap, une autre carte → « your PIN is for Jungle »")
-    func tapThenPinSecondTapOtherCard() async {
-        let (model, service) = await reviewReady(drawerID: "main", order: .tapThenPin)
+        let (model, service) = await reviewReadySend(drawerID: "main", order: .tapThenPin)
         service.readCardKey = r1Key
         model.confirmReview()
         await eventually { model.signingStage == .enteringPin }
-        model.pinEntered("4321")
         service.nextSignError = ChipError.cardNotAccepted(tapped: k1Key)
-        model.scanCard()
+        model.pinEntered("4321")
         await eventually { wrongCard(model) != nil }
         #expect(wrongCard(model)?.0 == WrongCard(reason: .notTheSameCard, tapped: KnownCard(name: "Banana", color: .banana), needed: KnownCard(name: "Jungle", color: .jungle)))
         #expect(wrongCard(model)?.1 == .tapToSign)
+
+        model.retryAfterWrongCard()
+        await eventually { hasSent(model) }
+        #expect(service.lastOnlyCard == r1Key)
+        #expect(service.lastPin == "4321")
     }
 
     @Test("Tap puis PIN, carte lue sans PIN (compte mixte) : elle signe dans le même tap, pas de second tap")
     func tapThenPinCardWithoutPINSignsAtOnce() async {
-        let (model, service) = await reviewReady(drawerID: "main", order: .tapThenPin, cards: .mixed)
+        let (model, service) = await reviewReadySend(drawerID: "main", order: .tapThenPin, cards: .mixed)
         service.readCardUsesPin = false
         model.confirmReview()
-        await eventually { isSent(model) }
-        #expect(isSent(model))
+        await eventually { hasSent(model) }
         #expect(service.readCount == 1)
         #expect(service.signCount == 1, "La signature a eu lieu pendant la lecture")
         #expect(service.submitCount == 1)
         #expect(service.lastPin == nil)
     }
 
-    // MARK: Vrai service : second tap limité à la carte lue
+    // MARK: Vrai service
 
     @Test("Compte de frais pas prêt, ou destinataire fermé, avant le tap : la phrase propre, jamais « vérifiez la connexion »")
     func preparationMessages() {
-        let drawer = SendDrawer(id: "main", kind: .main, address: "CDU45A6K2WTMLRDUEQ7SXGOUICJVRWSLZCYPLWB7W6FVQLD7LPNRVVFR", balances: [.xlm: 10], usesPin: true)
+        let drawer = SendDrawer(id: "main", kind: .main, address: Fixture.otherAccount, balances: [.xlm: 10], usesPin: true)
         let offline = SendFlowModel.preparationMessage(for: URLError(.notConnectedToInternet), drawer: drawer)
         let causes: [Error] = [
             FeeAccountError.notFunded("G"), FeeAccountError.cannotPay("G"), FeeAccountError.needsPasskey, FeeAccountError.noPRF,
@@ -230,8 +174,8 @@ struct SendErrorTests {
     // MARK: Outils
 
     private func preparedFromMain(acceptedKeys: [ChipPublicKey]) throws -> PreparedSend {
-        let account = "CDU45A6K2WTMLRDUEQ7SXGOUICJVRWSLZCYPLWB7W6FVQLD7LPNRVVFR"
-        let token = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC"
+        let account = Fixture.otherAccount
+        let token = Fixture.xlmSAC
         let declared = try SACClient.declareTransfer(
             token: token, from: account, to: MockSendService.mayaAddress, units: 10_000_000,
             passphrase: ChimpNetworkConfig.testnet.passphrase, currentLedger: 1000, nonce: 1
