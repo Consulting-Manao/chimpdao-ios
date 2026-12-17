@@ -117,9 +117,9 @@ final class MockLendingService: VaultService {
 
     func refreshedIfNeeded(_ prepared: PreparedVault) async throws -> PreparedVault { prepared }
 
-    func readCard(for prepared: PreparedVault) async throws -> VaultCardRead {
+    func readCard(for prepared: PreparedVault) async throws -> CardRead<SignedVault> {
         let read = try await send.readCard(for: sendEquivalent(prepared))
-        return VaultCardRead(check: read.check, signed: read.signed.map { SignedVault(prepared: prepared, cardName: $0.cardName) })
+        return CardRead(check: read.check, signed: read.signed.map { SignedVault(prepared: prepared, cardName: $0.cardName) })
     }
 
     func signWithPasskey(_ prepared: PreparedVault) async throws -> SignedVault {

@@ -4,14 +4,13 @@ import Observation
 /// ViewModel du parcours du vault (F3 à F5 pour mettre, F7 pour retirer, F8 pour les issues incertaines ; D1) : tiroir,
 /// montant, devis, vérification, PIN et tap, et les mêmes états d'envoi qu'Envoyer et Swap.
 ///
-/// Mêmes garanties que Swap (`SwapFlowModel`, dont la machine à états est reprise) : une seule préparation et une seule
-/// signature à la fois, rien n'interrompt la signature ni l'envoi (`isSigningLocked`), une issue incertaine est gardée sur
-/// le téléphone et revérifiée (« Check again »), « Nothing was moved » seulement quand c'est certain.
+/// La signature et l'issue sont celles d'Envoyer et de Swap (`SigningFlowModel`) : « Nothing was moved » seulement
+/// quand c'est certain.
 ///
 /// Affichage : des quantités d'actif seulement, aucun taux promis (décision de Barth du 2026-10-15). Ne fait aucun calcul
 /// crypto et ne connaît que le protocole `VaultService`.
 @Observable
-final class VaultFlowModel {
+final class VaultFlowModel: SigningFlowModel<VaultDraft, PreparedVault, SignedVault, VaultReceipt> {
     enum LoadPhase: Equatable {
         case loading
         case loaded
@@ -88,50 +87,17 @@ final class VaultFlowModel {
 
     var isReviewPresented = false
     var isDrawerSheetPresented = false
-    private(set) var draft: VaultDraft?
-
-    let signingOrder: SigningOrder
-    private(set) var stage: VaultStage = .idle
-    /// PIN tapé : gardé en mémoire le temps de la signature seulement, jamais enregistré ni journalisé.
-    var pin = ""
-    var pinState: ChimpPinState = .entering
-    private(set) var cardCheck: CardCheck?
-    private var prepared: PreparedVault?
-    /// Préparation lancée par « Looks good », encore en cours (le PIN se tape pendant ce temps).
-    /// Une passkey du Main approuve, pas une carte (choisie, ou le Main n'a que des passkeys).
-    var approvesWithPasskey = false
-    private var preparation: Task<PreparedVault, Error>?
-    private(set) var signed: SignedVault?
     private(set) var preparationIssue: PreparationIssue?
     /// Le vault a bougé : un nouveau devis remplace le brouillon dès qu'il arrive (vérification complète à refaire).
     private(set) var isRefreshingQuote = false
     /// Écran « le montant a bougé », par-dessus la vérification.
     private(set) var amountMoved: AmountMoved?
-    private(set) var tapProblem: TapProblem?
-    /// Après le PIN (ou « Scan my card ») : la signature se prépare encore (réseau), la fenêtre NFC d'iOS n'est pas
-    /// encore ouverte. La feuille dit « Getting ready… » au lieu de « Hold your card » (demande de Barth du 2026-11-05).
-    private(set) var isGettingReady = false
-    private(set) var technicalDetails: String?
-
-    private(set) var pending: PendingSend?
-    private(set) var summary: VaultSummary?
-    private(set) var resumedPending = false
-    /// F3c : une autre opération attend son issue (un envoi, un swap) : rien ne se signe avant.
-    private(set) var blockedByPendingPayment = false
-    private(set) var pendingSaveFailed = false
-    private(set) var failureReason: SendFailureReason?
-    private var waitTask: Task<Void, Never>?
     private var quoteTask: Task<Void, Never>?
-    let pinLength = 4
 
-    private let service: VaultService
-    private var hasLoaded = false
-    private let timing: FlowTiming
-
-    var onExit: (() -> Void)?
+    private let service: any VaultService
 
     init(
-        service: VaultService,
+        service: some VaultService,
         action: VaultAction,
         signingOrder: SigningOrder = .pinThenTap,
         initialDrawerID: String? = nil,
@@ -139,35 +105,16 @@ final class VaultFlowModel {
     ) {
         self.service = service
         self.action = action
-        self.signingOrder = signingOrder
-        self.timing = timing
-        if let initialDrawerID { selectedDrawerID = initialDrawerID }
         hasChosenDrawer = initialDrawerID != nil
+        super.init(service: service, signingOrder: signingOrder, timing: timing)
+        if let initialDrawerID { selectedDrawerID = initialDrawerID }
     }
 
     private var hasChosenDrawer: Bool
 
     // MARK: Chargement
 
-    func loadIfNeeded() async {
-        guard !hasLoaded else { return }
-        hasLoaded = true
-        if let waiting = service.pendingSend {
-            pending = waiting
-            guard let vault = VaultSummary(waiting, network: context?.network ?? service.network) else {
-                blockedByPendingPayment = true
-                await load()
-                return
-            }
-            summary = vault
-            resumedPending = true
-            await check()
-            return
-        }
-        await load()
-    }
-
-    func load() async {
+    override func load() async {
         loadPhase = .loading
         do {
             let context = try await service.fetchContext()
@@ -191,25 +138,9 @@ final class VaultFlowModel {
 
     // MARK: F3c · Une autre opération attend son issue
 
-    private(set) var isCheckingPendingPayment = false
-
+    /// « Check again » : vérifie l'opération en attente. Issue certaine : le vault redevient possible.
     func checkPendingPayment() async {
-        guard blockedByPendingPayment, let waiting = pending, !isCheckingPendingPayment else { return }
-        isCheckingPendingPayment = true
-        defer { isCheckingPendingPayment = false }
-        do {
-            switch try await service.check(waiting.trace) {
-            case .sent, .nothingSent:
-                try? service.setPendingSend(nil)
-                pending = nil
-                blockedByPendingPayment = false
-                if context == nil { await load() }
-            case .pending, .waiting, .undetermined:
-                break
-            }
-        } catch {
-            technicalDetails = error.technicalDetails
-        }
+        if await clearBlockingPayment(), context == nil { await load() }
     }
 
     // MARK: F3 / F7 · Tiroir et montant
@@ -406,70 +337,21 @@ final class VaultFlowModel {
         isReviewPresented = true
     }
 
-    // MARK: Vérification → PIN / tap
+    // MARK: Vérification → PIN / tap (`SigningFlowModel`)
 
-    var isSigningLocked: Bool {
-        switch stage {
-        case .preparing, .scanning, .sending, .checking, .finished: true
-        case .idle, .choosingApprover, .enteringPin, .waitingForTap, .wrongCard: false
-        }
+    /// Ce qui a été signé, pour les écrans d'après, y compris une opération en attente sur laquelle le parcours s'est rouvert.
+    var summary: VaultSummary? {
+        signed.map { VaultSummary($0.prepared.draft) } ?? resumed.flatMap { VaultSummary($0, network: service.network) }
     }
 
-    var isSigningSheetPresented: Bool {
-        switch stage {
-        case .choosingApprover, .enteringPin, .waitingForTap, .scanning: true
-        default: false
-        }
-    }
+    /// Un envoi ou un swap qui attend son issue bloque le vault au lieu d'être repris (F3c).
+    override func resumes(_ pending: PendingSend) -> Bool { VaultSummary(pending, network: service.network) != nil }
 
-    var showsStatus: Bool {
-        switch stage {
-        case .sending, .checking, .finished: true
-        default: false
-        }
-    }
-
-    var signingSteps: [SigningStep] {
-        guard let drawer = draft?.drawer else { return [] }
-        if let cardCheck, !cardCheck.usesPin { return [.tapToSign] }
-        switch (signingOrder, drawer.usesPin) {
-        case (_, false): return [.tapToSign]
-        case (.pinThenTap, true): return [.pin, .tapToSign]
-        case (.tapThenPin, true): return [.tapToRead, .pin, .tapToSign]
-        }
-    }
-
-    var currentSigningStep: SigningStep? {
-        switch stage {
-        case .enteringPin: .pin
-        case .waitingForTap(let step), .scanning(let step): step
-        default: nil
-        }
-    }
-
-    /// « Looks good » : prépare la signature (réseau, avant toute session NFC), puis ouvre la première feuille.
-    func confirmReview() {
-        guard stage == .idle, let draft, !blockedByPendingPayment, !isRefreshingQuote else { return }
+    /// Pas pendant qu'un nouveau devis remplace le brouillon.
+    override func confirmReview() {
+        guard stage == .idle, draft != nil, !blockedByPendingPayment, !isRefreshingQuote else { return }
         preparationIssue = nil
-        technicalDetails = nil
-        // Si le PIN vient d'abord, son pavé s'ouvre tout de suite : la préparation se fait pendant la saisie.
-        let task = Task { try await service.prepare(draft) }
-        preparation = task
-        startApproval(draft.drawer.approval)
-        Task {
-            do {
-                let ready = try await task.value
-                guard preparation == task else { return }
-                prepared = ready
-                preparation = nil
-                preparationDone()
-            } catch {
-                // Annulée par « Cancel » : `cancelSigning` a déjà tout remis à zéro.
-                guard preparation == task else { return }
-                preparation = nil
-                await approvalFailed(error)
-            }
-        }
+        super.confirmReview()
     }
 
     static func preparationIssue(for error: Error) -> PreparationIssue {
@@ -534,303 +416,47 @@ final class VaultFlowModel {
         isReviewPresented = false
     }
 
-    func beginSigning() {
-        pin = ""
-        pinState = .entering
-        cardCheck = nil
-        tapProblem = nil
-        switch signingSteps.first {
-        case .pin: stage = .enteringPin
-        case .tapToRead: autoScan(.tapToRead)
-        case .tapToSign, nil: autoScan(.tapToSign)
-        }
-    }
-
-    func pinEntered(_ value: String) {
-        guard stage == .enteringPin, value.count == pinLength else { return }
-        pin = value
-        tapProblem = nil
-        autoScan(.tapToSign)
-    }
-
-    /// La fenêtre NFC d'iOS s'ouvre sans « Scan my card » (après le PIN, « Looks good » ou « Try again »). La feuille du
-    /// tap reste derrière : elle sert à retaper après une annulation ou un échec.
-    private func autoScan(_ step: SigningStep) {
-        stage = .waitingForTap(step)
-        startScan(after: timing.scanPause)
-    }
-
-    func scanCard() {
-        startScan(after: .zero)
-    }
-
-    private func startScan(after pause: Duration) {
-        guard case .waitingForTap(let step) = stage, prepared != nil || preparation != nil else { return }
-        stage = .scanning(step)
-        isGettingReady = true
-        tapProblem = nil
-        Task {
-            if pause > .zero { try? await Task.sleep(for: pause) }
-            // PIN tapé plus vite que le réseau : on attend la préparation. Ratée, `confirmReview` revient à la vérification.
-            guard let current = await readyPrepared() else {
-                isGettingReady = false
-                return
-            }
-            do {
-                let fresh = try await service.refreshedIfNeeded(current)
-                prepared = fresh
-                // La session NFC s'ouvre maintenant.
-                isGettingReady = false
-                switch step {
-                case .tapToRead:
-                    let read = try await service.readCard(for: fresh)
-                    cardCheck = read.check
-                    if let signed = read.signed {
-                        pin = ""
-                        self.signed = signed
-                        await send(signed)
-                    } else {
-                        stage = .enteringPin
-                    }
-                case .tapToSign, .pin:
-                    let signed = try await service.sign(fresh, pin: pinForSigning, onlyCard: cardCheck?.publicKey)
-                    pin = ""
-                    self.signed = signed
-                    await send(signed)
-                }
-            } catch {
-                isGettingReady = false
-                handleTapError(error, step: step)
-            }
-        }
-    }
-
-    /// Échec **avant** toute signature : rien n'est parti. Mêmes cas qu'Envoyer, plus le vault qui a bougé pendant la
-    /// préparation refaite juste avant le tap : retour à la vérification, avec un nouveau devis.
-    private func handleTapError(_ error: Error, step: SigningStep) {
-        switch error {
-        case ChipError.cancelled:
-            stage = .waitingForTap(step)
-        case ChipError.wrongPIN(let retriesLeft):
-            pin = ""
-            pinState = .wrong(triesLeft: retriesLeft)
-            stage = .enteringPin
-        case ChipError.pinLocked:
-            pin = ""
-            pinState = .blocked
-            stage = .enteringPin
-        case ChipError.pinRequired:
-            pin = ""
-            pinState = .entering
-            stage = .enteringPin
-        case ChipError.cardNotAccepted(let tapped):
-            technicalDetails = error.technicalDetails
-            stage = .wrongCard(wrongCard(tapped: tapped), retry: step == .tapToRead ? .tapToRead : .tapToSign)
-        case VaultServiceError.priceMoved, YieldError.belowMinimum, YieldError.notEnoughShares, YieldError.notEnoughLiquidity,
-             YieldError.insufficientBalance, PaymentClient.PaymentError.insufficientBalance, YieldError.implausibleValue:
-            resetSigning()
-            technicalDetails = error.technicalDetails
-            let issue = Self.preparationIssue(for: error)
-            if issue == .priceMoved {
-                Task { await amountDidMove() }
-            } else {
-                preparationIssue = issue
-            }
-        default:
-            tapProblem = SendFlowModel.tapProblem(for: error)
-            technicalDetails = error.technicalDetails
-            stage = .waitingForTap(step == .tapToRead ? .tapToRead : .tapToSign)
-        }
-    }
-
-    private func wrongCard(tapped: ChipPublicKey) -> WrongCard {
-        let known = service.knownCard(tapped)
-        if let first = cardCheck, first.publicKey != nil, first.publicKey != tapped {
-            return WrongCard(reason: .notTheSameCard, tapped: known, needed: KnownCard(name: first.cardName, color: first.cardColor))
-        }
-        switch draft?.drawer.kind {
-        case let .card(name, color):
-            return WrongCard(reason: known == nil ? .notYours : .otherWallet, tapped: known, needed: KnownCard(name: name, color: color))
-        case .main, nil:
-            return WrongCard(reason: .notYours, tapped: known, needed: nil)
-        }
-    }
-
-    func retryAfterWrongCard() {
-        guard case .wrongCard(_, let retry) = stage else { return }
-        autoScan(retry)
-    }
-
-    private var pinForSigning: String? {
-        let cardUsesPin = cardCheck?.usesPin ?? draft?.drawer.usesPin ?? false
-        return cardUsesPin && !pin.isEmpty ? pin : nil
-    }
-
-    func cancelSigning() {
-        switch stage {
-        case .choosingApprover, .enteringPin, .waitingForTap, .wrongCard:
-            resetSigning()
-        default:
-            break
-        }
-    }
-
-    /// La signature préparée, ou la préparation encore en cours ; `nil` si elle a échoué ou a été annulée.
-    private func readyPrepared() async -> PreparedVault? {
-        if let prepared { return prepared }
-        return try? await preparation?.value
-    }
-
-    private func resetSigning() {
-        preparation?.cancel()
-        preparation = nil
-        pin = ""
-        pinState = .entering
-        cardCheck = nil
-        prepared = nil
-        tapProblem = nil
-        isGettingReady = false
-        stage = .idle
-    }
-
-    // MARK: Envoi et issue
-
-    func send(_ signed: SignedVault) async {
+    override func record(_ signed: SignedVault, trace: PaymentTrace) -> PendingSend {
         let draft = signed.prepared.draft
-        summary = VaultSummary(draft)
-        stage = .sending(.checking)
-        func waiting(_ trace: PaymentTrace) -> PendingSend {
-            let summary = VaultSummary(draft)
-            return PendingSend(
-                trace: trace, recipient: draft.vault.id, recipientName: draft.vault.name,
-                drawerTitle: draft.drawer.title, asset: draft.vault.asset.rawValue, amount: summary.amount, signedAt: .now,
-                vault: PendingVault(action: draft.action.rawValue, vaultName: draft.vault.name, shares: summary.shares, minimumReceived: summary.minimumOut)
+        let summary = VaultSummary(draft)
+        return PendingSend(
+            trace: trace, recipient: draft.vault.id, recipientName: draft.vault.name,
+            drawerTitle: draft.drawer.title, asset: draft.vault.asset.rawValue, amount: summary.amount, signedAt: .now,
+            vault: PendingVault(action: draft.action.rawValue, vaultName: draft.vault.name, shares: summary.shares, minimumReceived: summary.minimumOut)
+        )
+    }
+
+    override func receipt(for pending: PendingSend, transactionHash: String) -> VaultReceipt? {
+        summary.map {
+            VaultReceipt(
+                summary: $0, transactionHash: transactionHash, sentAt: pending.signedAt,
+                explorerURL: service.explorerURL(transactionHash: transactionHash), shares: $0.shares, received: nil
             )
         }
-        // Revue de sécurité F7 : gardée dès le retour de la carte, avant l'envoi (effacée par `finish`).
-        if let trace = try? service.trace(for: signed) { keepPending(waiting(trace)) }
-        do {
-            let receipt = try await service.submit(signed) { [weak self] progress in
-                self?.stage = .sending(progress)
-            }
-            finish(with: .sent(receipt))
-        } catch {
-            technicalDetails = error.technicalDetails
-            failureReason = SendFailureReason(error)
-            guard let failure = error as? PaymentFailure else {
-                // Sans trace, l'erreur est d'avant la sortie de l'entrée signée (compte de frais, lecture) : rien n'est parti.
-                finish(with: .nothingSent)
-                return
-            }
-            keepPending(waiting(failure.trace))
-            await check()
+    }
+
+    /// Le vault a bougé pendant la préparation refaite juste avant le tap, ou plus assez de parts, de liquidité ou de solde :
+    /// retour à la vérification, rien n'a été signé.
+    override func returnsToReview(_ error: Error) -> Bool {
+        switch error {
+        case VaultServiceError.priceMoved, YieldError.belowMinimum, YieldError.notEnoughShares, YieldError.notEnoughLiquidity,
+             YieldError.insufficientBalance, PaymentClient.PaymentError.insufficientBalance, YieldError.implausibleValue: true
+        default: false
         }
     }
 
-    private func keepPending(_ waiting: PendingSend) {
-        pending = waiting
-        do {
-            try service.setPendingSend(waiting)
-        } catch {
-            pendingSaveFailed = true
+    override func preparationFailed(_ error: Error) async {
+        let issue = Self.preparationIssue(for: error)
+        if issue == .priceMoved {
+            await amountDidMove()
+        } else {
+            preparationIssue = issue
         }
     }
 
-    func checkAgain() {
-        switch stage {
-        case .finished(.notConfirmed), .finished(.undetermined):
-            Task { await check() }
-        default:
-            break
-        }
-    }
-
-    private func check() async {
-        guard let pending, pending.vault != nil else { return }
-        waitTask?.cancel()
-        stage = .checking
-        do {
-            switch try await service.check(pending.trace) {
-            case .sent(let hash):
-                guard let summary = summary ?? VaultSummary(pending, network: context?.network ?? service.network) else { return }
-                finish(with: .sent(VaultReceipt(
-                    summary: summary, transactionHash: hash, sentAt: pending.signedAt,
-                    explorerURL: service.explorerURL(transactionHash: hash), shares: summary.shares, received: nil
-                )))
-            case .pending:
-                stage = .finished(.notConfirmed)
-            case .waiting(_, let end):
-                stage = .finished(.waiting(until: end))
-                scheduleCheck(at: end)
-            case .nothingSent:
-                finish(with: .nothingSent)
-            case .undetermined(let reason):
-                technicalDetails = [technicalDetails, reason].compactMap { $0 }.joined(separator: "\n")
-                stage = .finished(.undetermined)
-            }
-        } catch {
-            technicalDetails = error.technicalDetails
-            stage = .finished(.undetermined)
-        }
-    }
-
-    private func scheduleCheck(at end: Date) {
-        waitTask?.cancel()
-        waitTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)) + timing.expiryMargin)
-            guard !Task.isCancelled, let self else { return }
-            waitTask = nil
-            await check()
-        }
-    }
-
-    private func finish(with outcome: VaultOutcome) {
-        waitTask?.cancel()
-        pending = nil
-        try? service.setPendingSend(nil)
-        stage = .finished(outcome)
-    }
-
-    var explorerURL: URL? {
-        if case .finished(.sent(let receipt)) = stage { return receipt.explorerURL }
-        return pending?.trace.transactionHash.flatMap(service.explorerURL(transactionHash:))
-    }
-
-    /// Revue de sécurité F3, partie 2 (décision de Pamphile du 2026-10-19), comme Envoyer et Swap, pour DeFindex et
-    /// XOXNO : tant que l'autorisation signée n'a pas expiré, « Try again » la renvoie telle quelle dans une nouvelle
-    /// transaction, sans nouvelle signature (même nonce : une seule exécution possible). Une nouvelle signature n'est
-    /// demandée qu'après « Nothing was moved » (expiration confirmée).
-    var canResend: Bool {
-        guard case .finished(.waiting) = stage else { return false }
-        return signed != nil
-    }
-
-    func resend() {
-        guard canResend, let signed else { return }
-        waitTask?.cancel()
-        technicalDetails = nil
-        failureReason = nil
-        Task { await send(signed) }
-    }
-
-    var canTryAgain: Bool {
-        stage == .finished(.nothingSent) && draft != nil && !resumedPending
-    }
-
-    func tryAgain() {
-        guard canTryAgain else { return }
-        prepared = nil
-        signed = nil
-        technicalDetails = nil
-        failureReason = nil
-        summary = nil
-        stage = .idle
-    }
-
-    func finish() {
-        waitTask?.cancel()
+    override func finish() {
         quoteTask?.cancel()
-        onExit?()
+        super.finish()
     }
 
     /// F5, et le reçu : « See my position » ouvre F6 pour le tiroir de l'opération (adresse du tiroir).
@@ -845,68 +471,4 @@ final class VaultFlowModel {
 
     /// Les protocoles traversés, pour l'avertissement (« DeFindex », « Blend »).
     var protocols: [String] { draft?.vault.protocols ?? context?.vault.protocols ?? ["DeFindex", "Blend"] }
-}
-
-/// Issue d'un dépôt ou d'un retrait, une fois la carte passée (mêmes cas qu'Envoyer).
-enum VaultOutcome: Equatable {
-    case sent(VaultReceipt)
-    case notConfirmed
-    case waiting(until: Date)
-    case nothingSent
-    case undetermined
-}
-
-/// Où en est la signature (mêmes étapes que Swap).
-enum VaultStage: ApprovalStages {
-    case idle
-    case preparing
-    /// Main avec cartes et passkeys : laquelle approuve.
-    case choosingApprover
-    case enteringPin
-    case waitingForTap(SigningStep)
-    case scanning(SigningStep)
-    case sending(PaymentProgress)
-    case wrongCard(WrongCard, retry: SigningStep)
-    case checking
-    case finished(VaultOutcome)
-
-    var sound: ChimpSound? {
-        switch self {
-        case .sending: .confirmation
-        case .finished(.sent): .money
-        case .wrongCard: .hurt
-        case .finished(.nothingSent), .finished(.waiting): .error
-        default: nil
-        }
-    }
-}
-
-extension VaultFlowModel: MainApprovalFlow {
-    var approvalStage: VaultStage {
-        get { stage }
-        set { stage = newValue }
-    }
-
-    var isPrepared: Bool { prepared != nil }
-
-    func passkeySignature() async throws -> SignedVault {
-        guard let current = prepared else { throw CancellationError() }
-        let fresh = try await service.refreshedIfNeeded(current)
-        prepared = fresh
-        let signed = try await service.signWithPasskey(fresh)
-        self.signed = signed
-        return signed
-    }
-
-    func approvalFailed(_ error: Error) async {
-        resetSigning()
-        guard !PasskeyError.wasClosed(error) else { return }
-        technicalDetails = error.technicalDetails
-        let issue = Self.preparationIssue(for: error)
-        if issue == .priceMoved {
-            await amountDidMove()
-        } else {
-            preparationIssue = issue
-        }
-    }
 }

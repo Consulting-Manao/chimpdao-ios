@@ -26,7 +26,7 @@ struct SendStatusView: View {
 
     var body: some View {
         Group {
-            if case .finished(.sent(let receipt)) = model.signingStage {
+            if case .finished(.sent(let receipt)) = model.stage {
                 SendSentView(receipt: receipt, onDone: model.finish, onReceipt: { model.isReceiptPresented = true })
                     .chimpSheet(isPresented: $model.isReceiptPresented, height: ChimpSize.cardTapSheetHeight, fitsContent: true) {
                         if let activity, let printed = activity.receipt(forSent: receipt.activityRecord, locale: locale) {
@@ -84,7 +84,7 @@ struct SendStatusView: View {
     }
 
     private var title: LocalizedStringKey {
-        switch model.signingStage {
+        switch model.stage {
         case .finished(.notConfirmed): "Not confirmed yet"
         case .finished(.waiting): "Not sent"
         case .finished(.nothingSent): "Nothing was sent"
@@ -95,7 +95,7 @@ struct SendStatusView: View {
     }
 
     private var subtitle: LocalizedStringKey? {
-        switch model.signingStage {
+        switch model.stage {
         case .sending, .checking: "Keep the app open"
         default: nil
         }
@@ -103,13 +103,13 @@ struct SendStatusView: View {
 
     /// Détails techniques (pour le support) sur toutes les issues, pas pendant l'envoi.
     private var showsTechnicalDetails: Bool {
-        if case .finished = model.signingStage { return true }
+        if case .finished = model.stage { return true }
         return false
     }
 
     @ViewBuilder
     private var content: some View {
-        switch model.signingStage {
+        switch model.stage {
         case .sending(let progress):
             ChimpProgressSteps(steps: sendingSteps(progress))
             Text(ChimpyLines.pick(ChimpyLines.sending, seed: seed))
@@ -194,7 +194,7 @@ struct SendStatusView: View {
     @ViewBuilder
     private var actions: some View {
         VStack(spacing: ChimpSpacing.xs) {
-            switch model.signingStage {
+            switch model.stage {
             case .finished(.notConfirmed), .finished(.undetermined):
                 ChimpButton("Check again", action: model.checkAgain)
                 explorerLink

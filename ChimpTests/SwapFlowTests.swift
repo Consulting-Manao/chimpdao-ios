@@ -377,11 +377,11 @@ struct SwapFlowTests {
         #expect(!reopened.canResend && !reopened.canTryAgain, "Après un redémarrage, la signature n'est plus là : on attend l'expiration")
 
         model.resend()
-        await eventually { isSent(model) }
+        await eventually { service.submitted.count == 2 || service.prepareCount > 1 }
         #expect(service.signCount == 1, "Aucune nouvelle signature")
         #expect(service.prepareCount == 1, "Aucune nouvelle préparation")
-        #expect(service.submitted.count == 2)
-        #expect(service.submitted[1] == service.submitted[0], "Exactement la même autorisation signée")
+        #expect(service.submitted.count == 2 && service.submitted.last == service.submitted.first, "Exactement la même autorisation signée")
+        await eventually { isSent(model) }
         #expect(service.pendingSend == nil)
 
         let (refused, refusedService) = await reviewReady(result: .rejectedThenNothingSent)

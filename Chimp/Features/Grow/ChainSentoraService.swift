@@ -202,15 +202,15 @@ final class ChainSentoraService: VaultService {
 
     // MARK: Le tap
 
-    func readCard(for prepared: PreparedVault) async throws -> VaultCardRead {
+    func readCard(for prepared: PreparedVault) async throws -> CardRead<SignedVault> {
         guard let integration = prepared.integration else { throw VaultServiceError.unknownDrawer(prepared.draft.drawer.id) }
         switch try await signer.readOrSign(digests: [integration.digest], acceptedKeys: integration.approvers.cards) {
         case .needsPIN(let card):
             let local = drawers.localCard(card.publicKey)
-            return VaultCardRead(check: CardCheck(cardName: local.name, cardColor: local.color, usesPin: true, publicKey: card.publicKey), signed: nil)
+            return CardRead(check: CardCheck(cardName: local.name, cardColor: local.color, usesPin: true, publicKey: card.publicKey), signed: nil)
         case .signed(let signed):
             let local = drawers.localCard(signed.card.publicKey)
-            return VaultCardRead(
+            return CardRead(
                 check: CardCheck(cardName: local.name, cardColor: local.color, usesPin: false, publicKey: signed.card.publicKey),
                 signed: SignedVault(prepared: prepared, cardName: local.name, approval: .card(signed))
             )

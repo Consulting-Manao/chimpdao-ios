@@ -7,11 +7,11 @@ import SwiftUI
 struct SendFlowRoot: View {
     @State private var model: SendFlowModel
     let onExit: () -> Void
-    private let service: SendService
+    private let service: any SendService
     private let signingOrder: SigningOrder
 
     init(
-        service: SendService,
+        service: any SendService,
         signingOrder: SigningOrder = SendMockSettings.signingOrder,
         kind: SendFlowModel.FlowKind = .send,
         prefill: SendPrefill? = nil,
@@ -85,7 +85,7 @@ enum SendMockSettings {
     #if DESIGN_CATALOG
     /// Parcours factice du catalogue (données, cartes, carte tapée et issue choisies dans la page « Send »). Absent de la
     /// Release : un service manquant y est une erreur de compilation, jamais un faux envoi.
-    static func makeService() -> SendService {
+    static func makeService() -> any SendService {
         let service = MockSendService(dataScenario: dataScenario, cardSetup: cardSetup, resultScenario: resultScenario)
         service.tapScenario = tapScenario
         return service

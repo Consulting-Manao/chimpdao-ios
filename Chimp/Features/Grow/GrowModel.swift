@@ -21,7 +21,7 @@ final class GrowModel {
     /// Un contexte par actif dont le prix pousse, dans l'ordre du service (CETES, USDY).
     private(set) var savings: [SavingsContext] = []
 
-    let service: VaultService
+    let service: any VaultService
     let savingsService: SavingsService?
     /// Prêt XOXNO (phase 7) : le même modèle, un par marché (`.xoxno`, `.xoxnoXLM`), sur son service de prêt ; lu à part,
     /// une panne de l'un ne cache pas l'autre.
@@ -47,8 +47,8 @@ final class GrowModel {
     var selectedDrawerID: String?
 
     init(
-        service: VaultService, savingsService: SavingsService? = nil, lendingServices: [ChimpPotProtocol: VaultService] = [:],
-        sentoraService: VaultService? = nil, solvService: VaultService? = nil, solvPricing: StablebondWalletPrices? = nil,
+        service: any VaultService, savingsService: SavingsService? = nil, lendingServices: [ChimpPotProtocol: any VaultService] = [:],
+        sentoraService: (any VaultService)? = nil, solvService: (any VaultService)? = nil, solvPricing: StablebondWalletPrices? = nil,
         priceOracle: PriceOracle? = nil, history: PotHistoryStore? = nil, rateReader: GrowRateReading? = nil
     ) {
         self.service = service

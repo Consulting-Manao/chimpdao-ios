@@ -63,7 +63,7 @@ struct SwapCatalogPage: View {
         }
     }
 
-    private func makeService() -> SwapService {
+    private func makeService() -> any SwapService {
         let service = MockSwapService(
             quoteScenario: quoteScenario, dataScenario: dataScenario, cardSetup: SendMockSettings.cardSetup,
             resultScenario: resultScenario
@@ -97,7 +97,7 @@ struct SwapDemoLaunch: ViewModifier {
         }
     }
 
-    static func service(_ scenario: String) -> SwapService {
+    static func service(_ scenario: String) -> any SwapService {
         let service = MockSwapService(quoteScenario: MockSwapService.QuoteScenario(rawValue: scenario) ?? .normal)
         if scenario == "pending" {
             service.pendingSend = PendingSend(

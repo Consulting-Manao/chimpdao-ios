@@ -12,7 +12,7 @@ struct SendErrorTests {
     private let r1Key = Fixture.duoxKey
 
     private func wrongCard(_ model: SendFlowModel) -> (WrongCard, SigningStep)? {
-        if case .wrongCard(let card, let retry) = model.signingStage { return (card, retry) }
+        if case .wrongCard(let card, let retry) = model.stage { return (card, retry) }
         return nil
     }
 
@@ -49,7 +49,7 @@ struct SendErrorTests {
         let (model, service) = await reviewReadySend(drawerID: "0421")
         service.nextSignError = ChipError.cardNotAccepted(tapped: k1Key)
         model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
+        await eventually { model.stage == .enteringPin }
         model.pinEntered("1234")
         await eventually { wrongCard(model) != nil }
         guard let (card, retry) = wrongCard(model) else { Issue.record("expected C7"); return }
@@ -59,7 +59,7 @@ struct SendErrorTests {
         #expect(service.submitCount == 0)
 
         model.retryAfterWrongCard()
-        #expect(model.signingStage == .scanning(.tapToSign), "« Try again » relance le scan")
+        #expect(model.stage == .scanning(.tapToSign), "« Try again » relance le scan")
         #expect(model.pin == "1234", "Le PIN reste pour retaper la bonne carte")
         await eventually { hasSent(model) }
         #expect(service.lastPin == "1234")
@@ -71,14 +71,14 @@ struct SendErrorTests {
         let (model, service) = await reviewReadySend(drawerID: drawerID)
         service.nextSignError = ChipError.cardNotAccepted(tapped: r1Key)
         model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
+        await eventually { model.stage == .enteringPin }
         model.pinEntered("1234")
         await eventually { wrongCard(model) != nil }
         let needed = drawerID == "main" ? nil : KnownCard(name: "Jungle", color: .jungle)
         #expect(wrongCard(model)?.0 == WrongCard(reason: .notYours, tapped: nil, needed: needed))
 
         model.cancelSigning()
-        #expect(model.signingStage == .idle)
+        #expect(model.stage == .idle)
         #expect(model.pin.isEmpty)
     }
 
@@ -93,7 +93,7 @@ struct SendErrorTests {
         #expect(wrongCard(model)?.1 == .tapToRead)
         #expect(service.signCount == 0)
         model.retryAfterWrongCard()
-        #expect(model.signingStage == .scanning(.tapToRead))
+        #expect(model.stage == .scanning(.tapToRead))
     }
 
     @Test("Tap puis PIN : le second tap n'accepte que la carte lue au premier ; une autre carte → « your PIN is for Jungle »")
@@ -101,7 +101,7 @@ struct SendErrorTests {
         let (model, service) = await reviewReadySend(drawerID: "main", order: .tapThenPin)
         service.readCardKey = r1Key
         model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
+        await eventually { model.stage == .enteringPin }
         service.nextSignError = ChipError.cardNotAccepted(tapped: k1Key)
         model.pinEntered("4321")
         await eventually { wrongCard(model) != nil }

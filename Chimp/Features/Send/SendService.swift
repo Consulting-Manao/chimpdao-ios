@@ -66,7 +66,7 @@ struct SendContext: Equatable {
 }
 
 /// Ce qui sera signé, figé au passage à la vérification (C4). Affiché tel quel, sans rien recalculer.
-struct SendDraft: Equatable {
+struct SendDraft: SigningDraft {
     let recipient: StellarRecipient
     /// Nom du destinataire s'il vient des récents.
     let recipientName: String?
@@ -108,12 +108,6 @@ struct CardCheck: Equatable {
     let usesPin: Bool
     /// Clé de la carte lue : le second tap n'accepte **que** cette carte (le PIN saisi est le sien). `nil` : service factice.
     var publicKey: ChipPublicKey? = nil
-}
-
-/// Premier tap de l'ordre « tap puis PIN » : la carte lue, et sa signature si elle n'a pas de PIN (un seul tap).
-struct CardRead: Equatable {
-    let check: CardCheck
-    let signed: SignedSend?
 }
 
 /// Une carte du compte, connue sur ce téléphone (nom et couleur locaux) : sert à dire quelle carte a été tapée (C7).
@@ -209,39 +203,11 @@ struct SendSummary: Equatable {
 }
 
 /// Service d'envoi. `ChainSendService` (testnet, `Core/`) dans l'app, `MockSendService` dans le catalogue et les tests.
-protocol SendService {
+protocol SendService: SigningService<SendDraft, PreparedSend, SignedSend, SendReceipt> {
     /// Le réseau de l'envoi (celui de la session) : liens de paiement scannés, résumés. Jamais choisi par l'écran.
     var config: ChimpNetworkConfig { get }
     /// Soldes, tiroirs et destinataires récents.
     func fetchContext() async throws -> SendContext
-    /// Appels réseau à faire avant la session NFC (limite Apple de 60 s) : rien n'est signé.
-    func prepare(_ draft: SendDraft) async throws -> PreparedSend
-    /// Juste avant le tap qui signe (réseau, avant la session NFC) : refait la préparation si l'autorisation n'a plus
-    /// 20 ledgers devant elle (`EXPIRATION_MARGIN_LEDGERS`). Sinon, la renvoie telle quelle.
-    func refreshedIfNeeded(_ prepared: PreparedSend) async throws -> PreparedSend
-    /// Premier tap de l'ordre « tap puis PIN » : quelle carte, avec ou sans PIN ; sans PIN, elle signe dans le même tap.
-    /// Une carte qui ne peut pas signer est refusée (`ChipError.cardNotAccepted`), sans rien lui envoyer d'autre.
-    func readCard(for prepared: PreparedSend) async throws -> CardRead
-    /// Session NFC de signature : clé de la carte vérifiée, puis VERIFY PIN si la carte en a un, puis SIGN.
-    /// `onlyCard` : seulement cette carte (second tap de l'ordre « tap puis PIN »). Le PIN n'est jamais gardé.
-    func sign(_ prepared: PreparedSend, pin: String?, onlyCard: ChipPublicKey?) async throws -> SignedSend
-    /// Main : une de ses passkeys signe (feuille du système).
-    func signWithPasskey(_ prepared: PreparedSend) async throws -> SignedSend
-    /// Carte du compte connue sur ce téléphone, `nil` si ce n'est pas une carte du compte.
-    func knownCard(_ key: ChipPublicKey) -> KnownCard?
-    /// Après le tap : frais par le compte de frais, envoi, attente de la confirmation. Toute erreur est un
-    /// `PaymentFailure` : l'autorisation signée a pu sortir du téléphone, l'issue se vérifie avec `check`.
-    /// La trace que l'envoi suivra, connue **avant** l'envoi : gardée sur le téléphone dès le retour de la carte (revue
-    /// de sécurité F7), pour qu'une app tuée pendant l'envoi ne permette jamais une nouvelle signature.
-    func trace(for signed: SignedSend) throws -> PaymentTrace
-    func submit(_ signed: SignedSend, onProgress: @escaping (PaymentProgress) -> Void) async throws -> SendReceipt
-    /// « Check again » (question 16) : envoyé, peut encore passer, attendre, rien n'est parti, ou impossible à dire.
-    func check(_ trace: PaymentTrace) async throws -> PaymentCheck
-    /// Paiement à l'issue incertaine gardé sur le téléphone (Envoyer rouvre son état au lieu d'un nouvel envoi).
-    var pendingSend: PendingSend? { get }
-    func setPendingSend(_ pending: PendingSend?) throws
-    /// Page d'une transaction dans l'explorateur.
-    func explorerURL(transactionHash: String) -> URL?
 }
 
 #if DESIGN_CATALOG || CHIMP_MOCKS
@@ -410,7 +376,7 @@ final class MockSendService: SendService {
         }
     }
 
-    func readCard(for prepared: PreparedSend) async throws -> CardRead {
+    func readCard(for prepared: PreparedSend) async throws -> CardRead<SignedSend> {
         readCount += 1
         try await Task.sleep(for: nfcDelay)
         if let error = tapScenarioError() { throw error }

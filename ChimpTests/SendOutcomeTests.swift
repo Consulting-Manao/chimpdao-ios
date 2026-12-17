@@ -22,13 +22,13 @@ struct SendOutcomeTests {
     /// PIN puis tap, jusqu'au lancement du scan.
     private func signWithPIN(_ model: SendFlowModel) async {
         model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
+        await eventually { model.stage == .enteringPin }
         model.pinEntered("1234")
         model.scanCard()
     }
 
-    private func outcome(_ model: SendFlowModel) -> SendOutcome? {
-        if case .finished(let outcome) = model.signingStage { return outcome }
+    private func outcome(_ model: SendFlowModel) -> SigningOutcome<SendReceipt>? {
+        if case .finished(let outcome) = model.stage { return outcome }
         return nil
     }
 
@@ -67,7 +67,7 @@ struct SendOutcomeTests {
         service.authorizationWait = .seconds(30)
         service.delay = .milliseconds(100)
         await signWithPIN(model)
-        await eventually { if case .sending = model.signingStage { true } else { false } }
+        await eventually { if case .sending = model.stage { true } else { false } }
         #expect(service.pendingSend != nil, "Gardé avant l'envoi")
         await eventually { isWaiting(model) }
         #expect(!model.canTryAgain, "Pas de nouvelle signature tant que la première peut servir")
@@ -79,11 +79,11 @@ struct SendOutcomeTests {
         #expect(!reopened.canResend && !reopened.canTryAgain, "Après un redémarrage, la signature n'est plus là : on attend l'expiration")
 
         model.resend()
-        await eventually { if case .sent = outcome(model) { true } else { false } }
+        await eventually { service.submitted.count == 2 || service.prepareCount > 1 }
         #expect(service.signCount == 1, "Aucune nouvelle signature")
         #expect(service.prepareCount == 1, "Aucune nouvelle préparation (même nonce, même expiration)")
-        #expect(service.submitted.count == 2)
-        #expect(service.submitted[1] == service.submitted[0], "Exactement la même autorisation signée")
+        #expect(service.submitted.count == 2 && service.submitted.last == service.submitted.first, "Exactement la même autorisation signée")
+        await eventually { if case .sent = outcome(model) { true } else { false } }
         #expect(service.pendingSend == nil)
 
         let (refused, refusedService) = await reviewReady(.rejectedThenNothingSent)
@@ -97,7 +97,7 @@ struct SendOutcomeTests {
         #expect(refusedService.pendingSend == nil)
         #expect(refused.canTryAgain)
         refused.tryAgain()
-        #expect(refused.signingStage == .idle)
+        #expect(refused.stage == .idle)
         refused.confirmReview()
         await eventually { refusedService.prepareCount == 2 }
 
@@ -158,7 +158,7 @@ struct SendOutcomeTests {
         service.nextSignError = ChipError.wrongPIN(retriesLeft: 2)
         await signWithPIN(model)
         await eventually { model.pinState == .wrong(triesLeft: 2) }
-        #expect(model.signingStage == .enteringPin)
+        #expect(model.stage == .enteringPin)
         #expect(model.pin.isEmpty)
 
         service.nextSignError = ChipError.pinLocked

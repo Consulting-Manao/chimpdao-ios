@@ -140,9 +140,9 @@ final class MockSwapService: SwapService {
 
     func refreshedIfNeeded(_ prepared: PreparedSwap) async throws -> PreparedSwap { prepared }
 
-    func readCard(for prepared: PreparedSwap) async throws -> SwapCardRead {
+    func readCard(for prepared: PreparedSwap) async throws -> CardRead<SignedSwap> {
         let read = try await send.readCard(for: sendEquivalent(prepared))
-        return SwapCardRead(check: read.check, signed: read.signed.map { SignedSwap(prepared: prepared, cardName: $0.cardName) })
+        return CardRead(check: read.check, signed: read.signed.map { SignedSwap(prepared: prepared, cardName: $0.cardName) })
     }
 
     func signWithPasskey(_ prepared: PreparedSwap) async throws -> SignedSwap {

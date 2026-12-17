@@ -46,13 +46,13 @@ struct PersonalityTests {
 
     @Test("Sons des parcours : Envoyer (signé, parti, rien n'est parti, mauvaise carte) et l'ajout de carte (avance, souci)")
     func flowSounds() {
-        #expect(SigningStage.sending(.checking).sound == .confirmation)
-        #expect(SigningStage.finished(.nothingSent).sound == .error)
-        #expect(SigningStage.finished(.waiting(until: .now)).sound == .error)
-        #expect(SigningStage.wrongCard(WrongCard(reason: .notYours, tapped: nil, needed: nil), retry: .tapToSign).sound == .hurt)
-        #expect(SigningStage.finished(.notConfirmed).sound == nil, "Envoyé, pas encore confirmé : ni victoire ni erreur")
-        #expect(SigningStage.idle.sound == nil)
-        #expect(SigningStage.enteringPin.sound == nil)
+        #expect(SendFlowModel.Stage.sending(.checking).sound == .confirmation)
+        #expect(SendFlowModel.Stage.finished(.nothingSent).sound == .error)
+        #expect(SendFlowModel.Stage.finished(.waiting(until: .now)).sound == .error)
+        #expect(SendFlowModel.Stage.wrongCard(WrongCard(reason: .notYours, tapped: nil, needed: nil), retry: .tapToSign).sound == .hurt)
+        #expect(SendFlowModel.Stage.finished(.notConfirmed).sound == nil, "Envoyé, pas encore confirmé : ni victoire ni erreur")
+        #expect(SendFlowModel.Stage.idle.sound == nil)
+        #expect(SendFlowModel.Stage.enteringPin.sound == nil)
         // Ajout de carte : un tap réussi fait avancer, la carte ajoutée ; jamais en reculant ; mauvaise carte ou souci.
         #expect(AddCardFlowView.sound(from: .tapNew, to: .nameCard) == .confirmation)
         #expect(AddCardFlowView.sound(from: .confirm, to: .unlockCode) == .confirmation)

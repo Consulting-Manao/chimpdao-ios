@@ -20,7 +20,7 @@ func reviewReadySend(
 }
 
 func hasSent(_ model: SendFlowModel) -> Bool {
-    if case .finished(.sent) = model.signingStage { return true }
+    if case .finished(.sent) = model.stage { return true }
     return false
 }
 
@@ -35,12 +35,12 @@ struct SendSigningTests {
         #expect(model.signingSteps == [.pin, .tapToSign])
 
         model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
+        await eventually { model.stage == .enteringPin }
         model.pinEntered("12")
-        #expect(model.signingStage == .enteringPin)
+        #expect(model.stage == .enteringPin)
 
         model.pinEntered("1234")
-        #expect(model.signingStage == .scanning(.tapToSign), "Le scan démarre tout seul, sans « Scan my card »")
+        #expect(model.stage == .scanning(.tapToSign), "Le scan démarre tout seul, sans « Scan my card »")
 
         await eventually { hasSent(model) }
         #expect(hasSent(model))
@@ -57,12 +57,12 @@ struct SendSigningTests {
 
         model.confirmReview()
         // Pas de PIN avant le premier tap : il démarre tout seul, une fois la préparation finie.
-        await eventually { model.signingStage == .enteringPin }
+        await eventually { model.stage == .enteringPin }
         #expect(model.cardCheck == CardCheck(cardName: "Jungle", cardColor: .jungle, usesPin: true))
         #expect(service.signCount == 0, "Le premier tap ne signe rien")
 
         model.pinEntered("4321")
-        #expect(model.signingStage == .scanning(.tapToSign))
+        #expect(model.stage == .scanning(.tapToSign))
         await eventually { hasSent(model) }
         #expect(service.readCount == 1)
         #expect(service.signCount == 1)
@@ -91,7 +91,7 @@ struct SendSigningTests {
         let (model, service) = await reviewReadySend(drawerID: "0421", order: .pinThenTap)
         model.confirmReview()
         model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
+        await eventually { model.stage == .enteringPin }
 
         model.pinEntered("1234")
         model.scanCard()
@@ -109,12 +109,12 @@ struct SendSigningTests {
         let (model, service) = await reviewReadySend(drawerID: "0421", order: .pinThenTap)
         #expect(!model.isSigningLocked)
         model.confirmReview()
-        #expect(model.signingStage == .enteringPin, "Le PIN s'ouvre tout de suite, la préparation se fait pendant la saisie")
+        #expect(model.stage == .enteringPin, "Le PIN s'ouvre tout de suite, la préparation se fait pendant la saisie")
         #expect(!model.isSigningLocked)
-        await eventually { model.signingStage == .enteringPin && service.prepareCount == 1 }
+        await eventually { model.stage == .enteringPin && service.prepareCount == 1 }
         model.pin = "12"
         model.cancelSigning()
-        #expect(model.signingStage == .idle)
+        #expect(model.stage == .idle)
         #expect(model.pin.isEmpty)
 
         model.confirmReview()
@@ -122,7 +122,7 @@ struct SendSigningTests {
         model.pinEntered("1234")
         #expect(model.isSigningLocked, "Scan")
         model.cancelSigning()
-        #expect(model.signingStage == .scanning(.tapToSign), "Un scan en cours ne s'annule pas")
+        #expect(model.stage == .scanning(.tapToSign), "Un scan en cours ne s'annule pas")
         await eventually { hasSent(model) }
         #expect(model.isSigningLocked, "Signé puis envoyé")
         #expect(!model.isSigningSheetPresented)
@@ -135,7 +135,7 @@ struct SendSigningTests {
         #expect(!model.isGettingReady)
         model.confirmReview()
         model.pinEntered("1234")
-        #expect(model.signingStage == .scanning(.tapToSign))
+        #expect(model.stage == .scanning(.tapToSign))
         #expect(model.isGettingReady, "La feuille ne dit pas encore de poser la carte")
         #expect(service.signCount == 0, "Rien n'est signé avant la fin de la préparation")
 
@@ -152,7 +152,7 @@ struct SendSigningTests {
         service.nextPrepareError = StellarError.rpc("down")
         model.confirmReview()
         if pinComplete { model.pinEntered("1234") } else { model.pin = "12" }
-        await eventually { model.signingStage == .idle }
+        await eventually { model.stage == .idle }
         #expect(model.signingErrorMessage != nil)
         #expect(!model.isGettingReady)
         #expect(model.pin.isEmpty)
@@ -165,7 +165,7 @@ struct SendSigningTests {
         service.nextSignError = ChipError.cancelled
         model.confirmReview()
         model.pinEntered("1234")
-        await eventually { model.signingStage == .waitingForTap(.tapToSign) && service.signCount == 1 }
+        await eventually { model.stage == .waitingForTap(.tapToSign) && service.signCount == 1 }
         for _ in 0..<20 { await Task.yield() }
         #expect(service.signCount == 1, "Pas de nouvelle fenêtre NFC toute seule")
         #expect(model.pin == "1234")

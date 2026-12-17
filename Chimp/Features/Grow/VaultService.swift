@@ -144,7 +144,7 @@ struct VaultSwap: Equatable {
 }
 
 /// Ce qui sera signé, figé au passage à la vérification (F4, F7r). Affiché tel quel.
-struct VaultDraft: Equatable {
+struct VaultDraft: SigningDraft {
     let drawer: SendDrawer
     let vault: VaultInfo
     let quote: VaultQuote
@@ -181,11 +181,6 @@ struct SignedVault: Equatable {
         self.cardName = cardName
         self.approval = approval
     }
-}
-
-struct VaultCardRead: Equatable {
-    let check: CardCheck
-    let signed: SignedVault?
 }
 
 /// Ce qui a été signé, tel qu'on le réaffiche après coup (envoi, succès, issue incertaine), y compris depuis une opération
@@ -295,8 +290,9 @@ enum VaultServiceError: Error, Equatable, LocalizedError {
 }
 
 /// Service du vault. `ChainVaultService` (testnet, `Core/`) dans l'app, `MockVaultService` dans le catalogue et les tests.
-/// Mêmes étapes et mêmes garanties qu'Envoyer et Swap.
-protocol VaultService {
+/// Mêmes étapes et mêmes garanties qu'Envoyer et Swap. `prepare` relit le solde ou les parts et construit l'appel **avec
+/// les bornes du brouillon**, puis les vérifie.
+protocol VaultService: SigningService<VaultDraft, PreparedVault, SignedVault, VaultReceipt> {
     /// Le réseau du vault (celui de la session) : résumés d'une opération en attente.
     var network: StellarNetwork { get }
     func fetchContext() async throws -> VaultContext
@@ -306,24 +302,6 @@ protocol VaultService {
     func depositQuote(drawer: SendDrawer, amount: Decimal, paying: SendAsset) async throws -> VaultQuote
     /// Devis d'un retrait de `amount` (ou de tout) de la position de `drawer` : parts, valeur attendue, minimum.
     func withdrawQuote(drawer: SendDrawer, amount: Decimal, all: Bool) async throws -> VaultQuote
-    /// Avant la session NFC : solde ou parts relus, appel construit **avec les bornes du brouillon**, bornes vérifiées,
-    /// autorisation préparée. Rien n'est signé.
-    func prepare(_ draft: VaultDraft) async throws -> PreparedVault
-    func refreshedIfNeeded(_ prepared: PreparedVault) async throws -> PreparedVault
-    func readCard(for prepared: PreparedVault) async throws -> VaultCardRead
-    func sign(_ prepared: PreparedVault, pin: String?, onlyCard: ChipPublicKey?) async throws -> SignedVault
-    /// Main : une de ses passkeys approuve (feuille du système).
-    func signWithPasskey(_ prepared: PreparedVault) async throws -> SignedVault
-    func knownCard(_ key: ChipPublicKey) -> KnownCard?
-    /// Après le tap. Toute erreur est un `PaymentFailure` : l'issue se vérifie avec `check`.
-    /// La trace que l'envoi suivra, connue **avant** l'envoi : gardée sur le téléphone dès le retour de la carte (revue
-    /// de sécurité F7), pour qu'une app tuée pendant l'envoi ne permette jamais une nouvelle signature.
-    func trace(for signed: SignedVault) throws -> PaymentTrace
-    func submit(_ signed: SignedVault, onProgress: @escaping (PaymentProgress) -> Void) async throws -> VaultReceipt
-    func check(_ trace: PaymentTrace) async throws -> PaymentCheck
-    var pendingSend: PendingSend? { get }
-    func setPendingSend(_ pending: PendingSend?) throws
-    func explorerURL(transactionHash: String) -> URL?
 }
 
 extension VaultService {

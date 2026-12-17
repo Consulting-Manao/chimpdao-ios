@@ -79,7 +79,7 @@ struct SwapQuoteSummary: Equatable {
 }
 
 /// Ce qui sera signé, figé au passage à la vérification. Affiché tel quel, sans rien recalculer.
-struct SwapDraft: Equatable {
+struct SwapDraft: SigningDraft {
     let drawer: SendDrawer
     let quote: SwapQuoteSummary
     /// Tolérance choisie (0,5 % par défaut, 3 % au plus).
@@ -133,12 +133,6 @@ struct SignedSwap: Equatable {
         self.cardName = cardName
         self.approval = approval
     }
-}
-
-/// Premier tap de l'ordre « tap puis PIN » : la carte lue, et sa signature si elle n'a pas de PIN.
-struct SwapCardRead: Equatable {
-    let check: CardCheck
-    let signed: SignedSwap?
 }
 
 /// Ce qui a été signé, tel qu'on le réaffiche après coup (envoi, succès, issue incertaine), y compris depuis un swap en
@@ -225,8 +219,9 @@ enum SwapServiceError: Error, Equatable, LocalizedError {
 }
 
 /// Service de swap. `ChainSwapService` (testnet, `Core/`) dans l'app, `MockSwapService` dans le catalogue et les tests.
-/// Mêmes étapes et mêmes garanties qu'Envoyer (`SendService`).
-protocol SwapService {
+/// Mêmes étapes et mêmes garanties qu'Envoyer (`SendService`). `prepare` relit le solde et redemande le devis
+/// (`SwapError.slippageExceeded` s'il est passé sous le minimum affiché), puis vérifie les bornes.
+protocol SwapService: SigningService<SwapDraft, PreparedSwap, SignedSwap, SwapReceipt> {
     /// Le réseau du swap (celui de la session) : résumés d'une opération en attente.
     var network: StellarNetwork { get }
     /// Les actifs que le swap propose sur ce réseau, dans l'ordre de la feuille (E3p).
@@ -237,28 +232,7 @@ protocol SwapService {
     /// Devis affiché (lecture seule, rien n'est signé). `SwapError.noRoute` s'il n'y a aucune route,
     /// `SwapServiceError.protocolUnavailable` si aucun protocole n'a répondu.
     func quote(given: SendAsset, received: SendAsset, amount: Decimal) async throws -> SwapQuoteSummary
-    /// Avant la session NFC : solde relu, devis redemandé (`SwapError.slippageExceeded` s'il est passé sous le minimum
-    /// affiché), appel construit, bornes vérifiées, autorisation préparée. Rien n'est signé.
-    func prepare(_ draft: SwapDraft) async throws -> PreparedSwap
-    /// Juste avant le tap qui signe : refait la préparation si l'autorisation n'a plus 20 ledgers devant elle.
-    func refreshedIfNeeded(_ prepared: PreparedSwap) async throws -> PreparedSwap
-    func readCard(for prepared: PreparedSwap) async throws -> SwapCardRead
-    func sign(_ prepared: PreparedSwap, pin: String?, onlyCard: ChipPublicKey?) async throws -> SignedSwap
-    /// Main : une de ses passkeys approuve (feuille du système).
-    func signWithPasskey(_ prepared: PreparedSwap) async throws -> SignedSwap
-    func knownCard(_ key: ChipPublicKey) -> KnownCard?
-    /// Après le tap. Toute erreur est un `PaymentFailure` : l'issue se vérifie avec `check`.
-    /// La trace que l'envoi suivra, connue **avant** l'envoi : gardée sur le téléphone dès le retour de la carte (revue
-    /// de sécurité F7), pour qu'une app tuée pendant l'envoi ne permette jamais une nouvelle signature.
-    func trace(for signed: SignedSwap) throws -> PaymentTrace
-    func submit(_ signed: SignedSwap, onProgress: @escaping (PaymentProgress) -> Void) async throws -> SwapReceipt
-    func check(_ trace: PaymentTrace) async throws -> PaymentCheck
     /// Après un échec de l'envoi : parmi ces actifs, celui que son émetteur a gelé dans ce tiroir (relu sur la chaîne),
     /// pour dire « Etherfuse froze your CETES » (décision de Barth du 2026-10-15). `nil` : rien de gelé, ou illisible.
     func frozenAsset(in drawer: SendDrawer, among assets: [SendAsset]) async -> SendAsset?
-    /// Opération signée à l'issue incertaine gardée sur le téléphone (un envoi ou un swap : un seul emplacement, pour
-    /// qu'aucune nouvelle signature ne parte tant qu'une issue est inconnue).
-    var pendingSend: PendingSend? { get }
-    func setPendingSend(_ pending: PendingSend?) throws
-    func explorerURL(transactionHash: String) -> URL?
 }

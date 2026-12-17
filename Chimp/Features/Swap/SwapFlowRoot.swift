@@ -6,11 +6,11 @@ import SwiftUI
 struct SwapFlowRoot: View {
     @State private var model: SwapFlowModel
     let onExit: () -> Void
-    private let service: SwapService
+    private let service: any SwapService
     private let signingOrder: SigningOrder
 
     init(
-        service: SwapService,
+        service: any SwapService,
         signingOrder: SigningOrder = SendMockSettings.signingOrder,
         fromDrawerID: String? = nil,
         prefill: SwapPrefill? = nil,

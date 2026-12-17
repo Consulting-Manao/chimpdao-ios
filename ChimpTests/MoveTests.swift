@@ -56,10 +56,10 @@ struct MoveTests {
 
         #expect(model.signingSteps == [.pin, .tapToSign])
         model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
+        await eventually { model.stage == .enteringPin }
         model.pinEntered("1234")
         await eventually { hasSent(model) }
-        guard case .finished(.sent(let receipt)) = model.signingStage else { Issue.record("expected sent, got \(model.signingStage)"); return }
+        guard case .finished(.sent(let receipt)) = model.stage else { Issue.record("expected sent, got \(model.stage)"); return }
         #expect(receipt.summary.recipientLabel == "Jungle's wallet")
         #expect(receipt.summary.drawerTitle == "Main account")
         #expect(service.signCount == 1)

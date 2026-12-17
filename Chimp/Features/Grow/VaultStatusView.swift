@@ -346,7 +346,7 @@ struct VaultFlowRoot: View {
     @State private var model: VaultFlowModel
 
     init(
-        service: VaultService,
+        service: any VaultService,
         action: VaultAction,
         signingOrder: SigningOrder = SendMockSettings.signingOrder,
         drawerID: String? = nil,

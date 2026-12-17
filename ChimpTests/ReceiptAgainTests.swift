@@ -47,7 +47,7 @@ struct ReceiptAgainTests {
         model.setAmount(25)
         model.continueToReview()
         model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
+        await eventually { model.stage == .enteringPin }
         model.pinEntered("1234")
         await eventually { model.sendAgainPrefill != nil }
         var relaunched: [SendPrefill] = []

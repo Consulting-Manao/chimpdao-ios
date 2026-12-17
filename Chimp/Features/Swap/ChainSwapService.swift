@@ -270,15 +270,15 @@ final class ChainSwapService: SwapService {
 
     // MARK: Le tap
 
-    func readCard(for prepared: PreparedSwap) async throws -> SwapCardRead {
+    func readCard(for prepared: PreparedSwap) async throws -> CardRead<SignedSwap> {
         guard let integration = prepared.integration else { throw SwapServiceError.unknownDrawer(prepared.draft.drawer.id) }
         switch try await signer.readOrSign(digests: [integration.digest], acceptedKeys: integration.approvers.cards) {
         case .needsPIN(let card):
             let local = drawers.localCard(card.publicKey)
-            return SwapCardRead(check: CardCheck(cardName: local.name, cardColor: local.color, usesPin: true, publicKey: card.publicKey), signed: nil)
+            return CardRead(check: CardCheck(cardName: local.name, cardColor: local.color, usesPin: true, publicKey: card.publicKey), signed: nil)
         case .signed(let signed):
             let local = drawers.localCard(signed.card.publicKey)
-            return SwapCardRead(
+            return CardRead(
                 check: CardCheck(cardName: local.name, cardColor: local.color, usesPin: false, publicKey: signed.card.publicKey),
                 signed: SignedSwap(prepared: prepared, cardName: local.name, approval: .card(signed))
             )

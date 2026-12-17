@@ -135,7 +135,7 @@ final class ChainSendService: SendService {
 
     // MARK: Le tap
 
-    func readCard(for prepared: PreparedSend) async throws -> CardRead {
+    func readCard(for prepared: PreparedSend) async throws -> CardRead<SignedSend> {
         guard let payment = prepared.payment else { throw SendServiceError.unknownDrawer(prepared.draft.drawer.id) }
         switch try await signer.readOrSign(digests: [payment.digest], acceptedKeys: payment.approvers.cards) {
         case .needsPIN(let card):

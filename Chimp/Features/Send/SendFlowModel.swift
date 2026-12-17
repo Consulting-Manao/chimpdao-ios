@@ -11,7 +11,7 @@ import Observation
 /// Ne fait aucun calcul crypto et ne connaît que le protocole `SendService`. La vérification des adresses
 /// passe par `StellarAddressParser` (SDK Stellar).
 @Observable
-final class SendFlowModel {
+final class SendFlowModel: SigningFlowModel<SendDraft, PreparedSend, SignedSend, SendReceipt> {
     /// Envoyer vers une adresse, ou déplacer entre ses propres tiroirs.
     enum FlowKind: Equatable {
         case send
@@ -72,68 +72,22 @@ final class SendFlowModel {
     var isDestinationSheetPresented = false
     var isAssetSheetPresented = false
 
-    /// Montant et destinataire figés pour la vérification (C4).
-    private(set) var draft: SendDraft?
-
     let kind: FlowKind
 
-    // Signature (C4 → C5 / C6).
-    let signingOrder: SigningOrder
-    private(set) var signingStage: SigningStage = .idle
-    /// PIN tapé : gardé en mémoire le temps de la signature seulement, jamais enregistré ni journalisé.
-    var pin = ""
-    var pinState: ChimpPinState = .entering
-    /// Carte lue au premier tap (ordre « tap puis PIN »).
-    private(set) var cardCheck: CardCheck?
-    private var prepared: PreparedSend?
-    /// Préparation lancée par « Looks good », encore en cours (le PIN se tape pendant ce temps).
-    private var preparation: Task<PreparedSend, Error>?
-    /// Une passkey du Main approuve, pas une carte (choisie, ou le Main n'a que des passkeys).
-    var approvesWithPasskey = false
-    private(set) var signed: SignedSend?
     /// Message si la préparation a échoué (rien n'a été envoyé), sous « Looks good ».
     private(set) var signingErrorMessage: String?
-    /// Problème dans la feuille du tap après un échec **avant** toute signature (carte refusée, NFC, réseau) :
-    /// rien n'a été signé, on peut retaper.
-    private(set) var tapProblem: TapProblem?
-    /// Après le PIN (ou « Scan my card ») : la signature se prépare encore (réseau), la fenêtre NFC d'iOS n'est pas
-    /// encore ouverte. La feuille dit « Getting ready… » au lieu de « Hold your card » (demande de Barth du 2026-11-05).
-    private(set) var isGettingReady = false
-    /// Texte technique du dernier problème (« Technical details », pour le support).
-    private(set) var technicalDetails: String?
-
-    /// Paiement signé dont l'issue n'est pas certaine : gardé sur le téléphone jusqu'à ce qu'elle le soit.
-    private(set) var pending: PendingSend?
-    /// Ce qui a été signé, pour les écrans d'après (envoi, C9, reçu, issue incertaine).
-    private(set) var summary: SendSummary?
-    /// Le parcours s'est ouvert sur un paiement en attente (Envoyer rouvert, ou app relancée) : l'écran d'état
-    /// remplace C1, et « Try again » n'existe pas (il n'y a plus de brouillon).
-    private(set) var resumedPending = false
-    /// Le téléphone n'a pas pu enregistrer le paiement en attente (rare) : l'écran le dit.
-    private(set) var pendingSaveFailed = false
     var isReceiptPresented = false
-    /// Pourquoi l'envoi a échoué après la signature (réseau, compte de frais, refus de Stellar…), pour l'écran d'attente.
-    private(set) var failureReason: SendFailureReason?
-    private var waitTask: Task<Void, Never>?
-    /// Longueur du PIN des cartes : ⚠️ à confirmer avec Pamphile (le VERIFY PIN Infineon accepte 4 à 62 octets).
-    let pinLength = 4
 
-    private let service: SendService
-    private let timing: FlowTiming
-    private var hasLoaded = false
-
-    /// Appelé par « Done » à la fin du parcours (retour au Wallet).
-    var onExit: (() -> Void)?
+    private let service: any SendService
 
     /// `initialDrawerID` : tiroir « From » choisi d'avance (Send ou Move depuis la page d'un tiroir, B2 et B3) ; Main sinon.
     init(
-        service: SendService, signingOrder: SigningOrder = .pinThenTap, kind: FlowKind = .send, initialDrawerID: String? = nil,
+        service: some SendService, signingOrder: SigningOrder = .pinThenTap, kind: FlowKind = .send, initialDrawerID: String? = nil,
         timing: FlowTiming = FlowTiming()
     ) {
         self.service = service
-        self.timing = timing
-        self.signingOrder = signingOrder
         self.kind = kind
+        super.init(service: service, signingOrder: signingOrder, timing: timing)
         if let initialDrawerID { selectedDrawerID = initialDrawerID }
     }
 
@@ -141,21 +95,7 @@ final class SendFlowModel {
 
     // MARK: Chargement
 
-    func loadIfNeeded() async {
-        guard !hasLoaded else { return }
-        hasLoaded = true
-        if let waiting = service.pendingSend {
-            // Un paiement signé attend encore son issue : on la vérifie au lieu de proposer un nouvel envoi.
-            pending = waiting
-            summary = SendSummary(waiting, network: context?.network ?? service.config.network)
-            resumedPending = true
-            await check()
-            return
-        }
-        await load()
-    }
-
-    func load() async {
+    override func load() async {
         loadPhase = .loading
         do {
             let context = try await service.fetchContext()
@@ -439,389 +379,37 @@ final class SendFlowModel {
         isReviewPresented = true
     }
 
-    // MARK: C4 → C5 / C6 · Signature
+    // MARK: C4 → C5 / C6 · Signature, envoi et issue (`SigningFlowModel`)
 
-    /// Rien ne doit interrompre ces étapes : retour par glissement, fermeture des feuilles et bouton retour bloqués.
-    var isSigningLocked: Bool {
-        switch signingStage {
-        case .preparing, .scanning, .sending, .checking, .finished: true
-        case .idle, .choosingApprover, .enteringPin, .waitingForTap, .wrongCard: false
-        }
+    /// Ce qui a été signé, pour les écrans d'après (envoi, C9, reçu, issue incertaine), y compris un paiement en attente
+    /// sur lequel Envoyer s'est rouvert.
+    var summary: SendSummary? {
+        signed.map { SendSummary($0.prepared.draft) } ?? resumed.map { SendSummary($0, network: service.config.network) }
     }
 
-    /// Feuille de signature (PIN ou tap) affichée.
-    var isSigningSheetPresented: Bool {
-        switch signingStage {
-        case .choosingApprover, .enteringPin, .waitingForTap, .scanning: true
-        case .idle, .preparing, .sending, .checking, .finished, .wrongCard: false
-        }
-    }
-
-    /// Écran d'état (envoi en cours, C9, issue incertaine) à la place de la vérification.
-    var showsStatus: Bool {
-        switch signingStage {
-        case .sending, .checking, .finished: true
-        case .idle, .preparing, .choosingApprover, .enteringPin, .waitingForTap, .scanning, .wrongCard: false
-        }
-    }
-
-    /// Les étapes de la signature, dans l'ordre choisi. Sert aux libellés « Step 1 of 2 · PIN ».
-    var signingSteps: [SigningStep] {
-        guard let drawer = draft?.drawer else { return [] }
-        if let cardCheck, !cardCheck.usesPin {
-            // Ordre « tap puis PIN » : la carte lue n'a pas de PIN, le premier tap signe directement.
-            return [.tapToSign]
-        }
-        switch (signingOrder, drawer.usesPin) {
-        case (_, false): return [.tapToSign]
-        case (.pinThenTap, true): return [.pin, .tapToSign]
-        case (.tapThenPin, true): return [.tapToRead, .pin, .tapToSign]
-        }
-    }
-
-    /// Étape affichée dans la feuille.
-    var currentSigningStep: SigningStep? {
-        switch signingStage {
-        case .enteringPin: .pin
-        case .waitingForTap(let step), .scanning(let step): step
-        case .idle, .preparing, .choosingApprover, .sending, .checking, .finished, .wrongCard: nil
-        }
-    }
-
-    /// « Looks good » : prépare l'envoi (réseau, avant toute session NFC). Un Main qui a des cartes et des passkeys
-    /// demande d'abord laquelle approuve ; un Main qui n'a que des passkeys ouvre la feuille des passkeys une fois prêt.
-    /// Avec une carte, si le PIN vient d'abord, son pavé s'ouvre tout de suite et la préparation se fait pendant la
-    /// saisie ; sinon le scan démarre dès qu'elle est prête.
-    /// Ignoré si une signature est déjà en cours : impossible d'envoyer deux fois.
-    func confirmReview() {
-        guard signingStage == .idle, let draft else { return }
+    override func confirmReview() {
+        guard stage == .idle, draft != nil else { return }
         signingErrorMessage = nil
-        technicalDetails = nil
-        let task = Task { try await service.prepare(draft) }
-        preparation = task
-        startApproval(draft.drawer.approval)
-        Task {
-            do {
-                let ready = try await task.value
-                guard preparation == task else { return }
-                prepared = ready
-                preparation = nil
-                preparationDone()
-            } catch {
-                // Annulée par « Cancel » : `cancelSigning` a déjà tout remis à zéro.
-                guard preparation == task else { return }
-                preparation = nil
-                await approvalFailed(error)
-            }
-        }
+        super.confirmReview()
     }
 
-    func beginSigning() {
-        pin = ""
-        pinState = .entering
-        cardCheck = nil
-        tapProblem = nil
-        switch signingSteps.first {
-        case .pin: signingStage = .enteringPin
-        case .tapToRead: autoScan(.tapToRead)
-        case .tapToSign, nil: autoScan(.tapToSign)
-        }
-    }
-
-    /// PIN complet : le tap qui signe démarre tout seul. Le PIN n'est envoyé à la carte que pendant ce tap.
-    func pinEntered(_ value: String) {
-        guard signingStage == .enteringPin, value.count == pinLength else { return }
-        pin = value
-        tapProblem = nil
-        autoScan(.tapToSign)
-    }
-
-    /// La fenêtre NFC d'iOS s'ouvre sans « Scan my card » (après le PIN, « Looks good » ou « Try again »). La feuille du
-    /// tap reste derrière : elle sert à retaper après une annulation ou un échec.
-    private func autoScan(_ step: SigningStep) {
-        signingStage = .waitingForTap(step)
-        startScan(after: timing.scanPause)
-    }
-
-    /// « Scan my card » : ouvre la session NFC. Avant le tap qui signe, l'autorisation est refaite si elle arrive à
-    /// expiration (réseau, avant la session NFC).
-    func scanCard() {
-        startScan(after: .zero)
-    }
-
-    private func startScan(after pause: Duration) {
-        guard case .waitingForTap(let step) = signingStage, prepared != nil || preparation != nil else { return }
-        signingStage = .scanning(step)
-        isGettingReady = true
-        tapProblem = nil
-        Task {
-            if pause > .zero { try? await Task.sleep(for: pause) }
-            // PIN tapé plus vite que le réseau : on attend la préparation. Ratée, `confirmReview` revient à la vérification.
-            guard let current = await readyPrepared() else {
-                isGettingReady = false
-                return
-            }
-            do {
-                // Autorisation refaite si elle arrive à expiration (réseau, avant la session NFC).
-                let fresh = try await service.refreshedIfNeeded(current)
-                prepared = fresh
-                // La session NFC s'ouvre maintenant.
-                isGettingReady = false
-                switch step {
-                case .tapToRead:
-                    let read = try await service.readCard(for: fresh)
-                    cardCheck = read.check
-                    if let signed = read.signed {
-                        // Carte sans PIN : elle a signé dans le même tap.
-                        pin = ""
-                        self.signed = signed
-                        await send(signed)
-                    } else {
-                        signingStage = .enteringPin
-                    }
-                case .tapToSign, .pin:
-                    let signed = try await service.sign(fresh, pin: pinForSigning, onlyCard: cardCheck?.publicKey)
-                    pin = ""
-                    self.signed = signed
-                    await send(signed)
-                }
-            } catch {
-                isGettingReady = false
-                handleTapError(error, step: step)
-            }
-        }
-    }
-
-    /// Échec **avant** toute signature : rien n'est parti. Annulation : retour à la feuille, sans message.
-    /// Le PIN n'est effacé que s'il est en cause ; sinon il reste en mémoire pour retaper (« PIN ready »), et il sera
-    /// effacé à la signature ou à l'annulation.
-    private func handleTapError(_ error: Error, step: SigningStep) {
-        switch error {
-        case ChipError.cancelled:
-            signingStage = .waitingForTap(step)
-        case ChipError.wrongPIN(let retriesLeft):
-            pin = ""
-            pinState = .wrong(triesLeft: retriesLeft)
-            signingStage = .enteringPin
-        case ChipError.pinLocked:
-            pin = ""
-            pinState = .blocked
-            signingStage = .enteringPin
-        case ChipError.pinRequired:
-            // La carte a un PIN que l'app ne pensait pas nécessaire : on le demande, puis on retape.
-            pin = ""
-            pinState = .entering
-            signingStage = .enteringPin
-        case ChipError.cardNotAccepted(let tapped):
-            // C7 : rien n'a été envoyé à cette carte après la lecture de sa clé (ni PIN, ni signature).
-            technicalDetails = error.technicalDetails
-            signingStage = .wrongCard(wrongCard(tapped: tapped), retry: step == .tapToRead ? .tapToRead : .tapToSign)
-        default:
-            tapProblem = Self.tapProblem(for: error)
-            technicalDetails = error.technicalDetails
-            signingStage = .waitingForTap(step == .tapToRead ? .tapToRead : .tapToSign)
-        }
-    }
-
-    /// C7 : quelle carte a été tapée, laquelle était attendue, et pourquoi elle ne pouvait pas signer.
-    private func wrongCard(tapped: ChipPublicKey) -> WrongCard {
-        let known = service.knownCard(tapped)
-        if let first = cardCheck, first.publicKey != nil, first.publicKey != tapped {
-            // Second tap de l'ordre « tap puis PIN » : le PIN saisi est celui de la carte lue au premier tap.
-            return WrongCard(reason: .notTheSameCard, tapped: known, needed: KnownCard(name: first.cardName, color: first.cardColor))
-        }
-        switch draft?.drawer.kind {
-        case let .card(name, color):
-            return WrongCard(reason: known == nil ? .notYours : .otherWallet, tapped: known, needed: KnownCard(name: name, color: color))
-        case .main, nil:
-            return WrongCard(reason: .notYours, tapped: known, needed: nil)
-        }
-    }
-
-    /// « Try again with your … card » (C7) : nouveau scan, avec le PIN déjà saisi s'il y en a un.
-    func retryAfterWrongCard() {
-        guard case .wrongCard(_, let retry) = signingStage else { return }
-        autoScan(retry)
-    }
-
-    /// PIN à envoyer : seulement si la carte en a un.
-    private var pinForSigning: String? {
-        let cardUsesPin = cardCheck?.usesPin ?? draft?.drawer.usesPin ?? false
-        return cardUsesPin && !pin.isEmpty ? pin : nil
-    }
-
-    /// L'envoi préparé, ou la préparation encore en cours ; `nil` si elle a échoué ou a été annulée.
-    private func readyPrepared() async -> PreparedSend? {
-        if let prepared { return prepared }
-        return try? await preparation?.value
-    }
-
-    /// « Cancel » ou feuille fermée : retour à la vérification, rien n'a été signé. Impossible pendant un scan.
-    func cancelSigning() {
-        switch signingStage {
-        case .choosingApprover, .enteringPin, .waitingForTap, .wrongCard:
-            preparation?.cancel()
-            preparation = nil
-            pin = ""
-            pinState = .entering
-            cardCheck = nil
-            prepared = nil
-            tapProblem = nil
-            isGettingReady = false
-            signingStage = .idle
-        case .idle, .preparing, .scanning, .sending, .checking, .finished:
-            break
-        }
-    }
-
-    // MARK: Envoi et issue (étape C)
-
-    /// Après la signature : envoi, puis C9 ; sinon l'issue est vérifiée (`check`), jamais devinée.
-    func send(_ signed: SignedSend) async {
+    override func record(_ signed: SignedSend, trace: PaymentTrace) -> PendingSend {
         let draft = signed.prepared.draft
-        summary = SendSummary(draft)
-        signingStage = .sending(.checking)
-        func waiting(_ trace: PaymentTrace) -> PendingSend {
-            PendingSend(
-                trace: trace, recipient: draft.recipient.address, recipientName: draft.recipientName,
-                drawerTitle: draft.drawer.title, asset: draft.asset.rawValue, amount: draft.amount, signedAt: .now
-            )
-        }
-        // Revue de sécurité F7 : gardée dès le retour de la carte, avant l'envoi (effacée par `finish`).
-        if let trace = try? service.trace(for: signed) { keepPending(waiting(trace)) }
-        do {
-            let receipt = try await service.submit(signed) { [weak self] progress in
-                self?.signingStage = .sending(progress)
-            }
-            finish(with: .sent(receipt))
-        } catch {
-            technicalDetails = error.technicalDetails
-            failureReason = SendFailureReason(error)
-            guard let failure = error as? PaymentFailure else {
-                // Sans trace, l'erreur est d'avant la sortie de l'entrée signée (compte de frais, lecture) : rien n'est parti.
-                finish(with: .nothingSent)
-                return
-            }
-            keepPending(waiting(failure.trace))
-            await check()
+        return PendingSend(
+            trace: trace, recipient: draft.recipient.address, recipientName: draft.recipientName,
+            drawerTitle: draft.drawer.title, asset: draft.asset.rawValue, amount: draft.amount, signedAt: .now
+        )
+    }
+
+    override func receipt(for pending: PendingSend, transactionHash: String) -> SendReceipt? {
+        summary.map {
+            SendReceipt(summary: $0, transactionHash: transactionHash, sentAt: pending.signedAt, explorerURL: service.explorerURL(transactionHash: transactionHash))
         }
     }
 
-    /// L'opération en attente, en mémoire et sur le téléphone ; un échec d'écriture est dit (« ne réessayez pas avant
-    /// d'avoir vérifié »).
-    private func keepPending(_ waiting: PendingSend) {
-        pending = waiting
-        do {
-            try service.setPendingSend(waiting)
-        } catch {
-            pendingSaveFailed = true
-        }
-    }
-
-    /// « Check again ».
-    func checkAgain() {
-        switch signingStage {
-        case .finished(.notConfirmed), .finished(.undetermined):
-            Task { await check() }
-        default:
-            break
-        }
-    }
-
-    private func check() async {
-        guard let pending else { return }
-        waitTask?.cancel()
-        signingStage = .checking
-        do {
-            switch try await service.check(pending.trace) {
-            case .sent(let hash):
-                let receipt = SendReceipt(
-                    summary: summary ?? SendSummary(pending, network: context?.network ?? service.config.network),
-                    transactionHash: hash, sentAt: pending.signedAt, explorerURL: service.explorerURL(transactionHash: hash)
-                )
-                finish(with: .sent(receipt))
-            case .pending:
-                signingStage = .finished(.notConfirmed)
-            case .waiting(_, let end):
-                signingStage = .finished(.waiting(until: end))
-                scheduleCheck(at: end)
-            case .nothingSent:
-                finish(with: .nothingSent)
-            case .undetermined(let reason):
-                technicalDetails = [technicalDetails, reason].compactMap { $0 }.joined(separator: "\n")
-                signingStage = .finished(.undetermined)
-            }
-        } catch {
-            // La vérification elle-même a échoué (réseau) : on ne conclut rien.
-            technicalDetails = error.technicalDetails
-            signingStage = .finished(.undetermined)
-        }
-    }
-
-    /// Revérifie tout seul quand l'autorisation a expiré. L'heure affichée est une estimation : si le ledger n'est
-    /// pas encore fermé, la vérification redonne une nouvelle heure.
-    private func scheduleCheck(at end: Date) {
-        waitTask?.cancel()
-        waitTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)) + timing.expiryMargin)
-            guard !Task.isCancelled, let self else { return }
-            // Ne pas se laisser annuler par `check`, qui annule l'attente en cours : c'est elle qui l'appelle.
-            waitTask = nil
-            await check()
-        }
-    }
-
-    /// Issue certaine : le paiement en attente est effacé du téléphone.
-    private func finish(with outcome: SendOutcome) {
-        waitTask?.cancel()
-        pending = nil
-        try? service.setPendingSend(nil)
-        signingStage = .finished(outcome)
-    }
-
-    /// Page de la transaction dans l'explorateur (reçu, issue incertaine), si un hash est connu.
-    var explorerURL: URL? {
-        if case .finished(.sent(let receipt)) = signingStage { return receipt.explorerURL }
-        return pending?.trace.transactionHash.flatMap(service.explorerURL(transactionHash:))
-    }
-
-    /// Revue de sécurité F3, partie 2 (décision de Pamphile du 2026-10-19) : tant que l'autorisation signée n'a pas
-    /// expiré (« Not sent », `waiting`), « Try again » la renvoie **telle quelle** dans une nouvelle transaction, sans
-    /// nouvelle signature. Même nonce : quoi qu'il arrive à la première (retenue par un serveur, envoyée plus tard), une
-    /// seule des deux peut s'exécuter. Seulement si elle est encore en mémoire : après un redémarrage de l'app, on attend
-    /// son expiration (une nouvelle signature n'est demandée qu'après « Nothing was sent », expiration confirmée).
-    var canResend: Bool {
-        guard case .finished(.waiting) = signingStage else { return false }
-        return signed != nil
-    }
-
-    func resend() {
-        guard canResend, let signed else { return }
-        waitTask?.cancel()
-        technicalDetails = nil
-        failureReason = nil
-        Task { await send(signed) }
-    }
-
-    /// « Try again » après « Nothing was sent » (certain) : retour à la vérification, avec le même brouillon.
-    var canTryAgain: Bool {
-        signingStage == .finished(.nothingSent) && draft != nil && !resumedPending
-    }
-
-    func tryAgain() {
-        guard canTryAgain else { return }
-        prepared = nil
-        signed = nil
-        technicalDetails = nil
-        failureReason = nil
-        summary = nil
-        signingStage = .idle
-    }
-
-    /// Fin du parcours : retour au Wallet. Un paiement en attente reste enregistré (Envoyer le rouvrira).
-    func finish() {
-        waitTask?.cancel()
-        onExit?()
+    override func preparationFailed(_ error: Error) async {
+        guard let draft else { return }
+        signingErrorMessage = Self.preparationMessage(for: error, drawer: draft.drawer)
     }
 
     // MARK: « Pay again » depuis le reçu de C9
@@ -832,7 +420,7 @@ final class SendFlowModel {
     /// Ce que « Pay again » préremplit après un envoi réussi : la même adresse (le memo ID est dans l'adresse M),
     /// le même actif, le même montant. Jamais pour un Move.
     var sendAgainPrefill: SendPrefill? {
-        guard !isMove, case .finished(.sent(let receipt)) = signingStage else { return nil }
+        guard !isMove, case .finished(.sent(let receipt)) = stage else { return nil }
         let summary = receipt.summary
         return SendPrefill(address: summary.recipientAddress, asset: summary.asset, amount: summary.amount)
     }
@@ -856,7 +444,6 @@ final class SendFlowModel {
 
     // MARK: Messages
 
-
     /// Préparation ratée (avant la carte) : rien n'a été signé.
     static func preparationMessage(for error: Error, drawer: SendDrawer) -> String {
         if let wording = FeeAccountError.wording(error) { return wording }
@@ -869,167 +456,5 @@ final class SendFlowModel {
         default:
             String(localized: "Couldn't get ready to send. Nothing was sent. Check your connection and try again.")
         }
-    }
-
-    /// Tap raté, avant toute signature : le genre de problème (le texte est choisi par la vue).
-    static func tapProblem(for error: Error) -> TapProblem {
-        switch error {
-        case let chip as ChipError: .card(AccountSetupModel.problemKind(for: chip))
-        default: .network
-        }
-    }
-}
-
-/// Pourquoi un envoi n'est pas passé, **après** la signature (l'autorisation a pu sortir du téléphone : on attend
-/// quand même son expiration avant de dire « Nothing was sent »).
-enum SendFailureReason: Equatable {
-    /// Stellar injoignable (réseau, RPC).
-    case network
-    /// Le compte de frais n'a pas pu payer (vide, trop cher, pas de passkey).
-    case feeAccount
-    /// Aucun `recovery_id` accepté : la signature de la carte ne correspond pas.
-    case signatureRejected
-    /// Refus de Stellar (simulation, envoi ou transaction échouée).
-    case refused
-
-    init?(_ error: Error) {
-        let underlying = (error as? PaymentFailure)?.underlying ?? error
-        switch underlying {
-        case is FeeAccountError: self = .feeAccount
-        case StellarError.signatureRejected: self = .signatureRejected
-        case StellarError.rpc, StellarError.sendUnanswered, is URLError: self = .network
-        case StellarError.notConfirmed: return nil
-        default: self = .refused
-        }
-    }
-}
-
-/// C7 · Wrong card : la carte tapée, celle qu'il fallait, et pourquoi.
-struct WrongCard: Equatable {
-    enum Reason: Equatable {
-        /// Wallet d'une carte : une autre carte du compte a été tapée (« Wrong banana! »).
-        case otherWallet
-        /// Une carte qui n'est pas du compte.
-        case notYours
-        /// Ordre « tap puis PIN » : au second tap, pas la carte lue au premier (le PIN saisi est le sien).
-        case notTheSameCard
-    }
-
-    let reason: Reason
-    /// Carte tapée, si c'est une carte du compte connue sur ce téléphone.
-    let tapped: KnownCard?
-    /// Carte attendue ; `nil` depuis le Main account (n'importe quelle carte du compte).
-    let needed: KnownCard?
-}
-
-/// Échec d'un tap, avant toute signature : rien n'est parti (la carte refusée a son écran, C7).
-enum TapProblem: Equatable {
-    /// Erreur NFC ou de la carte : messages de Chimpy de l'onboarding.
-    case card(OnboardingProblem.Kind)
-    /// Préparation refaite juste avant le tap, ratée (réseau).
-    case network
-}
-
-/// Issue d'un envoi, une fois la carte passée.
-enum SendOutcome: Equatable {
-    /// Confirmé sur la chaîne (C9).
-    case sent(SendReceipt)
-    /// Envoyé, pas encore confirmé : « Check again », jamais « Send again ».
-    case notConfirmed
-    /// Pas parti, mais l'autorisation signée peut encore servir jusqu'à l'heure dite : « Not sent. Please wait until
-    /// {heure} before trying again », sans bouton pour renvoyer ; revérifié tout seul à la fin.
-    case waiting(until: Date)
-    /// Certain : rien n'est parti (l'autorisation a expiré sans servir).
-    case nothingSent
-    /// Impossible de trancher pour l'instant.
-    case undetermined
-}
-
-/// Ordre du PIN et du tap.
-enum SigningOrder: String, CaseIterable, Identifiable {
-    /// Vérification → PIN → un tap qui vérifie la carte, envoie le PIN et signe.
-    case pinThenTap
-    /// Vérification → tap (lecture de la carte) → PIN → second tap qui signe. iOS ne permet pas de taper
-    /// le PIN pendant que sa fenêtre NFC est ouverte : d'où le second tap.
-    case tapThenPin
-
-    var id: String { rawValue }
-}
-
-/// Une étape de la signature, telle que l'utilisateur la voit.
-enum SigningStep: Equatable {
-    case pin
-    /// Premier tap de l'ordre « tap puis PIN » : lecture seule, rien n'est signé.
-    case tapToRead
-    /// Le tap qui signe.
-    case tapToSign
-}
-
-/// Où en est la signature.
-enum SigningStage: ApprovalStages {
-    /// Son à jouer en arrivant sur cette étape : la carte vient de signer (confirmation), l'argent est arrivé (money),
-    /// mauvaise carte (hurt), rien n'est parti (error).
-    var sound: ChimpSound? {
-        switch self {
-        case .sending: .confirmation
-        case .finished(.sent): .money
-        case .wrongCard: .hurt
-        case .finished(.nothingSent), .finished(.waiting): .error
-        default: nil
-        }
-    }
-
-    /// Sur la vérification (C4).
-    case idle
-    /// Appels réseau avant la session NFC, ou la feuille des passkeys.
-    case preparing
-    /// Main avec cartes et passkeys : laquelle approuve.
-    case choosingApprover
-    /// Feuille du PIN.
-    case enteringPin
-    /// Feuille « approchez la carte », en attente de « Scan my card ».
-    case waitingForTap(SigningStep)
-    /// Session NFC en cours : rien ne doit l'interrompre.
-    case scanning(SigningStep)
-    /// Signé par la carte, envoi en cours (« Sending… »).
-    case sending(PaymentProgress)
-    /// C7 : la carte tapée ne peut pas signer ce paiement ; rien n'a été envoyé. `retry` : le tap à refaire.
-    case wrongCard(WrongCard, retry: SigningStep)
-    /// Vérification de l'issue (« Check again »).
-    case checking
-    /// Issue connue ou affichée (C9, incertaine, rien n'est parti).
-    case finished(SendOutcome)
-}
-
-extension SendFlowModel: MainApprovalFlow {
-    var approvalStage: SigningStage {
-        get { signingStage }
-        set { signingStage = newValue }
-    }
-
-    var isPrepared: Bool { prepared != nil }
-
-    func passkeySignature() async throws -> SignedSend {
-        guard let current = prepared else { throw CancellationError() }
-        let fresh = try await service.refreshedIfNeeded(current)
-        prepared = fresh
-        let signed = try await service.signWithPasskey(fresh)
-        self.signed = signed
-        return signed
-    }
-
-    func approvalFailed(_ error: Error) async {
-        prepared = nil
-        pin = ""
-        pinState = .entering
-        cardCheck = nil
-        tapProblem = nil
-        // Retour à la vérification : la feuille « Getting ready » disparaît en même temps, sans attendre la tâche du scan
-        // (course visible dans les tests en Release, 2026-11-06).
-        isGettingReady = false
-        signingStage = .idle
-        guard !PasskeyError.wasClosed(error), let draft else { return }
-        signingErrorMessage = Self.preparationMessage(for: error, drawer: draft.drawer)
-        technicalDetails = error.technicalDetails
     }
 }

@@ -18,7 +18,7 @@ struct SendReviewView: View {
             if model.showsStatus {
                 SendStatusView(model: model)
                     .toolbar(.hidden, for: .navigationBar)
-            } else if case .wrongCard(let wrongCard, _) = model.signingStage {
+            } else if case .wrongCard(let wrongCard, _) = model.stage {
                 WrongCardView(wrongCard: wrongCard, onRetry: model.retryAfterWrongCard, onCancel: model.cancelSigning)
                     .toolbar(.hidden, for: .navigationBar)
                     .blocksSwipeBack(true)
@@ -27,7 +27,7 @@ struct SendReviewView: View {
             }
         }
         // Sons : la carte a signé, l'argent est arrivé, ou ça n'a pas marché (tap raté, préparation ratée).
-        .onChange(of: model.signingStage) { old, new in
+        .onChange(of: model.stage) { old, new in
             if let sound = new.sound, old.sound != sound { ChimpSoundPlayer.shared.play(sound) }
         }
         .chimpSound(.error, trigger: model.tapProblem) { _, new in new != nil }
@@ -58,8 +58,8 @@ struct SendReviewView: View {
                     .chimpFont(.caption)
                     .foregroundStyle(.chimpTextSecondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                ChimpButton("Looks good", isLoading: model.signingStage == .preparing) { model.confirmReview() }
-                    .disabled(model.signingStage != .idle && model.signingStage != .preparing)
+                ChimpButton("Looks good", isLoading: model.stage == .preparing) { model.confirmReview() }
+                    .disabled(model.stage != .idle && model.stage != .preparing)
             }
             .padding(.horizontal, ChimpSpacing.bottomBar.leading)
             .padding(.top, ChimpSpacing.sm)
@@ -73,7 +73,7 @@ struct SendReviewView: View {
                 set: { isPresented in if !isPresented { model.cancelSigning() } }
             ),
             height: model.currentSigningStep == .pin ? ChimpSize.sheetHeight : ChimpSize.cardTapSheetHeight,
-            fitsContent: model.signingStage == .choosingApprover,
+            fitsContent: model.stage == .choosingApprover,
             isDismissDisabled: model.isSigningLocked
         ) {
             signingSheet
@@ -196,7 +196,7 @@ struct SendReviewView: View {
 
     @ViewBuilder
     private var signingSheet: some View {
-        if model.signingStage == .choosingApprover, let draft = model.draft {
+        if model.stage == .choosingApprover, let draft = model.draft {
             ApproveWithSheet(what: whatIsSigned(draft), onPasskey: model.choosePasskey, onCard: model.chooseCard, onCancel: model.cancelSigning)
         } else if let draft = model.draft, let step = model.currentSigningStep {
             switch step {

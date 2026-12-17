@@ -87,12 +87,12 @@ struct ScanAndPrefillTests {
         model.setAmount(25)
         model.continueToReview()
         model.confirmReview()
-        await eventually { model.signingStage == .enteringPin }
+        await eventually { model.stage == .enteringPin }
         model.pinEntered("1234")
         await eventually { model.sendAgainPrefill != nil }
         let prefill = SendPrefill(address: maya, asset: .usdc, amount: 25)
         #expect(model.sendAgainPrefill == prefill)
-        if case .finished(.sent(let receipt)) = model.signingStage {
+        if case .finished(.sent(let receipt)) = model.stage {
             #expect(receipt.activityRecord.from == MockReceiveDataSource.mainAddress, "Reçu de C9 : parti de Main")
             #expect(receipt.activityRecord.to == maya)
         } else {
