@@ -5,15 +5,8 @@ import Testing
 /// Écrans H atteignables : H1 (carte neuve chargée d'argent, depuis A2) et H2 (« Look who's back! », téléphone qui a
 /// déjà ouvert un compte fermé depuis).
 struct GiftCardAndNewPhoneTests {
-    private func makeModel(service: MockOnboardingService.Scenario, session: AppSession = AppSession(store: InMemoryLocalWalletStore(), config: .testnet)) -> OnboardingModel {
-        OnboardingModel(session: session, reader: MockChipReader(scenario: .infineon, delay: .zero),
-                        service: MockOnboardingService(scenario: service, delay: .zero),
-                        signer: MockChipSigner(delay: .zero), joinService: MockAddCardService(),
-                        makeSetup: { try AccountSetupModel(choice: $0, service: MockAccountSetupService(delay: .zero), creator: AccountCreator(chain: MockAccountCreationChain(delay: .zero)), signer: MockChipSigner(delay: .zero), session: nil) })
-    }
-
     private func scanned(_ service: MockOnboardingService.Scenario) async -> OnboardingModel {
-        let model = makeModel(service: service)
+        let model = makeOnboardingModel(service: MockOnboardingService(scenario: service, delay: .zero), joinService: MockAddCardService())
         model.path = [.reading]
         await model.scan()
         return model
@@ -105,11 +98,11 @@ struct GiftCardAndNewPhoneTests {
             account: SavedAccount(address: "CAAAA", cards: [SavedCard(publicKey: "04aa", chip: "infineon2Go", tokenID: 7, pocket: nil, name: "Banana", color: "banana")])
         ))
         let session = AppSession(store: store, config: .testnet)
-        #expect(!makeModel(service: .fresh, session: session).isReturning)
+        #expect(!makeOnboardingModel(session: session).isReturning)
         try session.disconnect()
-        #expect(makeModel(service: .fresh, session: session).isReturning)
+        #expect(makeOnboardingModel(session: session).isReturning)
         try session.eraseEverything()
-        #expect(!makeModel(service: .fresh, session: session).isReturning)
-        #expect(!makeModel(service: .fresh).isReturning)
+        #expect(!makeOnboardingModel(session: session).isReturning)
+        #expect(!makeOnboardingModel().isReturning)
     }
 }

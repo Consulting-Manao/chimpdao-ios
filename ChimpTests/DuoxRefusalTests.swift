@@ -12,19 +12,11 @@ struct DuoxRefusalTests {
         return config
     }
 
-    private func onboarding(_ config: ChimpNetworkConfig, reader: MockChipReader.Scenario) -> OnboardingModel {
-        OnboardingModel(
-            session: AppSession(store: InMemoryLocalWalletStore(), config: config),
-            reader: MockChipReader(scenario: reader, delay: .zero),
-            service: MockOnboardingService(scenario: .fresh, delay: .zero),
-            signer: MockChipSigner(delay: .zero),
-            makeSetup: {
-                try AccountSetupModel(
-                    choice: $0, service: MockAccountSetupService(delay: .zero),
-                    creator: AccountCreator(chain: MockAccountCreationChain(delay: .zero)), signer: MockChipSigner(delay: .zero), session: nil
-                )
-            }
-        )
+    private func scanned(_ config: ChimpNetworkConfig, reader: MockChipReader.Scenario) async -> OnboardingModel {
+        let model = makeOnboardingModel(session: AppSession(store: InMemoryLocalWalletStore(), config: config), reader: reader)
+        model.path = [.reading]
+        await model.scan()
+        return model
     }
 
     @Test("Le mainnet refuse les DUOX ; le testnet les accepte encore")
@@ -35,24 +27,15 @@ struct DuoxRefusalTests {
 
     @Test("Onboarding (A2) : une DUOX est arrêtée à la lecture, avec un message clair ; une Infineon passe")
     func onboardingRefusesDuox() async throws {
-        let model = onboarding(refusingConfig, reader: .duox)
-        model.path = [.reading]
-        await model.scan()
+        let model = await scanned(refusingConfig, reader: .duox)
         guard case .failed(let problem) = model.readingState else { Issue.record("expected a refusal"); return }
         #expect(problem.kind == .duoxNotSupported)
         #expect(model.path == [.reading], "Aucun écran suivant : ni création, ni rejoindre, ni reconnexion")
         let text = String(describing: CardReadingView.message(for: .duoxNotSupported))
         #expect(text.contains("DUOX") && text.contains("Infineon"))
 
-        let infineon = onboarding(refusingConfig, reader: .infineon)
-        infineon.path = [.reading]
-        await infineon.scan()
-        #expect(infineon.path.count == 2, "Une Infineon continue vers A3")
-
-        let testnet = onboarding(.testnet, reader: .duox)
-        testnet.path = [.reading]
-        await testnet.scan()
-        #expect(testnet.path.count == 2, "Sur le testnet, la DUOX est encore acceptée")
+        #expect(await scanned(refusingConfig, reader: .infineon).path.count == 2, "Une Infineon continue vers A3")
+        #expect(await scanned(.testnet, reader: .duox).path.count == 2, "Sur le testnet, la DUOX est encore acceptée")
     }
 
     @Test("Ajouter une carte (G1) : une nouvelle carte DUOX est refusée, rien n'est lié ni ajouté")

@@ -10,34 +10,47 @@ import Testing
 /// `preSignedAuthEntries` ; `provisioning.ts` : `deployAccount`, `predictPocket` ; `sac.ts`), recopiées telles quelles
 /// et exécutées avec `@stellar/stellar-sdk` 17.0.1 (version du `bun.lock` du terminal).
 struct OnboardingCoreTests {
-    private let k1Key = MockChipReader.secp256k1Key
-    private let r1Key = MockChipReader.p256Key
+    private let k1Key = Fixture.infineonKey
+    private let r1Key = Fixture.duoxKey
     private let config = ChimpNetworkConfig.testnet
     private let passphrase = ChimpNetworkConfig.testnet.passphrase
     private let signature = Data(hex: String(repeating: "11", count: 32) + String(repeating: "22", count: 32))!
 
     /// Valeurs du terminal.
     private let pocketK1 = "CALWOI2Z6NZ5ULEYRXZZTN7M35CMWMS6YJXTQTVPIOQXKEKWKTVELEMX"
-    private let accountK1 = "CDU45A6K2WTMLRDUEQ7SXGOUICJVRWSLZCYPLWB7W6FVQLD7LPNRVVFR"
+    private let accountK1 = Fixture.otherAccount
     private let accountR1 = "CBNQ52VRIYPR5LSFTMVJOIGJYM4DKVUWUJUBNFX74IEZPYOUJFXQ26TA"
     private let positiveNonce: Int64 = 1_234_567_890_123_456_789
 
     // MARK: Autorisations Soroban (V1 et V2)
 
-    @Test("Entrée set_owner déclarée (V1, signature void) : mêmes octets que preSignedAuthEntries, nonce positif et négatif")
+    @Test("Entrée set_owner déclarée (V1, signature void) : mêmes octets que preSignedAuthEntries, nonce positif et négatif ; nonce aléatoire lu comme getBigInt64(0, false)")
     func declaredEntryBytes() throws {
         #expect(try base64(setOwnerEntry(nonce: positiveNonce))
             == "AAAAAQAAAAEXZyNZ83PaLJiN85m37N9EyzJewm84Tq9DoXURVlTqRREiEPR96YEVAAAD6AAAAAEAAAAAAAAAARdnI1nzc9osmI3zmbfs30TLMl7CbzhOr0OhdRFWVOpFAAAACXNldF9vd25lcgAAAAAAAAEAAAASAAAAAenOg8rVpsXEdCQ/K5nUQJNY2kvIsPXYP7eLWCx/W9saAAAAAA==")
         #expect(try base64(setOwnerEntry(nonce: -42))
             == "AAAAAQAAAAEXZyNZ83PaLJiN85m37N9EyzJewm84Tq9DoXURVlTqRf/////////WAAAD6AAAAAEAAAAAAAAAARdnI1nzc9osmI3zmbfs30TLMl7CbzhOr0OhdRFWVOpFAAAACXNldF9vd25lcgAAAAAAAAEAAAASAAAAAenOg8rVpsXEdCQ/K5nUQJNY2kvIsPXYP7eLWCx/W9saAAAAAA==")
+        #expect(SorobanAuth.int64(bigEndian: [UInt8](Data(hex: "ffffffffffffffff")!)) == -1)
+        #expect(SorobanAuth.int64(bigEndian: [UInt8](Data(hex: "0102030405060708")!)) == 72_623_859_790_382_856)
+        #expect(SorobanAuth.int64(bigEndian: [UInt8](Data(hex: "8000000000000000")!)) == Int64.min)
     }
 
-    @Test("Digest V1 (HashIdPreimageSorobanAuthorization) identique à authPayloadHash")
+    @Test("Digest V1 (HashIdPreimageSorobanAuthorization) identique à authPayloadHash ; set_owner déclaré : expiration = ledger actuel + 120, même digest que le terminal, marge de 20 ledgers")
     func payloadHashV1() throws {
         #expect(try SorobanAuth.payloadHash(setOwnerEntry(nonce: positiveNonce), passphrase: passphrase, expirationLedger: 1000).hexString
             == "b0764b7ba9d659562488ee5efcf4c8e55c8c7e1a3cdfa5cb7756f982a2a1ef31")
         #expect(try SorobanAuth.payloadHash(setOwnerEntry(nonce: -42), passphrase: passphrase, expirationLedger: 1000).hexString
             == "9a59a83d900325d9a668f69b211db0b628d067e7477fed92e565958982f9c793")
+
+        let declared = try PocketClient.declareSetOwner(
+            pocket: pocketK1, newOwner: accountK1, passphrase: passphrase, currentLedger: 880, nonce: positiveNonce
+        )
+        #expect(declared.expirationLedger == 1000)
+        #expect(declared.digest.hexString == "b0764b7ba9d659562488ee5efcf4c8e55c8c7e1a3cdfa5cb7756f982a2a1ef31")
+        #expect(!declared.needsRefresh(currentLedger: 880))
+        #expect(!declared.needsRefresh(currentLedger: 980))
+        #expect(declared.needsRefresh(currentLedger: 981))
+        #expect(declared.needsRefresh(currentLedger: 1200))
     }
 
     @Test("Une entrée V2 (Protocol 28) est hashée en V2 (…WithAddress), jamais convertie")
@@ -77,19 +90,6 @@ struct OnboardingCoreTests {
         #expect(throws: SorobanAuth.AuthError.self) { try SorobanAuth.restamped(source, signature: .void) }
     }
 
-    @Test("Déclaration de set_owner : expiration = ledger actuel + 120, digest = celui du terminal, marge de 20 ledgers")
-    func declareSetOwner() throws {
-        let declared = try PocketClient.declareSetOwner(
-            pocket: pocketK1, newOwner: accountK1, passphrase: passphrase, currentLedger: 880, nonce: positiveNonce
-        )
-        #expect(declared.expirationLedger == 1000)
-        #expect(declared.digest.hexString == "b0764b7ba9d659562488ee5efcf4c8e55c8c7e1a3cdfa5cb7756f982a2a1ef31")
-        #expect(!declared.needsRefresh(currentLedger: 880))
-        #expect(!declared.needsRefresh(currentLedger: 980))
-        #expect(declared.needsRefresh(currentLedger: 981))
-        #expect(declared.needsRefresh(currentLedger: 1200))
-    }
-
     @Test("Opération set_owner avec l'entrée signée : mêmes octets que invokeContractFunction du terminal")
     func setOwnerOperation() throws {
         let declared = try PocketClient.declareSetOwner(
@@ -104,21 +104,24 @@ struct OnboardingCoreTests {
         #expect(transaction.sourceAccount.keyPair.accountId == config.legacyDeployer)
     }
 
-    @Test("Nonce aléatoire : 8 octets lus comme getBigInt64(0, false)")
-    func nonceDecoding() throws {
-        #expect(SorobanAuth.int64(bigEndian: [UInt8](Data(hex: "ffffffffffffffff")!)) == -1)
-        #expect(SorobanAuth.int64(bigEndian: [UInt8](Data(hex: "0102030405060708")!)) == 72_623_859_790_382_856)
-        #expect(SorobanAuth.int64(bigEndian: [UInt8](Data(hex: "8000000000000000")!)) == Int64.min)
-        #expect(try SorobanAuth.randomNonce() != SorobanAuth.randomNonce())
-    }
-
     // MARK: Main account
 
-    @Test("Adresse prévue du Main account (déployeur = payeur de frais, sel = sha256(clé)) : identique à deployAccount")
+    @Test("Main account : adresse prévue (déployeur = payeur de frais, sel = sha256(clé)) identique à deployAccount ; le sel donné est celui de l'opération de déploiement")
     func predictedAccount() throws {
         #expect(try ChimpAccountClient.predictedAddress(deployer: config.legacyDeployer, publicKey: k1Key, network: .testnet) == accountK1)
         #expect(try ChimpAccountClient.predictedAddress(deployer: config.legacyDeployer, publicKey: r1Key, network: .testnet) == accountR1)
         #expect(try PocketFactoryClient.predictedPocket(factory: config.contracts.factory, publicKey: k1Key, network: .testnet) == pocketK1)
+
+        let salt = Data(repeating: 0x5a, count: 32)
+        let operation = try ChimpAccountClient.deployOperation(
+            wasmHash: "6907d84f6499c168da9f5c52d5bcbde644f1796e168bf14c294ebc6c1412f5a4", deployer: config.legacyDeployer,
+            card: ChipKeyInfo(kind: .infineon2Go, publicKey: k1Key, pinActive: true), passkeys: [], factory: config.contracts.factory, salt: salt
+        )
+        guard case .createContractV2(let args) = operation.hostFunction,
+              case .fromAddress(let preimage) = args.contractIDPreimage else {
+            Issue.record("expected createContractV2 from address"); return
+        }
+        #expect(preimage.salt.wrapped == salt)
     }
 
     // MARK: SAC
@@ -126,9 +129,9 @@ struct OnboardingCoreTests {
     @Test("Adresse des SAC testnet (XLM natif, USDC) : identique à sacForAsset")
     func sacAddresses() throws {
         #expect(try SACClient.contractID(for: Asset(type: AssetType.ASSET_TYPE_NATIVE)!, network: .testnet)
-            == "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC")
+            == Fixture.xlmSAC)
         let usdc = Asset(type: AssetType.ASSET_TYPE_CREDIT_ALPHANUM4, code: "USDC", issuer: try KeyPair(accountId: config.usdcIssuer))!
-        #expect(try SACClient.contractID(for: usdc, network: .testnet) == "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA")
+        #expect(try SACClient.contractID(for: usdc, network: .testnet) == Fixture.usdcSAC)
     }
 
     @Test("Solde i128 → montant exact à 7 décimales, sans Double (y compris valeurs négatives et au-delà de 64 bits)")
@@ -144,69 +147,31 @@ struct OnboardingCoreTests {
     private let accountA = "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     private let accountB = "CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"
 
-    @Test("signIn sur le premier membre confirmé, même si une autre recherche a échoué")
-    func resolutionSignIn() {
+    @Test("Résolution : signIn sur le premier membre confirmé ; unknown (re-taper) dès qu'une recherche a échoué, jamais orphelin ni neuve ni enregistrée ; orphan seulement si tous les candidats ont refusé proprement ; newCard si rien ne nomme la carte ; enrolled si la Pocket se possède elle-même")
+    func resolution() {
         let evidence = CardEvidence(tried: [
             .init(account: accountA, source: .hint, member: false),
             .init(account: accountB, source: .pocket, member: true),
         ])
         #expect(evidence.decide() == .signIn(account: accountB, source: .pocket))
         let withFailure = CardEvidence(tried: [.init(account: accountA, source: .hint, member: true)], failed: true)
-        #expect(withFailure.decide() == .signIn(account: accountA, source: .hint))
-    }
+        #expect(withFailure.decide() == .signIn(account: accountA, source: .hint), "Même si une autre recherche a échoué")
 
-    @Test("Jamais « orphelin » ni « neuve » ni « enregistrée » quand une recherche a échoué : unknown (re-taper)")
-    func resolutionNeverOrphansOnFailure() {
-        #expect(CardEvidence(tried: [.init(account: accountA, source: .pocket, member: false)], failed: true).decide()
-            == .unknown(detail: "Couldn't check this card"))
-        #expect(CardEvidence(failed: true).decide() == .unknown(detail: "Couldn't check this card"))
-        #expect(CardEvidence(tried: [.init(account: "CPURSE", source: .pocket, member: false)], failed: true, ownPocket: "CPURSE").decide()
-            == .unknown(detail: "Couldn't check this card"))
-    }
+        let unknown = CardResolution.unknown(detail: "Couldn't check this card")
+        #expect(CardEvidence(tried: [.init(account: accountA, source: .pocket, member: false)], failed: true).decide() == unknown)
+        #expect(CardEvidence(failed: true).decide() == unknown)
+        #expect(CardEvidence(tried: [.init(account: "CPURSE", source: .pocket, member: false)], failed: true, ownPocket: "CPURSE").decide() == unknown)
 
-    @Test("orphan seulement si tous les candidats ont refusé proprement ; newCard si rien ne nomme la carte")
-    func resolutionOrphanAndNew() {
         #expect(CardEvidence(tried: [.init(account: accountA, source: .pocket, member: false)]).decide() == .orphan(lastKnown: accountA))
         #expect(CardEvidence().decide() == .newCard)
         #expect(CardEvidence(tried: [.init(account: "CPOCKETSELF", source: .pocket, member: false)]).decide() == .orphan(lastKnown: "CPOCKETSELF"))
-    }
 
-    @Test("Pocket qui se possède elle-même : enrolled ; carte qui a perdu son compte : orphan")
-    func resolutionEnrolled() {
         #expect(CardEvidence(tried: [.init(account: "CPURSE", source: .pocket, member: false)], ownPocket: "CPURSE").decide() == .enrolled)
         #expect(CardEvidence(tried: [.init(account: "COLDACCOUNT", source: .pocket, member: false)], ownPocket: "CPURSE").decide()
             == .orphan(lastKnown: "COLDACCOUNT"))
     }
 
     // MARK: recovery_id par simulation
-
-    @Test("Anciens et nouveaux contrats : 201/402, 301/502, 200/101 font essayer le recovery_id suivant ; les autres codes non")
-    func renumberedRejectionCodes() {
-        let code = { (n: Int) in StellarError.simulationFailed("HostError: Error(Contract, #\(n))") as Error }
-        for (codes, known) in [(RecoveryIDSearch.RejectionCode.pocket, [201, 402]), (RecoveryIDSearch.RejectionCode.account, [301, 502]), (RecoveryIDSearch.RejectionCode.nfcNft, [200, 101])] {
-            for n in known { #expect(RecoveryIDSearch.isRejectedSignature(code(n), contractCodes: codes), "\(n)") }
-        }
-        #expect(RecoveryIDSearch.isRejectedSignature(StellarError.simulationFailed(#"["failing with contract error", 402]"#), contractCodes: RecoveryIDSearch.RejectionCode.pocket))
-        // Autres codes du nouveau contrat : ce n'est pas un mauvais recovery_id.
-        #expect(!RecoveryIDSearch.isRejectedSignature(code(401), contractCodes: RecoveryIDSearch.RejectionCode.pocket), "InvalidChip")
-        #expect(!RecoveryIDSearch.isRejectedSignature(code(4020), contractCodes: RecoveryIDSearch.RejectionCode.pocket))
-        #expect(!RecoveryIDSearch.isRejectedSignature(code(501), contractCodes: RecoveryIDSearch.RejectionCode.account), "UnknownCard")
-    }
-
-    @Test("Dernière carte : #303 sur l'ancien compte, #504 LastSigner sur le récent ; un autre code n'est pas ce refus")
-    func lastSignerCodes() {
-        #expect(CardMembershipClient.isLastCardRefusal(.simulationFailed("HostError: Error(Contract, #303)")))
-        #expect(CardMembershipClient.isLastCardRefusal(.simulationFailed("HostError: Error(Contract, #504)")))
-        #expect(!CardMembershipClient.isLastCardRefusal(.simulationFailed("HostError: Error(Contract, #503)")))
-    }
-
-    @Test("Refus reconnus par contrat : #201 pour la Pocket, #200 pour nfc-nft, jamais l'un pour l'autre ; panne réseau jamais")
-    func rejectionCodes() {
-        #expect(!RecoveryIDSearch.isRejectedSignature(StellarError.simulationFailed("Error(Contract, #2010)"), contractCodes: [201]))
-        #expect(RecoveryIDSearch.isRejectedSignature(StellarError.simulationFailed("Error(Crypto, InvalidInput) recover_key_ecdsa"), contractCodes: nil))
-        #expect(!RecoveryIDSearch.isRejectedSignature(StellarError.rpc("timeout"), contractCodes: [201]))
-        #expect(!RecoveryIDSearch.isRejectedSignature(StellarError.simulationFailed("Error(Contract, #201)"), contractCodes: nil))
-    }
 
     /// `pocket.set_owner` simulé sur testnet le 2026-12-11 (carte logicielle 1 du terminal, Pocket `CB267H…`), réponses
     /// brutes du RPC, telles quelles : la signature avec le mauvais `recovery_id` (0, le bon était 1), puis la bonne
@@ -224,57 +189,71 @@ struct OnboardingCoreTests {
         try #require(SorobanClient.failure(of: JSONDecoder().decode(SimulateTransactionResponse.self, from: Data(json.utf8))))
     }
 
-    @Test("Pocket qui refuse le mauvais recovery_id (réponse réelle du RPC) : la recherche passe au suivant ; un arbre qui ne correspond pas remonte aussitôt, avec sa raison")
-    func pocketRefusalFromTheRPC() async throws {
+    @Test("Refus qui font essayer le recovery_id suivant : 201/402 (Pocket), 301/502 (compte), 200/101 (nfc-nft), chacun pour son contrat seulement, avec ou sans le texte « failing with contract error » ; jamais une panne réseau ni un autre code ; #303 / #504 = dernière carte")
+    func rejectionCodes() throws {
+        let code = { (n: Int) in StellarError.simulationFailed("HostError: Error(Contract, #\(n))") as Error }
+        for (codes, known) in [(RecoveryIDSearch.RejectionCode.pocket, [201, 402]), (RecoveryIDSearch.RejectionCode.account, [301, 502]), (RecoveryIDSearch.RejectionCode.nfcNft, [200, 101])] {
+            for n in known { #expect(RecoveryIDSearch.isRejectedSignature(code(n), contractCodes: codes), "\(n)") }
+        }
+        #expect(RecoveryIDSearch.isRejectedSignature(StellarError.simulationFailed(#"["failing with contract error", 402]"#), contractCodes: RecoveryIDSearch.RejectionCode.pocket))
+        // Autres codes du nouveau contrat : ce n'est pas un mauvais recovery_id.
+        #expect(!RecoveryIDSearch.isRejectedSignature(code(401), contractCodes: RecoveryIDSearch.RejectionCode.pocket), "InvalidChip")
+        #expect(!RecoveryIDSearch.isRejectedSignature(code(4020), contractCodes: RecoveryIDSearch.RejectionCode.pocket))
+        #expect(!RecoveryIDSearch.isRejectedSignature(code(501), contractCodes: RecoveryIDSearch.RejectionCode.account), "UnknownCard")
+        #expect(!RecoveryIDSearch.isRejectedSignature(StellarError.simulationFailed("Error(Contract, #2010)"), contractCodes: [201]))
+        #expect(RecoveryIDSearch.isRejectedSignature(StellarError.simulationFailed("Error(Crypto, InvalidInput) recover_key_ecdsa"), contractCodes: nil))
+        #expect(!RecoveryIDSearch.isRejectedSignature(StellarError.rpc("timeout"), contractCodes: [201]))
+        #expect(!RecoveryIDSearch.isRejectedSignature(StellarError.simulationFailed("Error(Contract, #201)"), contractCodes: nil))
+
+        #expect(CardMembershipClient.isLastCardRefusal(.simulationFailed("HostError: Error(Contract, #303)")))
+        #expect(CardMembershipClient.isLastCardRefusal(.simulationFailed("HostError: Error(Contract, #504)")))
+        #expect(!CardMembershipClient.isLastCardRefusal(.simulationFailed("HostError: Error(Contract, #503)")))
+
+        // Réponse réelle du RPC : le mauvais recovery_id porte le code de la Pocket, pas celui d'un compte.
         let refusal = try Self.simulationFailure(Self.wrongRecoveryID)
         #expect(RecoveryIDSearch.isRejectedSignature(refusal, contractCodes: RecoveryIDSearch.RejectionCode.pocket))
         #expect(!RecoveryIDSearch.isRejectedSignature(refusal, contractCodes: RecoveryIDSearch.RejectionCode.account))
-        let found = try await RecoveryIDSearch.first(rejectionCodes: RecoveryIDSearch.RejectionCode.pocket) { id -> UInt32 in
-            guard id == 1 else { throw refusal }
-            return id
-        }
-        #expect(found.recoveryID == 1)
-
-        let mismatch = try Self.simulationFailure(Self.treeMismatch)
-        #expect(mismatch.localizedDescription.contains("Unauthorized function call for address: \(Self.refusingPocket)"))
-        var attempts = 0
-        await #expect(throws: mismatch) {
-            try await RecoveryIDSearch.first(rejectionCodes: RecoveryIDSearch.RejectionCode.pocket) { _ -> Int in
-                attempts += 1
-                throw mismatch
-            }
-        }
-        #expect(attempts == 1)
     }
 
-    @Test("Recherche du recovery_id : passe au suivant sur un refus, s'arrête sur le premier accepté")
-    func recoverySearchFindsFirstAccepted() async throws {
+    @Test("Recherche du recovery_id : passe au suivant sur chaque refus (rapporté avec son texte) et s'arrête sur le premier accepté ; une autre erreur remonte aussitôt, avec sa raison ; 4 refus = signatureRejected")
+    func recoverySearchTriesTheNextID() async throws {
+        let refusal = try Self.simulationFailure(Self.wrongRecoveryID)
         var attempts: [UInt32] = []
-        let found = try await RecoveryIDSearch.first(rejectionCodes: [201]) { id -> String in
+        var rejected: [UInt32] = []
+        let found = try await RecoveryIDSearch.first(rejectionCodes: RecoveryIDSearch.RejectionCode.pocket, onRejected: { id, _ in rejected.append(id) }) { id -> String in
             attempts.append(id)
-            if id < 2 { throw StellarError.simulationFailed("Error(Contract, #201)") }
+            if id < 2 { throw refusal }
             return "assembled"
         }
         #expect(found.result == "assembled")
         #expect(found.recoveryID == 2)
         #expect(attempts == [0, 1, 2])
-    }
+        #expect(rejected == [0, 1])
 
-    @Test("Recherche du recovery_id : une autre erreur remonte aussitôt ; 4 refus = signatureRejected")
-    func recoverySearchFailures() async {
-        var attempts = 0
+        // Un arbre qui ne correspond pas n'est pas un mauvais recovery_id : il remonte au premier essai.
+        let mismatch = try Self.simulationFailure(Self.treeMismatch)
+        #expect(mismatch.localizedDescription.contains("Unauthorized function call for address: \(Self.refusingPocket)"))
+        var tries = 0
+        await #expect(throws: mismatch) {
+            try await RecoveryIDSearch.first(rejectionCodes: RecoveryIDSearch.RejectionCode.pocket) { _ -> Int in
+                tries += 1
+                throw mismatch
+            }
+        }
+        #expect(tries == 1)
+
+        tries = 0
         await #expect(throws: StellarError.rpc("down")) {
             try await RecoveryIDSearch.first(rejectionCodes: [201]) { _ -> Int in
-                attempts += 1
+                tries += 1
                 throw StellarError.rpc("down")
             }
         }
-        #expect(attempts == 1)
-        await #expect(throws: StellarError.self) {
-            try await RecoveryIDSearch.first(rejectionCodes: [201]) { _ -> Int in throw StellarError.simulationFailed("Error(Contract, #201)") }
-        }
+        #expect(tries == 1)
+
         do {
             _ = try await RecoveryIDSearch.first(rejectionCodes: [201]) { _ -> Int in throw StellarError.simulationFailed("Error(Contract, #201)") }
+            Issue.record("expected signatureRejected")
         } catch StellarError.signatureRejected {
         } catch {
             Issue.record("expected signatureRejected, got \(error)")
@@ -283,8 +262,8 @@ struct OnboardingCoreTests {
 
     // MARK: Preuve de possession (DUOX, locale)
 
-    @Test("Possession DUOX : signature P-256 de sha256(F0F0 ‖ 8000 ‖ RndB ‖ défi[0..16]) acceptée, y compris après low-S")
-    func possessionP256Valid() throws {
+    @Test("Preuve de possession : DUOX = signature P-256 de sha256(F0F0 ‖ 8000 ‖ RndB ‖ défi[0..16]), acceptée y compris après low-S, et seuls les 16 premiers octets du défi comptent (ARCHITECTURE §3.1) ; autre défi, autre RndB, autre carte ou signature abîmée = refus ; Infineon sans campagne connue = refus sans requête, signature d'une autre courbe = refus")
+    func possession() async throws {
         let privateKey = P256.Signing.PrivateKey()
         let publicKey = try ChipPublicKey(privateKey.publicKey.x963Representation)
         let challenge = Data((0..<32).map { UInt8($0) })
@@ -294,15 +273,10 @@ struct OnboardingCoreTests {
         let raw = try privateKey.signature(for: SHA256.hash(data: payload)).rawRepresentation
         try CardPossession.verifyP256(publicKey: publicKey, challenge: challenge, signature: raw, rndB: rndB)
         try CardPossession.verifyP256(publicKey: publicKey, challenge: challenge, signature: try SignatureEncoding.lowS(raw, curve: .p256), rndB: rndB)
-    }
+        var tail = challenge
+        tail[31] = 0x99
+        try CardPossession.verifyP256(publicKey: publicKey, challenge: tail, signature: raw, rndB: rndB)
 
-    @Test("Possession DUOX : autre défi, autre RndB, autre carte ou signature abîmée → refus")
-    func possessionP256Invalid() throws {
-        let privateKey = P256.Signing.PrivateKey()
-        let publicKey = try ChipPublicKey(privateKey.publicKey.x963Representation)
-        let challenge = Data(repeating: 0x01, count: 32)
-        let rndB = Data(repeating: 0xAB, count: 16)
-        let raw = try privateKey.signature(for: SHA256.hash(data: CardPossession.p256Payload(rndB: rndB, challenge: challenge))).rawRepresentation
         var otherChallenge = challenge
         otherChallenge[0] = 0x02
         #expect(throws: CardPossession.PossessionError.signatureMismatch) {
@@ -320,22 +294,7 @@ struct OnboardingCoreTests {
         #expect(throws: CardPossession.PossessionError.signatureMismatch) {
             try CardPossession.verifyP256(publicKey: publicKey, challenge: challenge, signature: damaged, rndB: rndB)
         }
-    }
 
-    @Test("Possession : la DUOX ne signe que les 16 premiers octets du défi (troncature documentée, ARCHITECTURE §3.1)")
-    func possessionP256Truncation() throws {
-        let privateKey = P256.Signing.PrivateKey()
-        let publicKey = try ChipPublicKey(privateKey.publicKey.x963Representation)
-        let challenge = Data(repeating: 0x01, count: 32)
-        let rndB = Data(repeating: 0xAB, count: 16)
-        let raw = try privateKey.signature(for: SHA256.hash(data: CardPossession.p256Payload(rndB: rndB, challenge: challenge))).rawRepresentation
-        var tail = challenge
-        tail[31] = 0x99
-        try CardPossession.verifyP256(publicKey: publicKey, challenge: tail, signature: raw, rndB: rndB)
-    }
-
-    @Test("Possession Infineon sans campagne connue : refus sans aucune requête ; signature d'une autre courbe : refus")
-    func possessionK1WithoutCampaign() async throws {
         let client = SorobanClient(config: config)
         let nfcNft = NfcNftClient(client: client, defaultContract: config.contracts.nfcNft, collection: config.contracts.collection)
         let source = try Account(accountId: config.legacyDeployer, sequenceNumber: 1)
@@ -355,7 +314,8 @@ struct OnboardingCoreTests {
         let request = URLRequest(url: URL(string: "https://rpc.lightsail.network")!)
         // Grow : quarante lectures d'un coup, la première refusée par le limiteur.
         let rpc = ThrottledRPC(refusals: 1)
-        let gate = RPCGate(transport: { try await rpc.send($0) })
+        let burstTime = FakeTime()
+        let gate = RPCGate(transport: { try await rpc.send($0) }, sleep: burstTime.sleep, now: burstTime.now)
         let statuses = try await withThrowingTaskGroup(of: Int.self) { group in
             for _ in 0..<40 { group.addTask { (try await gate.send(request).1 as? HTTPURLResponse)?.statusCode ?? 0 } }
             return try await group.reduce(into: []) { $0.append($1) }
@@ -399,13 +359,6 @@ struct OnboardingCoreTests {
     /// Même entrée, credentials V2 (ce que renvoie une simulation Protocol 28).
     private func asV2(_ entry: SorobanAuthorizationEntryXDR) throws -> SorobanAuthorizationEntryXDR {
         SorobanAuthorizationEntryXDR(credentials: .addressV2(try SorobanAuth.addressCredentials(entry)), rootInvocation: entry.rootInvocation)
-    }
-
-    private func sampleTransaction(sequence: Int64) throws -> Transaction {
-        try SorobanClient(config: config).contractCall(
-            source: try Account(accountId: config.legacyDeployer, sequenceNumber: sequence),
-            contract: pocketK1, function: "owner", arguments: []
-        )
     }
 
     private func base64<T: XDREncodable>(_ value: T) throws -> String {

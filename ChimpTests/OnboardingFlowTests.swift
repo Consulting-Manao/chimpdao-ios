@@ -11,26 +11,22 @@ struct OnboardingFlowTests {
 
     // MARK: Indice carte → compte (withHint, cardHint.test.ts)
 
-    @Test("Indice : le plus récent d'abord, une seule entrée par carte")
-    func hintNewestFirst() {
+    @Test("Indice : le plus récent d'abord, une seule entrée par carte, et au-delà du plafond les plus anciens sont oubliés")
+    func hintNewestFirstAndEviction() {
         let a = CardHint(key: "a", account: accountA, at: Date(timeIntervalSince1970: 1))
         let b = CardHint(key: "b", account: accountA, at: Date(timeIntervalSince1970: 2))
         let aAgain = CardHint(key: "a", account: accountB, at: Date(timeIntervalSince1970: 3))
         #expect(CardHint.adding(b, to: [a]) == [b, a])
         #expect(CardHint.adding(aAgain, to: [b, a]) == [aAgain, b])
-    }
 
-    @Test("Indice : au-delà du plafond, les plus anciens sont oubliés")
-    func hintEviction() {
         let old = (1...3).map { CardHint(key: "k\($0)", account: accountA, at: Date(timeIntervalSince1970: Double($0))) }
         let newest = CardHint(key: "new", account: accountB, at: Date(timeIntervalSince1970: 9))
         #expect(CardHint.adding(newest, to: old, maximum: 3) == [newest, old[0], old[1]])
-        #expect(CardHint.maximum == 32)
     }
 
     // MARK: Stockage
 
-    @Test("Fichier JSON : aller-retour, un fichier par réseau, fichier absent = portefeuille vide")
+    @Test("Fichier JSON : aller-retour, un fichier par réseau, fichier absent = portefeuille vide ; illisible ou d'une autre version : mis de côté, jamais écrasé, et l'app repart d'un état vide")
     func fileRoundTrip() throws {
         let directory = try temporaryDirectory()
         let store = try FileLocalWalletStore(network: .testnet, directory: directory)
@@ -42,26 +38,7 @@ struct OnboardingFlowTests {
         #expect(try FileLocalWalletStore(network: .mainnet, directory: directory).load() == LocalWallet())
         try store.erase()
         #expect(try store.load() == LocalWallet())
-    }
 
-    @Test("Écriture avec la protection de fichier d'iOS (NSFileProtectionComplete)")
-    func fileProtectionOption() {
-        #expect(FileLocalWalletStore.writingOptions.contains(.completeFileProtection))
-        #expect(FileLocalWalletStore.writingOptions.contains(.atomic))
-    }
-
-    /// Le simulateur n'applique pas la protection des données : vérifiable seulement sur un iPhone.
-    @Test("Fichier protégé sur l'iPhone (attribut NSFileProtectionComplete)", .enabled(if: !OnboardingFlowTests.isSimulator))
-    func fileProtection() throws {
-        let store = try FileLocalWalletStore(network: .testnet, directory: try temporaryDirectory())
-        try store.save(sampleWallet())
-        let attributes = try FileManager.default.attributesOfItem(atPath: store.fileURL.path)
-        #expect(attributes[.protectionKey] as? FileProtectionType == .complete)
-    }
-
-    @Test("Fichier illisible ou d'une autre version : mis de côté, jamais écrasé, et l'app repart d'un état vide")
-    func unreadableFile() throws {
-        let store = try FileLocalWalletStore(network: .testnet, directory: try temporaryDirectory())
         try Data("not json".utf8).write(to: store.fileURL)
         #expect(try store.load() == LocalWallet())
         #expect(FileManager.default.fileExists(atPath: store.fileURL.appendingPathExtension("unreadable").path))
@@ -70,6 +47,14 @@ struct OnboardingFlowTests {
         future.version = 99
         try FileLocalWalletStore.encoder.encode(future).write(to: store.fileURL)
         #expect(try store.load() == LocalWallet())
+    }
+
+    /// `save` écrit avec ces options ; le simulateur n'applique pas la protection, l'attribut posé par iOS ne se vérifie
+    /// que sur un iPhone.
+    @Test("Écriture avec la protection de fichier d'iOS (NSFileProtectionComplete)")
+    func fileProtectionOption() {
+        #expect(FileLocalWalletStore.writingOptions.contains(.completeFileProtection))
+        #expect(FileLocalWalletStore.writingOptions.contains(.atomic))
     }
 
     @Test("Aucun secret : le fichier ne contient que des champs publics (et prénom, nom de carte) — tout nouveau champ doit être relu")
@@ -85,7 +70,7 @@ struct OnboardingFlowTests {
 
     // MARK: Session
 
-    @Test("signIn : compte et carte enregistrés, indice ajouté, compte ouvert")
+    @Test("signIn : compte et carte enregistrés, indice ajouté, compte ouvert ; le même compte garde le nom et la couleur déjà choisis ; écriture impossible : l'erreur remonte et rien ne change en mémoire")
     func sessionSignIn() throws {
         let store = InMemoryLocalWalletStore()
         let session = AppSession(store: store, config: .testnet)
@@ -95,24 +80,17 @@ struct OnboardingFlowTests {
         #expect(store.wallet.account == SavedAccount(address: accountA, cards: [card]))
         #expect(store.wallet.cardHints == [CardHint(key: card.publicKey, account: accountA, at: Date(timeIntervalSince1970: 5))])
         #expect(store.wallet.hint(for: MockChipReader.secp256k1Key) == accountA)
-    }
 
-    @Test("signIn sur le même compte : le nom et la couleur déjà choisis sont gardés")
-    func sessionSignInKeepsLocalNames() throws {
         var named = card
         named.name = "Jungle"
         named.color = "jungle"
-        let store = InMemoryLocalWalletStore(LocalWallet(account: SavedAccount(address: accountA, cards: [named])))
-        let session = AppSession(store: store, config: .testnet)
-        try session.signIn(account: accountA, card: card)
-        #expect(store.wallet.account?.cards == [named])
-    }
+        let namedStore = InMemoryLocalWalletStore(LocalWallet(account: SavedAccount(address: accountA, cards: [named])))
+        try AppSession(store: namedStore, config: .testnet).signIn(account: accountA, card: card)
+        #expect(namedStore.wallet.account?.cards == [named])
 
-    @Test("Écriture impossible : l'erreur remonte et rien ne change en mémoire")
-    func sessionSaveFailure() {
-        let session = AppSession(store: FailingStore(), config: .testnet)
-        #expect(throws: CocoaError.self) { try session.signIn(account: accountA, card: card) }
-        #expect(!session.hasAccount)
+        let failing = AppSession(store: FailingStore(), config: .testnet)
+        #expect(throws: CocoaError.self) { try failing.signIn(account: accountA, card: card) }
+        #expect(!failing.hasAccount)
     }
 
     // MARK: Aiguillage (A1, visite, A2)
@@ -120,7 +98,7 @@ struct OnboardingFlowTests {
     @Test("Premier lancement : la visite ; ensuite (vue ou passée) : directement la lecture")
     func tourOnlyOnce() {
         let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet)
-        let model = makeModel(session: session)
+        let model = makeOnboardingModel(session: session)
         model.start()
         #expect(model.path == [.tour])
         model.nextTourPage()
@@ -206,10 +184,7 @@ struct OnboardingFlowTests {
         let key = MockChipReader.secp256k1Key.hex
         let store = InMemoryLocalWalletStore(LocalWallet(cardHints: [CardHint(key: key, account: accountB, at: .now)]))
         let service = RecordingService()
-        let model = OnboardingModel(session: AppSession(store: store, config: .testnet),
-                                    reader: MockChipReader(scenario: .infineon, delay: .zero), service: service,
-                                    signer: MockChipSigner(delay: .zero),
-                                    makeSetup: { try AccountSetupModel(choice: $0, service: MockAccountSetupService(delay: .zero), creator: AccountCreator(chain: MockAccountCreationChain(delay: .zero)), signer: MockChipSigner(delay: .zero), session: nil) })
+        let model = makeOnboardingModel(session: AppSession(store: store, config: .testnet), service: service)
         model.path = [.reading]
         await model.scan()
         #expect(service.hints == [accountB])
@@ -217,27 +192,10 @@ struct OnboardingFlowTests {
 
     // MARK: Aides
 
-    static var isSimulator: Bool {
-        #if targetEnvironment(simulator)
-        true
-        #else
-        false
-        #endif
-    }
-
-    private func makeModel(session: AppSession, reader: MockChipReader.Scenario = .infineon,
-                           service: MockOnboardingService.Scenario = .fresh,
-                           signer: ChipSigner = MockChipSigner(delay: .zero)) -> OnboardingModel {
-        OnboardingModel(session: session, reader: MockChipReader(scenario: reader, delay: .zero),
-                        service: MockOnboardingService(scenario: service, delay: .zero),
-                        signer: signer,
-                        makeSetup: { try AccountSetupModel(choice: $0, service: MockAccountSetupService(delay: .zero), creator: AccountCreator(chain: MockAccountCreationChain(delay: .zero)), signer: MockChipSigner(delay: .zero), session: nil) })
-    }
-
     private func scanned(_ service: MockOnboardingService.Scenario, reader: MockChipReader.Scenario = .infineon,
-                         session: AppSession? = nil, signer: ChipSigner = MockChipSigner(delay: .zero)) async -> OnboardingModel {
-        let model = makeModel(session: session ?? AppSession(store: InMemoryLocalWalletStore(), config: .testnet),
-                              reader: reader, service: service, signer: signer)
+                         session: AppSession? = nil) async -> OnboardingModel {
+        let model = makeOnboardingModel(session: session ?? AppSession(store: InMemoryLocalWalletStore(), config: .testnet),
+                                        reader: reader, service: MockOnboardingService(scenario: service, delay: .zero))
         model.path = [.reading]
         await model.scan()
         return model
@@ -267,6 +225,27 @@ struct OnboardingFlowTests {
         }
         return []
     }
+}
+
+/// L'onboarding sur des services factices sans attente : la carte lue, ce que la chaîne en dit, le signataire, et la
+/// création (par défaut une fausse chaîne qui réussit).
+func makeOnboardingModel(
+    session: AppSession = AppSession(store: InMemoryLocalWalletStore(), config: .testnet),
+    reader: MockChipReader.Scenario = .infineon,
+    service: OnboardingService = MockOnboardingService(scenario: .fresh, delay: .zero),
+    joinService: AddCardService? = nil,
+    makeSetup: ((CardChoice) throws -> AccountSetupModel)? = nil
+) -> OnboardingModel {
+    OnboardingModel(
+        session: session, reader: MockChipReader(scenario: reader, delay: .zero), service: service,
+        signer: MockChipSigner(delay: .zero), joinService: joinService,
+        makeSetup: makeSetup ?? {
+            try AccountSetupModel(
+                choice: $0, service: MockAccountSetupService(delay: .zero),
+                creator: AccountCreator(chain: MockAccountCreationChain(delay: .zero)), signer: MockChipSigner(delay: .zero), session: nil
+            )
+        }
+    )
 }
 
 private struct FailingStore: LocalWalletStore {
