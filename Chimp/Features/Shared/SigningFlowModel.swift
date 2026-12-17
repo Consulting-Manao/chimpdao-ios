@@ -492,8 +492,11 @@ class SigningFlowModel<Draft: SigningDraft, Prepared: Sendable, Signed, Receipt:
     /// Après la signature : envoi, puis le reçu ; sinon l'issue est vérifiée (`check`), jamais devinée.
     private func send(_ signed: Signed) async {
         stage = .sending(.checking)
-        // Revue de sécurité F7 : gardée dès le retour de la carte, avant l'envoi (effacée par `finish`).
-        if let trace = try? service.trace(for: signed) { keepPending(record(signed, trace: trace)) }
+        // Un renvoi (« Try again » pendant l'attente) : l'autorisation est déjà sortie une fois et peut encore servir.
+        let alreadyOut = pending != nil
+        // Revue de sécurité F7 : gardée dès le retour de la carte, avant l'envoi (effacée par `finish`). Un renvoi garde
+        // la trace de la première sortie (son hash).
+        if !alreadyOut, let trace = try? service.trace(for: signed) { keepPending(record(signed, trace: trace)) }
         do {
             let receipt = try await service.submit(signed) { [weak self] progress in
                 self?.stage = .sending(progress)
@@ -504,8 +507,9 @@ class SigningFlowModel<Draft: SigningDraft, Prepared: Sendable, Signed, Receipt:
             failureReason = SendFailureReason(error)
             await sendFailed(signed)
             guard let failure = error as? PaymentFailure else {
-                // Sans trace, l'erreur est d'avant la sortie de l'entrée signée (compte de frais, lecture) : rien n'est parti.
-                finish(with: .nothingSent)
+                // Sans trace, l'erreur est d'avant la sortie de l'entrée signée (compte de frais, lecture). Rien n'est
+                // parti cette fois ; après une première sortie, seule la vérification peut conclure.
+                if alreadyOut { await check() } else { finish(with: .nothingSent) }
                 return
             }
             keepPending(record(signed, trace: failure.trace))
@@ -528,6 +532,8 @@ class SigningFlowModel<Draft: SigningDraft, Prepared: Sendable, Signed, Receipt:
     func checkAgain() {
         switch stage {
         case .finished(.notConfirmed), .finished(.undetermined):
+            // L'étape change avant la tâche : un second tap ne relance rien.
+            stage = .checking
             Task { await check() }
         default:
             break
@@ -603,6 +609,7 @@ class SigningFlowModel<Draft: SigningDraft, Prepared: Sendable, Signed, Receipt:
         waitTask?.cancel()
         technicalDetails = nil
         failureReason = nil
+        stage = .sending(.checking)
         Task { await send(signed) }
     }
 

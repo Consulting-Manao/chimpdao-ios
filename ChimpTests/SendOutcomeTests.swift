@@ -78,6 +78,14 @@ struct SendOutcomeTests {
         await eventually { isWaiting(reopened) }
         #expect(!reopened.canResend && !reopened.canTryAgain, "Après un redémarrage, la signature n'est plus là : on attend l'expiration")
 
+        // Le renvoi échoue avant de sortir (compte de frais illisible) : la première autorisation peut encore servir,
+        // donc jamais « Nothing was sent » ni une nouvelle signature ; l'attente reste.
+        service.nextSubmitError = StellarError.rpc("fee account unreadable (mock)")
+        model.resend()
+        #expect(!model.canResend, "Un second tap ne renvoie rien")
+        await eventually { isWaiting(model) }
+        #expect(service.pendingSend != nil && !model.canTryAgain && model.canResend)
+
         model.resend()
         await eventually { service.submitted.count == 2 || service.prepareCount > 1 }
         #expect(service.signCount == 1, "Aucune nouvelle signature")

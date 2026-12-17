@@ -298,6 +298,8 @@ final class MockSendService: SendService {
     var nextSignError: Error?
     /// Erreur de la prochaine préparation (tests : réseau en panne pendant la saisie du PIN), consommée une fois.
     var nextPrepareError: Error?
+    /// Erreur du prochain envoi, levée avant que rien ne sorte (le compte de frais illisible).
+    var nextSubmitError: Error?
     /// Délai simulé du réseau.
     var delay: Duration
     /// Délai simulé d'une session NFC (le temps de poser la carte et de la lire).
@@ -428,6 +430,10 @@ final class MockSendService: SendService {
     }
 
     func submit(_ signed: SignedSend, onProgress: @escaping (PaymentProgress) -> Void) async throws -> SendReceipt {
+        if let error = nextSubmitError {
+            nextSubmitError = nil
+            throw error
+        }
         submitCount += 1
         submitted.append(signed)
         let draft = signed.prepared.draft

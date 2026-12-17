@@ -198,7 +198,7 @@ struct RawSigningView: View {
         HStack(spacing: ChimpSpacing.sm) {
             ChimpButton("Copy", kind: .secondary) {
                 // Une transaction signée ne traîne pas dans le presse-papiers : elle s'en efface après dix minutes.
-                UIPasteboard.general.setItems([[UTType.plainText.identifier: envelope]], options: [.expirationDate: Date.now.addingTimeInterval(600)])
+                UIPasteboard.general.setItems([[UTType.plainText.identifier: envelope]], options: [.expirationDate: Date.now.addingTimeInterval(600), .localOnly: true])
                 copyCount += 1
                 AccessibilityNotification.Announcement(String(localized: "Transaction copied")).post()
             }

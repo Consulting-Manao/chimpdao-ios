@@ -280,8 +280,10 @@ struct ContractUpdateClient: UpdateChainReading {
 
     /// `apply_upgrade_policy()`, sans signature : le code rejoint la politique enregistrée (CLIENT-INTEGRATION §6.7).
     /// `#405` (wallet) ou `#512` (compte) : rien n'était dû.
+    /// Rien de dû se dit sans lire le compte de frais : un compte de frais illisible n'est jamais « une dernière étape ratée ».
     func applyUpgradePolicy(_ address: String, fee: FeeAccount) async throws {
-        guard let transaction = try await owedApply(address, source: try await client.source(paidBy: fee)) else { return }
+        guard try await owesPolicyApply(address),
+              let transaction = try await owedApply(address, source: try await client.source(paidBy: fee)) else { return }
         _ = try await client.refitAndSubmit(transaction, fee: fee)
     }
 
