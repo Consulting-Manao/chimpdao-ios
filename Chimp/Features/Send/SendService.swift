@@ -300,6 +300,8 @@ final class MockSendService: SendService {
     var nextPrepareError: Error?
     /// Erreur du prochain envoi, levée avant que rien ne sorte (le compte de frais illisible).
     var nextSubmitError: Error?
+    /// Erreur du prochain enregistrement de l'opération en attente (le téléphone plein), consommée une fois.
+    var nextSaveError: Error?
     /// Délai simulé du réseau.
     var delay: Duration
     /// Délai simulé d'une session NFC (le temps de poser la carte et de la lire).
@@ -478,6 +480,10 @@ final class MockSendService: SendService {
     }
 
     func setPendingSend(_ pending: PendingSend?) throws {
+        if let error = nextSaveError {
+            nextSaveError = nil
+            throw error
+        }
         pendingSend = pending
     }
 

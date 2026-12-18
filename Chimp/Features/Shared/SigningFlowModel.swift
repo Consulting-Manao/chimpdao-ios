@@ -494,9 +494,21 @@ class SigningFlowModel<Draft: SigningDraft, Prepared: Sendable, Signed, Receipt:
         stage = .sending(.checking)
         // Un renvoi (« Try again » pendant l'attente) : l'autorisation est déjà sortie une fois et peut encore servir.
         let alreadyOut = pending != nil
-        // Revue de sécurité F7 : gardée dès le retour de la carte, avant l'envoi (effacée par `finish`). Un renvoi garde
-        // la trace de la première sortie (son hash).
-        if !alreadyOut, let trace = try? service.trace(for: signed) { keepPending(record(signed, trace: trace)) }
+        // Revue de sécurité F7 : gardée sur le téléphone dès le retour de la carte, avant l'envoi (effacée par `finish`).
+        // Un renvoi garde la trace de la première sortie (son hash). Revue de sécurité F-352b0d8dfb : si elle ne peut pas
+        // être gardée, rien ne part. Sinon, un redémarrage laisserait signer une seconde fois pendant que la première
+        // autorisation peut encore servir.
+        if !alreadyOut {
+            do {
+                let waiting = record(signed, trace: try service.trace(for: signed))
+                try service.setPendingSend(waiting)
+                pending = waiting
+            } catch {
+                technicalDetails = error.technicalDetails
+                failureReason = .notSaved
+                return finish(with: .nothingSent)
+            }
+        }
         do {
             let receipt = try await service.submit(signed) { [weak self] progress in
                 self?.stage = .sending(progress)
@@ -517,8 +529,8 @@ class SigningFlowModel<Draft: SigningDraft, Prepared: Sendable, Signed, Receipt:
         }
     }
 
-    /// L'opération en attente, en mémoire et sur le téléphone ; un échec d'écriture est dit (« ne réessayez pas avant
-    /// d'avoir vérifié »).
+    /// L'opération en attente, sortie du téléphone, en mémoire et sur le téléphone ; un échec d'écriture est dit (« ne
+    /// réessayez pas avant d'avoir vérifié »).
     private func keepPending(_ waiting: PendingSend) {
         pending = waiting
         do {
@@ -716,6 +728,8 @@ enum SendFailureReason: Equatable {
     case signatureRejected
     /// Refus de Stellar (simulation, envoi ou transaction échouée).
     case refused
+    /// Le téléphone n'a pas pu garder l'opération signée avant de l'envoyer : rien n'est parti.
+    case notSaved
 
     init?(_ error: Error) {
         let underlying = (error as? PaymentFailure)?.underlying ?? error

@@ -128,6 +128,8 @@ struct SendStatusView: View {
         case .finished(.undetermined):
             ChimpySays(text: "I can't tell yet if it went through. Don't send it again — tap Check again in a moment.", pose: .head)
             failureReasonLine
+        case .finished(.nothingSent):
+            failureReasonLine
         default:
             EmptyView()
         }
@@ -147,6 +149,7 @@ struct SendStatusView: View {
         case .feeAccount: "Your fee account couldn't pay for it."
         case .signatureRejected: "The card's signature didn't check out."
         case .refused: "Stellar refused it."
+        case .notSaved: "This phone couldn't save it before sending it. Free up some space, then try again."
         }
     }
 

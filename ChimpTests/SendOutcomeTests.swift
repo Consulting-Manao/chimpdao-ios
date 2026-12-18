@@ -130,6 +130,20 @@ struct SendOutcomeTests {
         #expect(lateService.submitCount == 1)
     }
 
+    /// Revue de sécurité F-352b0d8dfb : le paiement signé partait même quand le téléphone n'avait pas pu le garder. L'app
+    /// tuée pendant l'envoi laissait alors signer un second paiement pendant que le premier pouvait encore servir.
+    @Test("Téléphone plein : un paiement signé que le téléphone n'a pas pu garder ne part pas ; « Nothing was sent » dit pourquoi, et on peut réessayer")
+    func anUnsavedPaymentNeverLeaves() async {
+        let (model, service) = await reviewReady()
+        service.nextSaveError = CocoaError(.fileWriteOutOfSpace)
+        await signWithPIN(model)
+        await eventually { outcome(model) != nil }
+        #expect(outcome(model) == .nothingSent)
+        #expect(service.submitted.isEmpty, "Rien n'est parti")
+        #expect(model.failureReason == .notSaved && !model.pendingSaveFailed)
+        #expect(model.canTryAgain && service.pendingSend == nil)
+    }
+
     @Test("Envoyer rouvert avec un paiement en attente : son état est vérifié, jamais un nouvel envoi ; le résumé relit le memo ID de l'adresse M")
     func resumePending() async {
         let service = MockSendService(resultScenario: .undetermined, delay: .zero, nfcDelay: .zero)
