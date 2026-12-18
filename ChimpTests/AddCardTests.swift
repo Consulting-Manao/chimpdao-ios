@@ -204,10 +204,10 @@ struct AddCardTests {
         #expect(!problem.needsNewTap)
         #expect(service.linkCount == 1)
 
-        // Le téléphone repart de zéro : la Pocket nomme déjà le compte.
+        // Le téléphone repart de zéro : la Pocket nomme déjà le compte, et la carte a le PIN du premier tap.
         let signer = RecordingSigner()
         let model = AddCardModel(entry: .wallet(account: account), session: walletSession().0,
-                                 reader: MockChipReader(scenario: .infineon, delay: .zero), signer: signer, service: service)
+                                 reader: MockChipReader(scenario: .infineonWithPIN, delay: .zero), signer: signer, service: service)
         await model.scanNewCard()
         #expect(model.addable?.needsLink == false)
         model.cardName = "Leaf"
@@ -222,6 +222,35 @@ struct AddCardTests {
         #expect(service.linkCount == 1, "set_owner n'est envoyé qu'une fois")
         #expect(service.addCount == 2)
         #expect(signer.newPINs.isEmpty)
+    }
+
+    /// Revue de sécurité H5-c : une Infineon sans PIN dont la Pocket nomme déjà le compte (provisionnée par l'opérateur avec
+    /// `POCKET_OWNER`, ou un essai interrompu) entrait sans être tapée, donc sans PIN. Son tap reste exigé et lui donne un PIN
+    /// (SET PIN) ; `set_owner`, déjà fait, n'est pas renvoyé ; puis une carte du compte dit oui.
+    @Test("Carte sans PIN dont la Pocket nomme déjà le compte : son tap reste exigé et lui donne un PIN, set_owner n'est pas renvoyé")
+    func aPINlessCardAlreadyLinkedGetsItsPIN() async {
+        let service = MockAddCardService(delay: .zero)
+        service.owner[MockAddCardService.pocket(for: k1)] = account
+        let signer = RecordingSigner()
+        let model = AddCardModel(entry: .wallet(account: account), session: walletSession().0,
+                                 reader: MockChipReader(scenario: .infineon, delay: .zero), signer: signer, service: service)
+        await model.scanNewCard()
+        #expect(model.addable?.needsLink == false && model.pinMode == .choose)
+        model.cardName = "Leaf"
+        model.continueFromCard()
+        #expect(model.newCardMustSign && model.confirmLeadsToPIN)
+        model.openTapSheet()
+        #expect(model.screen == .pin)
+        model.pinCompleted("1234")
+        model.pinCompleted("1234")
+        await model.scanNewCardToSign()
+        #expect(signer.newPINs == ["1234"] && signer.calls.last?.expectedKey == k1)
+        model.acknowledgeUnlockCode()
+        model.startMemberStep()
+        model.memberPINEntered("4321")
+        await model.scanMember()
+        #expect(model.screen == .done)
+        #expect(service.linkCount == 0 && service.addCount == 1)
     }
 
     // MARK: A8 → A9 (rejoindre depuis l'onboarding)

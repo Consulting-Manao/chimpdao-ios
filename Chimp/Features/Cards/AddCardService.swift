@@ -119,7 +119,8 @@ final class MockAddCardService: AddCardService {
     var passkeys: [PasskeySigner] = []
     /// Ledger courant (tests : faire expirer une signature).
     var ledger: UInt32 = 1_000
-    private(set) var owner: [String: String] = [:]
+    /// Le propriétaire de chaque Pocket ; un test en pose un pour une carte provisionnée par l'opérateur (`POCKET_OWNER`).
+    var owner: [String: String] = [:]
     private(set) var memberships: Set<String> = []
     private(set) var linkCount = 0
     private(set) var addCount = 0

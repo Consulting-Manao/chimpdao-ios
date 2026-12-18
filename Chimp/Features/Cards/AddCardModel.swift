@@ -286,10 +286,11 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
     }
 
     /// Après le nom : la confirmation (rejoindre : d'abord trouver le compte, A8). Le PIN vient après la confirmation,
-    /// juste avant le tap ; rien à saisir s'il n'y a rien à signer ni à définir (DUOX, ou carte déjà liée au compte).
+    /// juste avant le tap ; rien à saisir s'il n'y a rien à signer ni à définir (DUOX, ou carte qui a son PIN et dont la
+    /// Pocket nomme déjà le compte).
     func continueFromCard() {
         guard canContinueFromCard else { return }
-        if pinMode == .none || addable?.needsLink == false {
+        if pinMode == .none || !newCardMustSign {
             chosenPIN = nil
             pinStep = .done
         }
@@ -391,7 +392,7 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
             member = card
             addable = checked
             tokenID = tokenID ?? checked.state.tokenID
-            if !checked.needsLink {
+            if !newCardMustSign {
                 chosenPIN = nil
                 pinStep = .done
             }
@@ -403,9 +404,11 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
 
     // MARK: Confirmation et tap de la nouvelle carte (set_owner)
 
-    /// « Let {carte} in? » : la nouvelle carte doit-elle encore signer ? (Non : cérémonie reprise, sa Pocket nomme déjà
-    /// le compte.)
-    var newCardMustSign: Bool { addable?.needsLink ?? true }
+    /// « Let {carte} in? » : la nouvelle carte doit-elle encore être tapée ? Pour signer `set_owner` tant que sa Pocket ne
+    /// nomme pas le compte ; et toujours pour une Infineon sans PIN, qui en reçoit un dans ce tap (SET PIN) : une carte qui
+    /// peut avoir un PIN n'entre jamais dans un compte sans (revue de sécurité H5-c). `set_owner`, déjà fait, n'est alors
+    /// pas renvoyé (`linkIfNeeded`).
+    var newCardMustSign: Bool { addable?.needsLink != false || pinMode == .choose }
 
     /// Bouton de la confirmation : le PIN s'il reste à saisir, sinon le tap de la nouvelle carte, tout de suite.
     func openTapSheet() {
@@ -625,7 +628,7 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
     /// 2026-10-01 : on ne savait pas où on en était). Avant la lecture de la nouvelle carte, on compte l'étape du PIN
     /// (Infineon) ; une DUOX, sans PIN, en a une de moins.
     var progressScreens: [Screen] {
-        let needsPIN = newCard == nil || (pinMode != .none && addable?.needsLink != false)
+        let needsPIN = newCard == nil || (pinMode != .none && newCardMustSign)
         let start: [Screen] = isJoining ? [.firstName, .nameCard, .findAccount, .confirm] : [.tapNew, .nameCard, .confirm]
         let pin: [Screen] = needsPIN ? [.pin] : []
         return start + pin + [.member]
