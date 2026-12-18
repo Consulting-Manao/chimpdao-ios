@@ -77,6 +77,13 @@ struct XoxnoPosition: Equatable, Sendable {
     }
 }
 
+/// Les positions d'un tiroir dans un marché. `isComplete` est faux quand le tiroir détient plus de
+/// `XoxnoAdapter.positionsRead` jetons : les suivants ne sont pas lus.
+struct XoxnoPositions: Equatable, Sendable {
+    var listed: [XoxnoPosition]
+    var isComplete: Bool
+}
+
 /// Les entrées d'une position, leur durée de vie et leur contenu (`getLedgerEntries`), derrière un protocole pour les tests.
 protocol XoxnoLedgerReading {
     func latestLedger() async throws -> UInt32
@@ -91,9 +98,11 @@ struct SorobanXoxnoLedger: XoxnoLedgerReading {
 
     func entries(_ base64Keys: [String]) async throws -> [String: (liveUntil: UInt32, value: SCValXDR?)] {
         var out: [String: (liveUntil: UInt32, value: SCValXDR?)] = [:]
-        for entry in try await client.ledgerEntries(base64Keys) {
-            let value: SCValXDR? = if case .contractData(let data)? = entry.valueXdr { data.val } else { nil }
-            out[entry.key] = (UInt32(clamping: entry.liveUntilLedgerSeq ?? 0), value)
+        for start in stride(from: 0, to: base64Keys.count, by: FleetClient.keysPerRequest) {
+            for entry in try await client.ledgerEntries(Array(base64Keys[start..<min(start + FleetClient.keysPerRequest, base64Keys.count)])) {
+                let value: SCValXDR? = if case .contractData(let data)? = entry.valueXdr { data.val } else { nil }
+                out[entry.key] = (UInt32(clamping: entry.liveUntilLedgerSeq ?? 0), value)
+            }
         }
         return out
     }
@@ -130,43 +139,75 @@ final class XoxnoAdapter {
 
     // MARK: Positions
 
+    /// Revue de sécurité F-458793ead1 : chaque dépôt ouvre sa position, et les jetons des autres marchés sont dans la même
+    /// liste. Jusqu'à `positionsRead` jetons sont lus ; au-delà, la liste se dit incomplète (le Wallet le dit), jamais
+    /// coupée en silence. La limite borne ce que coûte un tiroir rempli de jetons.
+    static let positionsRead: UInt32 = 100
+    /// Lectures lancées ensemble : un tiroir qui a beaucoup de positions se lit vite, sans noyer le RPC.
+    static let readsAtOnce = 10
+
     /// Les positions de `holder` dans ce marché : chaque jeton qu'il détient dont l'entrée `SupplyPositions` porte cet actif,
     /// lu ou marqué « à renouveler ». Chaque dépôt ouvre sa position, d'un seul actif : celles d'un autre marché sont
     /// laissées à son pot. Une position à renouveler dont l'entrée ne se lit plus va au premier marché, une seule fois.
     /// Une panne réseau remonte (jamais « pas de position »).
-    func positions(holder: String) async throws -> [XoxnoPosition] {
-        let count = try Self.u32(try await read(market.positionNFT, "balance", [try ContractArgument.address(holder)]), "balance")
-        guard count > 0 else { return [] }
-        var ids: [UInt64] = []
-        for index in 0..<min(count, 20) {
-            let id = try Self.u32(try await read(market.positionNFT, "get_owner_token_id", [try ContractArgument.address(holder), .u32(index)]), "token id")
-            ids.append(UInt64(id))
-        }
+    func positions(holder: String) async throws -> XoxnoPositions {
+        let owner = try ContractArgument.address(holder)
+        let count = try Self.u32(try await read(market.positionNFT, "balance", [owner]), "balance")
+        guard count > 0 else { return XoxnoPositions(listed: [], isComplete: true) }
+        let nft = market.positionNFT
+        let ids = try await Self.inPages(Array(0..<min(count, Self.positionsRead))) { index in
+            try await self.read(nft, "get_owner_token_id", [owner, .u32(index)])
+        }.map { UInt64(try Self.u32($0, "token id")) }
         let latest = try await ledger.latestLedger()
         let keys = try ids.flatMap { id in [try Self.entryKey("AccountMeta", id: id, controller: market.controller), try Self.entryKey("SupplyPositions", id: id, controller: market.controller)] }
         let entries = try await ledger.entries(keys)
         let firstMarket = market.assetCodes.first == asset.code
-        var out: [XoxnoPosition] = []
+        var statuses: [UInt64: XoxnoPosition.Status] = [:]
+        var live: [UInt64] = []
         for id in ids {
             let meta = entries[try Self.entryKey("AccountMeta", id: id, controller: market.controller)]?.liveUntil
             let supply = entries[try Self.entryKey("SupplyPositions", id: id, controller: market.controller)]
             let assets = supply?.value.map(Self.suppliedAssets)
             guard Self.isLive(meta: meta, supply: supply?.liveUntil, latest: latest) else {
-                if assets?.contains(asset.contract) ?? firstMarket {
-                    out.append(XoxnoPosition(accountID: id, holder: holder, status: .needsRenewal))
-                }
+                if assets?.contains(asset.contract) ?? firstMarket { statuses[id] = .needsRenewal }
                 continue
             }
-            guard assets?.contains(asset.contract) == true else { continue }
-            let attributes = try await read(market.controller, "get_account_attributes", [.u64(id)])
-            guard let spoke = Self.field("spoke_id", in: attributes).flatMap(Self.u32Value) else {
-                throw ContractArgument.ArgumentError.malformed("account attributes are malformed")
-            }
-            let value = try Self.int128(try await read(market.controller, "get_collateral_amount", [.u64(id), try key()]), "collateral")
-            let debt = try Self.int128(try await read(market.controller, "get_total_borrow_usd", [.u64(id)]), "debt")
-            out.append(XoxnoPosition(accountID: id, holder: holder, status: .live(value: value, spokeID: spoke, hasDebt: debt > 0)))
+            if assets?.contains(asset.contract) == true { live.append(id) }
         }
-        return out
+        for (id, status) in zip(live, try await Self.inPages(live) { try await self.liveStatus($0) }) { statuses[id] = status }
+        return XoxnoPositions(
+            listed: ids.compactMap { id in statuses[id].map { XoxnoPosition(accountID: id, holder: holder, status: $0) } },
+            isComplete: count <= Self.positionsRead
+        )
+    }
+
+    /// Valeur, profil de risque et dette d'une position lisible.
+    private func liveStatus(_ id: UInt64) async throws -> XoxnoPosition.Status {
+        let attributes = try await read(market.controller, "get_account_attributes", [.u64(id)])
+        guard let spoke = Self.field("spoke_id", in: attributes).flatMap(Self.u32Value) else {
+            throw ContractArgument.ArgumentError.malformed("account attributes are malformed")
+        }
+        let value = try Self.int128(try await read(market.controller, "get_collateral_amount", [.u64(id), try key()]), "collateral")
+        let debt = try Self.int128(try await read(market.controller, "get_total_borrow_usd", [.u64(id)]), "debt")
+        return .live(value: value, spokeID: spoke, hasDebt: debt > 0)
+    }
+
+    /// `read` sur chaque élément, `readsAtOnce` à la fois ; les résultats gardent l'ordre des éléments.
+    private static func inPages<Item: Sendable, Value: Sendable>(_ items: [Item], _ read: @escaping @Sendable (Item) async throws -> Value) async throws -> [Value] {
+        var values: [Value] = []
+        for start in stride(from: 0, to: items.count, by: readsAtOnce) {
+            let page = try await withThrowingTaskGroup(of: (Int, Value).self) { group in
+                for index in start..<min(start + readsAtOnce, items.count) {
+                    let item = items[index]
+                    group.addTask { (index, try await read(item)) }
+                }
+                var page: [(Int, Value)] = []
+                for try await entry in group { page.append(entry) }
+                return page
+            }
+            values += page.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+        return values
     }
 
     /// Une position est lisible si son entrée `AccountMeta` vit encore, et `SupplyPositions` aussi quand elle existe.

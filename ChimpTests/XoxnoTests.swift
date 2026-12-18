@@ -44,6 +44,11 @@ struct XoxnoTests {
         return reader
     }
 
+    /// L'entrée `SupplyPositions` d'une position qui ne tient que `asset`.
+    private func supplied(_ asset: String) throws -> SCValXDR {
+        .map([SCMapEntryXDR(key: try XoxnoCalls.hubAssetKey(asset: asset, hubID: 1), val: .void)])
+    }
+
     // MARK: Autorisations
 
     @Test("Dépôt : l'arbre déclaré est exactement celui de la simulation (supply, puis transfer du tiroir vers la réserve) ; F4 : il ne va jamais dans une position existante (account_id = 0)")
@@ -186,9 +191,6 @@ struct XoxnoTests {
                 "get_collateral_amount:31": ContractArgument.i128(1_500_000_000),
                 "get_total_borrow_usd": ContractArgument.i128(0),
             ])
-            func supplied(_ asset: String) throws -> SCValXDR {
-                .map([SCMapEntryXDR(key: try XoxnoCalls.hubAssetKey(asset: asset, hubID: 1), val: .void)])
-            }
             let ledger = FakeLedger()
             ledger.latest = 5_223_000
             ledger.stored = [
@@ -200,22 +202,51 @@ struct XoxnoTests {
                 try XoxnoAdapter.entryKey("SupplyPositions", id: 5, controller: market.controller): (5_000_000, try supplied(usdc)),
             ]
             let dollars = try await adapter(reader: reader, ledger: ledger).positions(holder: main)
-            #expect(dollars == [
+            #expect(dollars == XoxnoPositions(listed: [
                 XoxnoPosition(accountID: 26, holder: main, status: .live(value: 200_169_269, spokeID: 1, hasDebt: false)),
                 XoxnoPosition(accountID: 5, holder: main, status: .needsRenewal),
                 XoxnoPosition(accountID: 9, holder: main, status: .needsRenewal),
-            ])
+            ], isComplete: true))
             let lumens = try await adapter(reader: reader, ledger: ledger, code: "XLM").positions(holder: main)
-            #expect(lumens == [XoxnoPosition(accountID: 31, holder: main, status: .live(value: 1_500_000_000, spokeID: 1, hasDebt: false))])
+            #expect(lumens == XoxnoPositions(listed: [XoxnoPosition(accountID: 31, holder: main, status: .live(value: 1_500_000_000, spokeID: 1, hasDebt: false))], isComplete: true))
             // Une position expirée n'est pas lue ; celle d'un autre actif non plus : chacune une fois, par son marché.
             #expect(reader.calls.filter { $0 == "get_collateral_amount" }.count == 2, "Les positions 26 et 31 seulement, chacune une fois")
         }
         // Aucun jeton : aucune position, sans autre lecture
         do {
             let reader = scripted(["balance": .u32(0)])
-            #expect(try await adapter(reader: reader).positions(holder: main).isEmpty)
+            #expect(try await adapter(reader: reader).positions(holder: main) == XoxnoPositions(listed: [], isComplete: true))
             #expect(reader.calls == ["balance"])
         }
+    }
+
+    /// Revue de sécurité F-458793ead1 : chaque dépôt ouvre sa position, et seuls les 20 premiers jetons d'un tiroir étaient
+    /// lus, sans le dire : le 21e dépôt n'apparaissait pas et ne pouvait pas être retiré depuis l'app.
+    @Test("Beaucoup de positions : le 21e dépôt est lu, même derrière 20 jetons d'un autre marché ; au-delà de la limite, la lecture s'arrête et la liste se dit incomplète")
+    func manyPositions() async throws {
+        // Un tiroir de 101 jetons, tous d'XLM sauf le 21e, un dépôt d'USDC (n° 120).
+        var answers: [String: SCValXDR] = [
+            "get_account_attributes": .map([SCMapEntryXDR(key: .symbol("spoke_id"), val: .u32(1))]),
+            "get_collateral_amount:120": ContractArgument.i128(5_000_000),
+            "get_total_borrow_usd": ContractArgument.i128(0),
+        ]
+        let ledger = FakeLedger()
+        ledger.latest = 5_223_000
+        for index in 0...XoxnoAdapter.positionsRead {
+            let id = 100 + UInt64(index)
+            answers["get_owner_token_id:\(index)"] = .u32(UInt32(id))
+            ledger.stored[try XoxnoAdapter.entryKey("AccountMeta", id: id, controller: market.controller)] = (6_846_705, nil)
+            ledger.stored[try XoxnoAdapter.entryKey("SupplyPositions", id: id, controller: market.controller)] = (6_846_705, try supplied(index == 20 ? usdc : xlm))
+        }
+        let deposit = XoxnoPosition(accountID: 120, holder: main, status: .live(value: 5_000_000, spokeID: 1, hasDebt: false))
+
+        answers["balance"] = .u32(21)
+        #expect(try await adapter(reader: scripted(answers), ledger: ledger).positions(holder: main) == XoxnoPositions(listed: [deposit], isComplete: true))
+
+        answers["balance"] = .u32(XoxnoAdapter.positionsRead + 1)
+        let reader = scripted(answers)
+        #expect(try await adapter(reader: reader, ledger: ledger).positions(holder: main) == XoxnoPositions(listed: [deposit], isComplete: false))
+        #expect(reader.calls.filter { $0 == "get_owner_token_id" }.count == Int(XoxnoAdapter.positionsRead))
     }
 
     @Test("Entrées `SupplyPositions` relevées sur mainnet le 2026-12-14 : la position n°1 ne tient que de l'USDC, la n°2 de l'XLM parmi d'autres")

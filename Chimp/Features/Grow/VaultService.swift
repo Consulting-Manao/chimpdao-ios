@@ -88,6 +88,9 @@ struct VaultContext: Equatable {
     var drawers: [SendDrawer]
     var vault: VaultInfo
     var holdings: [VaultHolding]
+    /// Faux quand un tiroir détient plus de positions que l'app n'en lit (`XoxnoAdapter.positionsRead`) : le Wallet dit
+    /// alors que son total est incomplet.
+    var isComplete = true
 
     /// La position déplaçable du tiroir d'abord (un tiroir peut détenir une position à renouveler en plus).
     func holding(drawerID: String) -> VaultHolding? {

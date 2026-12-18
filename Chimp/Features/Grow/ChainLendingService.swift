@@ -84,9 +84,9 @@ final class ChainLendingService: VaultService {
         // Tous les marchés XOXNO paient depuis la même réserve : la base de ce pot ne compte que son actif.
         let records = (session.wallet.account.map { session.activity.activity(of: $0.address).records } ?? []).filter { $0.assetCode == asset.code }
         // Les positions de tous les tiroirs, lues ensemble ; l'ordre des tiroirs est gardé.
-        let found: [[XoxnoPosition]]
+        let found: [XoxnoPositions]
         do {
-            found = try await withThrowingTaskGroup(of: (Int, [XoxnoPosition]).self) { group in
+            found = try await withThrowingTaskGroup(of: (Int, XoxnoPositions).self) { group in
                 for (index, drawer) in context.drawers.enumerated() {
                     // Comme les positions du vault (`ReadCache`, vidée après chaque envoi).
                     group.addTask { [config] in
@@ -95,7 +95,7 @@ final class ChainLendingService: VaultService {
                         })
                     }
                 }
-                var result: [(Int, [XoxnoPosition])] = []
+                var result: [(Int, XoxnoPositions)] = []
                 for try await entry in group { result.append(entry) }
                 return result.sorted { $0.0 < $1.0 }.map(\.1)
             }
@@ -104,9 +104,12 @@ final class ChainLendingService: VaultService {
         }
         var holdings: [VaultHolding] = []
         for (drawer, positions) in zip(context.drawers, found) {
-            holdings += Self.holdings(positions, drawer: drawer, records: records, pool: adapter.market.pool)
+            holdings += Self.holdings(positions.listed, drawer: drawer, records: records, pool: adapter.market.pool)
         }
-        return VaultContext(network: context.network, drawers: context.drawers, vault: Self.info(adapter: adapter, asset: asset, mark: mark, state: state), holdings: holdings)
+        return VaultContext(
+            network: context.network, drawers: context.drawers, vault: Self.info(adapter: adapter, asset: asset, mark: mark, state: state),
+            holdings: holdings, isComplete: found.allSatisfy(\.isComplete)
+        )
     }
 
     static func info(adapter: XoxnoAdapter, asset: SendAsset, mark: ChimpPotProtocol, state: XoxnoMarketState) -> VaultInfo {
@@ -173,7 +176,7 @@ final class ChainLendingService: VaultService {
     /// valeur et le marché, relus. Un retrait vise une position à la fois, la plus grosse d'abord.
     private func freshPosition(of drawer: SendDrawer, adapter: XoxnoAdapter) async throws -> (XoxnoPosition, Int128, XoxnoMarketState) {
         async let stateRead = adapter.state()
-        let positions = try await adapter.positions(holder: drawer.address)
+        let positions = try await adapter.positions(holder: drawer.address).listed
         guard let position = positions.filter(\.canMove).max(by: { ($0.value ?? 0) < ($1.value ?? 0) }), let value = position.value, value > 0 else {
             throw positions.contains { $0.status == .needsRenewal } ? YieldError.vaultUnavailable : YieldError.notEnoughShares
         }

@@ -106,8 +106,9 @@ final class GrowModel {
     }
 
     /// Ce que chaque tiroir (adresse) a mis à pousser hors de ses soldes, dans l'actif du pot : la part de Grow du total
-    /// du Wallet. `isComplete` est faux si un de ces lieux n'a pas répondu ou qu'une position n'a pas de valeur connue (à
-    /// renouveler, avec dette) : le reste compte quand même, et le Wallet dit ce qui manque.
+    /// du Wallet. `isComplete` est faux si un de ces lieux n'a pas répondu, n'a pas lu toutes les positions d'un tiroir, ou
+    /// qu'une position n'a pas de valeur connue (à renouveler, avec dette) : le reste compte quand même, et le Wallet dit ce
+    /// qui manque.
     var positions: GrowPositions {
         var read: [String: [AssetAmount]] = [:]
         var isComplete = true
@@ -116,6 +117,7 @@ final class GrowModel {
                 isComplete = false
                 continue
             }
+            if !context.isComplete { isComplete = false }
             for holding in context.holdings {
                 guard holding.condition == .movable else {
                     isComplete = false
