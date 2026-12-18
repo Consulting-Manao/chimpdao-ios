@@ -149,6 +149,20 @@ struct ChangePINTests {
         #expect(fresh.screen == .current)
         #expect(fresh.recoveryResult == .stillNoPIN)
     }
+
+    /// Revue de sécurité F-0e56f87ab8 : la session NFC remplaçait ces erreurs par l'annulation d'iOS, et le parcours
+    /// renvoyait le PIN ou le PUK. Aucun test ne ferme une vraie feuille NFC : la règle se vérifie sur la session.
+    @Test("iOS ferme la feuille pendant un CHANGE PIN, un UNLOCK PIN ou un SET PIN resté sans réponse : l'issue reste inconnue (le PUK gardé), jamais une simple annulation")
+    func closedSheetKeepsTheUnknownOutcome() {
+        let lost = ChipError.transport("lost")
+        #expect(NFCTagSession.cause(of: ChangePINOutcomeUnknown(underlying: lost), invalidation: .cancelled) as? ChangePINOutcomeUnknown
+            == ChangePINOutcomeUnknown(underlying: .cancelled))
+        #expect(NFCTagSession.cause(of: UnlockPINOutcomeUnknown(underlying: lost), invalidation: .timeout) as? UnlockPINOutcomeUnknown
+            == UnlockPINOutcomeUnknown(underlying: .timeout))
+        #expect(NFCTagSession.cause(of: PINSetButSigningFailed(puk: Self.puk, underlying: lost), invalidation: .cancelled) as? PINSetButSigningFailed
+            == PINSetButSigningFailed(puk: Self.puk, underlying: .cancelled))
+        #expect(NFCTagSession.cause(of: lost, invalidation: .cancelled) as? ChipError == .cancelled, "Ailleurs, la cause d'iOS reste la vraie")
+    }
 }
 
 /// Faux signataire pour le parcours : résultat de CHANGE PIN et de VERIFY PIN réglables ; garde les PIN reçus.

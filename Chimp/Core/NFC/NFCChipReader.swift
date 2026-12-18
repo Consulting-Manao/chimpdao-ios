@@ -35,16 +35,23 @@ final class NFCTagSession: NSObject, @MainActor NFCTagReaderSessionDelegate {
             runner.finish(message: successMessage)
             return result
         } catch {
-            // Si iOS a fermé la session pendant l'opération (60 s, annulation), c'est la vraie cause :
-            // l'erreur radio qui a suivi n'en est que la conséquence.
-            var cause = runner.invalidation ?? error
-            // Exception : un PIN tout juste défini. Le PUK n'existe qu'une fois, il ne doit jamais disparaître derrière
-            // la cause d'iOS : on garde l'erreur qui le porte, avec la cause d'iOS à l'intérieur.
-            if let pinSet = error as? PINSetButSigningFailed {
-                cause = PINSetButSigningFailed(puk: pinSet.puk, underlying: runner.invalidation ?? pinSet.underlying)
-            }
+            let cause = Self.cause(of: error, invalidation: runner.invalidation)
             runner.fail(message: cause.localizedDescription)
             throw cause
+        }
+    }
+
+    /// Si iOS a fermé la session pendant l'opération (60 s, annulation), c'est la vraie cause : l'erreur radio qui a
+    /// suivi n'en est que la conséquence. Sauf quand la carte a pu changer sans que sa réponse arrive : un PIN tout juste
+    /// défini (son PUK n'existe qu'une fois), un CHANGE PIN ou un UNLOCK PIN sans réponse. Ces erreurs-là restent, avec la
+    /// cause d'iOS à l'intérieur, pour que le parcours vérifie la carte au lieu de renvoyer le PIN ou le PUK (revue de
+    /// sécurité F-0e56f87ab8).
+    static func cause(of error: Error, invalidation: ChipError?) -> Error {
+        switch error {
+        case let pinSet as PINSetButSigningFailed: PINSetButSigningFailed(puk: pinSet.puk, underlying: invalidation ?? pinSet.underlying)
+        case let changed as ChangePINOutcomeUnknown: ChangePINOutcomeUnknown(underlying: invalidation ?? changed.underlying)
+        case let unlocked as UnlockPINOutcomeUnknown: UnlockPINOutcomeUnknown(underlying: invalidation ?? unlocked.underlying)
+        default: invalidation ?? error
         }
     }
 
