@@ -13,8 +13,8 @@ struct CrossChainQuoteTests {
     {"quote":{"amountIn":"10000000","amountInFormatted":"10.0","amountInUsd":"9.996160000000","minAmountIn":"10000000","amountOut":"1963974524625280388072654","amountOutFormatted":"1.963974524625280388072654","amountOutUsd":"9.918071349358","minAmountOut":"1944334779379027584191927","timeEstimate":35,"refundFee":"0","withdrawFee":"0"},"quoteRequest":{"dry":true,"depositMode":"SIMPLE","swapType":"EXACT_INPUT","slippageTolerance":100},"signature":"ed25519:53sQ","timestamp":"2026-10-15T15:39:40.624Z","correlationId":"9acbc02c"}
     """#
 
-    @Test("Client 1Click : corps toujours à blanc (dry, remboursement INTENTS, destinataire et montant tels quels), vraie réponse lue (minimum à 24 décimales, exact), jamais une adresse de dépôt, refus réels nommés, montant exact en unités du jeton")
-    func client() throws {
+    @Test("Client 1Click : corps toujours à blanc (dry, remboursement INTENTS, destinataire et montant tels quels), vraie réponse lue (minimum à 24 décimales, exact), jamais une adresse de dépôt, refus réels nommés, montant exact en unités du jeton, jamais un jeton aux décimales impossibles")
+    func client() async throws {
         // Corps du devis : toujours à blanc (dry), remboursement INTENTS, destinataire et montant tels quels
         do {
             let body = OneClickClient.body(
@@ -43,6 +43,16 @@ struct CrossChainQuoteTests {
             #expect(throws: OneClickError.malformed) {
                 try OneClickClient.quote(from: Data(withDeposit.utf8), origin: usdcBase, destination: wnear, at: .now)
             }
+        }
+        // Revue de sécurité F-e1d63ab63b : un jeton aux décimales impossibles (négatives, ou plus qu'un `Decimal` n'en écrit)
+        // n'est pas listé, au lieu d'un plantage ou d'un devis sans fin.
+        do {
+            let client = OneClickClient(api: URL(string: "https://1click.chaindefuser.com")!, refundAccount: "intents.near")
+            let listed = #"[{"assetId":"a","decimals":6,"blockchain":"base","symbol":"USDC"},{"assetId":"b","decimals":-1,"blockchain":"base","symbol":"X"},{"assetId":"c","decimals":1000000000,"blockchain":"base","symbol":"Y"}]"#
+            client.transport = { request in
+                (Data(listed.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+            }
+            #expect(try await client.tokens().map(\.assetId) == ["a"])
         }
         // Refus réels de l'API : paire sans prix, adresse de carte refusée ; le reste dit tel quel
         do {

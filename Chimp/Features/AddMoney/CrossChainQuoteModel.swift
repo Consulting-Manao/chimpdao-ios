@@ -130,8 +130,7 @@ final class CrossChainQuoteModel {
     /// Montant tapé en unités du jeton d'origine (entier, sans arrondi) ; `nil` si rien n'est tapé.
     static func units(of amount: Decimal, decimals: Int) -> String? {
         guard amount > 0 else { return nil }
-        var value = amount
-        for _ in 0..<decimals { value *= 10 }
+        let value = amount * pow(Decimal(10), decimals)
         guard value == value.truncated(to: 0) else { return nil }
         return NSDecimalNumber(decimal: value).stringValue
     }

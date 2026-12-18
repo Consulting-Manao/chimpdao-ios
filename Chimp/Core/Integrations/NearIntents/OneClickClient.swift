@@ -78,7 +78,10 @@ final class OneClickClient: OneClickQuoting {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await transport(request)
         try Self.check(response, data: data)
-        guard let tokens = try? JSONDecoder().decode([OneClickToken].self, from: data) else { throw OneClickError.malformed }
+        guard let listed = try? JSONDecoder().decode([OneClickToken].self, from: data) else { throw OneClickError.malformed }
+        // Revue de sécurité F-e1d63ab63b : un jeton dont les décimales sortent de ce qu'un `Decimal` sait écrire (38
+        // chiffres) ne vient pas d'une vraie chaîne ; il n'est pas listé.
+        let tokens = listed.filter { (0...38).contains($0.decimals) }
         cachedTokens = (now(), tokens)
         return tokens
     }
@@ -135,9 +138,10 @@ final class OneClickClient: OneClickQuoting {
               let minimumUnits = decimal(response.quote.minAmountOut) else { throw OneClickError.malformed }
         // Un devis à blanc n'a jamais d'adresse de dépôt : sinon, on ne s'en sert pas comme d'un devis.
         guard response.quote.depositAddress == nil, amountOut >= 0, amountIn > 0 else { throw OneClickError.malformed }
-        var minimum = minimumUnits
-        for _ in 0..<destination.decimals { minimum /= 10 }
-        return OneClickQuote(amountIn: amountIn, amountOut: amountOut, minimumOut: minimum, timeEstimate: response.quote.timeEstimate, quotedAt: at)
+        return OneClickQuote(
+            amountIn: amountIn, amountOut: amountOut, minimumOut: minimumUnits / pow(Decimal(10), destination.decimals),
+            timeEstimate: response.quote.timeEstimate, quotedAt: at
+        )
     }
 
     /// Les refus de l'API, avec un nom quand on le connaît.
