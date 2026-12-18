@@ -187,6 +187,45 @@ struct TransportSigner: ChipSigner {
     }
 }
 
+/// Un nœud Stellar écrit par l'histoire, derrière le vrai client : il répond ce qu'un vrai pourrait répondre, mensonge
+/// compris. `answer` reçoit la méthode et ses paramètres, et rend son `result`.
+nonisolated final class ScriptedRPC: URLProtocol {
+    typealias Answer = @MainActor (_ method: String, _ params: [String: Any]) -> [String: Any]
+    @MainActor private static var answers: [String: Answer] = [:]
+
+    @MainActor static func client(_ config: ChimpNetworkConfig = .testnet, answer: @escaping Answer) -> SorobanClient {
+        let story = UUID().uuidString
+        answers[story] = answer
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ScriptedRPC.self]
+        configuration.httpAdditionalHeaders = ["Story": story]
+        return SorobanClient(config: config, session: URLSession(configuration: configuration))
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil),
+              let reply = DispatchQueue.main.sync(execute: { [request] in MainActor.assumeIsolated { Self.reply(to: request) } }) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: reply)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    @MainActor private static func reply(to request: URLRequest) -> Data? {
+        guard let body = request.httpBodyStream, let answer = request.value(forHTTPHeaderField: "Story").flatMap({ answers[$0] }) else { return nil }
+        body.open()
+        defer { body.close() }
+        guard let call = try? JSONSerialization.jsonObject(with: body) as? [String: Any], let method = call["method"] as? String else { return nil }
+        return try? JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "result": answer(method, call["params"] as? [String: Any] ?? [:])])
+    }
+}
+
 /// L'état d'un faux appelé depuis une fermeture `@Sendable` (un transport HTTP) : un `Mutex`, qu'une fermeture qui
 /// s'échappe ne peut pas capturer seul.
 nonisolated final class Locked<State: Sendable>: Sendable {

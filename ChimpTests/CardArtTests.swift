@@ -34,10 +34,15 @@ struct CardArtTests {
     /// le Wallet le décoderait à chaque lancement.
     @Test("Un dessin se décode à la taille de l'écran ; un dessin qui annonce plus de pixels qu'une carte n'en a jamais est refusé sans être décodé")
     func sizes() async throws {
-        let card = try #require(drawing(background: .brown, subject: .black).pngData())
+        // Une vraie carte OG fait 2022 × 1276 pixels, plus large que l'écran.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let card = UIGraphicsImageRenderer(size: CGSize(width: 2022, height: 1276), format: format).pngData { context in
+            UIColor.brown.setFill()
+            context.fill(context.format.bounds)
+        }
         let face = try #require(try await CardArtGateway.face(from: card))
-        #expect(max(face.image.size.width, face.image.size.height) <= Double(CardArtGateway.decodedSide))
-        #expect(CardArtGateway.isCardShaped(width: face.image.size.width, height: face.image.size.height))
+        #expect(face.image.cgImage?.width == CardArtGateway.decodedSide)
 
         // 8 000 × 5 064 pixels d'un bit : quelques kilo-octets de PNG, 40 millions de pixels.
         let (width, height) = (8_000, 5_064)

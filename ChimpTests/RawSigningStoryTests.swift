@@ -144,9 +144,9 @@ struct RawSigningStoryTests {
         try client.assemble(more, with: try await client.simulate(more))
         #expect(!(try await service.prepare(try request(more))).matches(reviewed))
 
-        func changing(index: Int? = nil, address: String? = nil, keys: [ChipPublicKey]? = nil) -> RawSigning.Plan {
+        func changing(operation: Int? = nil, index: Int? = nil, address: String? = nil, keys: [ChipPublicKey]? = nil) -> RawSigning.Plan {
             let target = RawSigning.Unsigned(
-                operation: reviewed.target.operation, index: index ?? reviewed.target.index, entry: reviewed.target.entry,
+                operation: operation ?? reviewed.target.operation, index: index ?? reviewed.target.index, entry: reviewed.target.entry,
                 address: address ?? reviewed.account
             )
             return RawSigning.Plan(
@@ -155,9 +155,35 @@ struct RawSigningStoryTests {
             )
         }
         #expect(changing().matches(reviewed))
+        #expect(!changing(operation: reviewed.target.operation + 1).matches(reviewed))
         #expect(!changing(index: reviewed.target.index + 1).matches(reviewed))
         #expect(!changing(address: config.legacyDeployer).matches(reviewed))
         #expect(!changing(keys: []).matches(reviewed))
+    }
+
+    /// La même garde, à l'écran : entre la revue et le tap, le RPC ajoute une carte à la liste du compte. La carte posée ne
+    /// signe rien, et l'écran revient à la saisie en disant pourquoi.
+    @MainActor @Test func aCardSignsNothingOnceTheRPCChangesItsAnswer() async throws {
+        let transfer = try await labTransfer(ChimpDAO.SorobanClient(config: config), source: try config.readAccount())
+        let cards = Locked([try ChipPublicKey(softwareCard.publicKey.dataRepresentation)])
+        // Le plus haut ledger que l'horloge partagée accepte : plus bas, il deviendrait le repère des histoires de testnet.
+        let latest = try #require(LedgerClock.shared(for: config).maximumLedger(margin: 0))
+        let client = ScriptedRPC.client(config) { method, _ in
+            guard method == "simulateTransaction" else { return ["id": "", "protocolVersion": 23, "sequence": latest] }
+            let listed = SCValXDR.vec(cards.withLock { $0 }.flatMap { CardMembershipClient.addCardArguments(publicKey: $0, curve: .secp256k1) })
+            return ["latestLedger": latest, "results": [["auth": [String](), "xdr": listed.xdrEncoded ?? ""]]]
+        }
+        let signer = RecordingSigner()
+        let model = RawSigningModel(service: RawSigningService(client: client, config: config), signer: signer, knownAccounts: [])
+        model.text = try transfer.encodedEnvelope()
+        await model.read()
+        #expect(model.stage == .review)
+
+        cards.withLock { $0.append(Fixture.infineonKey) }
+        model.approve()
+        await model.scanCard()
+        #expect(signer.calls.isEmpty && model.stage == .input)
+        #expect(model.refusal == RawSigning.Refusal.changedSinceReview.errorDescription)
     }
 }
 

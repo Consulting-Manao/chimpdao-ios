@@ -96,9 +96,9 @@ struct SorobanClient {
         return URLSession(configuration: configuration)
     }()
 
-    init(config: ChimpNetworkConfig) {
+    init(config: ChimpNetworkConfig, session: URLSession = SorobanClient.session) {
         self.config = config
-        server = SorobanServer(endpoint: config.endpoints.rpc.absoluteString, urlSession: Self.session)
+        server = SorobanServer(endpoint: config.endpoints.rpc.absoluteString, urlSession: session)
     }
 
     var network: Network { .custom(passphrase: config.passphrase) }

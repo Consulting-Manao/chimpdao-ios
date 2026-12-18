@@ -335,26 +335,28 @@ struct ActivityHistoryTests {
     }
 
     /// Revue de sécurité H6-a : n'importe qui peut verser à un tiroir plus de transferts qu'une lecture du RPC n'en rend.
-    @Test("Une pluie de transferts : lue par morceaux, chacun enregistré, sans jamais arrêter la lecture des ledgers suivants ; dans le passé, la tranche est lue jusqu'au bout")
+    /// Avec douze cartes, une tranche se lit en deux requêtes, et la pluie ne tombe que dans la première.
+    @Test("Une pluie de transferts : lue par morceaux, chacun enregistré, sans rien perdre ni compter deux fois, et sans jamais arrêter la lecture des ledgers suivants ; dans le passé, la tranche est lue jusqu'au bout")
     func aFloodOfTransfersNeverStopsTheSync() async throws {
+        let cards = try (1...12).map { try Data(repeating: $0, count: 32).encodeContractId() }
+        let flooded = try ChainActivityHistory.addressTopic(cards[0])
         func flood(from ledger: UInt32) -> [ChimpDAO.SorobanClient.ContractEvent] {
-            (1...6).map { Self.transfer(id: "\(ledger)-\($0)", ledger: ledger + UInt32($0), hash: "d\(ledger)-\($0)", from: Self.adminTopic, to: Self.accountTopic) }
+            (1...70).map { Self.transfer(id: "\(ledger)-\($0)", ledger: ledger + UInt32($0), hash: "d\(ledger)-\($0)", from: Self.adminTopic, to: flooded) }
+                + [Self.transfer(id: "\(ledger)", ledger: ledger + 60, hash: "m\(ledger)", from: Self.adminTopic, to: Self.accountTopic)]
         }
-        let old = flood(from: 215_000)
-        let source = FakeEventSource(latest: 230_000, events: old + [Self.transfer(id: "a", ledger: 225_000, hash: "ha")])
-        source.perRead = 4
+        let source = FakeEventSource(latest: 230_000, events: flood(from: 215_000))
+        source.perPage = 1
         let history = ChainActivityHistory(source: source, assets: Self.assets)
-        let first = try await history.sync(account: Self.account, drawers: [], activity: AccountActivity()) { _ in }
-        #expect(Set(old.map(\.transactionHash) + ["ha"]).isSubset(of: first.records.map(\.hash)))
+        let first = try await history.sync(account: Self.account, drawers: cards, activity: AccountActivity()) { _ in }
+        #expect(first.records.map(\.hash).sorted() == source.events.map(\.transactionHash).sorted())
         #expect(first.coverage?.fromLedger == 110_001)
 
-        let new = flood(from: 230_000)
-        source.events += new + [Self.transfer(id: "b", ledger: 255_000, hash: "hb")]
+        source.events += flood(from: 230_000)
         source.latest = 260_000
         var saved: [UInt32] = []
-        let next = try await history.sync(account: Self.account, drawers: [], activity: first) { saved.append($0.coverage?.toLedger ?? 0) }
-        #expect(saved.first.map { $0 > 230_000 && $0 < 230_006 } == true, "Le premier morceau est enregistré au milieu de la pluie")
-        #expect(Set(new.map(\.transactionHash) + ["hb"]).isSubset(of: next.records.map(\.hash)))
+        let next = try await history.sync(account: Self.account, drawers: cards, activity: first) { saved.append($0.coverage?.toLedger ?? 0) }
+        #expect(saved.first.map { $0 > 230_000 && $0 < 230_060 } == true, "Le premier morceau est enregistré au milieu de la pluie")
+        #expect(next.records.map(\.hash).sorted() == source.events.map(\.transactionHash).sorted())
         #expect(next.coverage?.toLedger == 260_000)
     }
 
@@ -377,7 +379,7 @@ struct ActivityHistoryTests {
     }
 }
 
-/// Faux RPC : rend les événements de sa liste compris dans la fenêtre demandée.
+/// Un nœud qui garde ces événements, lu par le vrai client (`SorobanClient.contractEvents` suit ses pages).
 final class FakeEventSource: ActivityEventSource {
     struct Request: Equatable {
         let start: UInt32
@@ -392,11 +394,11 @@ final class FakeEventSource: ActivityEventSource {
     var failures = 0
     /// Toutes les requêtes échouent après ce nombre de réponses réussies.
     var failAfter: Int?
-    /// Au plus tant d'événements par réponse, comme les `maxEventPages` pages pleines du vrai RPC : une lecture `partial`
-    /// s'arrête avant le ledger du dernier rendu.
-    var perRead: Int?
+    /// Événements rendus par page.
+    var perPage = 1000
     var requests: [Request] = []
     private var answered = 0
+    private lazy var node = ScriptedRPC.client { [unowned self] _, params in getEvents(params) }
 
     init(latest: UInt32, events: [ChimpDAO.SorobanClient.ContractEvent]) {
         self.latest = latest
@@ -420,14 +422,28 @@ final class FakeEventSource: ActivityEventSource {
         }
         answered += 1
         requests.append(Request(start: startLedger, end: endLedger))
-        let window = events.filter { $0.ledger >= startLedger && $0.ledger <= endLedger }.sorted { $0.ledger < $1.ledger }
-        if let perRead, window.count > perRead {
-            let reached = window[perRead - 1].ledger
-            guard partial, reached > startLedger else { throw StellarError.invalidResponse("getEvents didn't cover ledgers") }
-            return ChimpDAO.SorobanClient.EventRange(
-                events: window.filter { $0.ledger < reached }, oldestLedger: oldest, latestLedger: latest, covered: reached - 1
-            )
-        }
-        return ChimpDAO.SorobanClient.EventRange(events: window, oldestLedger: oldest, latestLedger: latest, covered: endLedger)
+        return try await node.contractEvents(filters: filters, startLedger: startLedger, endLedger: endLedger, pageLimit: pageLimit, partial: partial)
+    }
+
+    /// `getEvents` : les événements aux sujets demandés, dans l'ordre des ledgers, depuis `startLedger` jusqu'avant
+    /// `endLedger`, ou à la suite du curseur (son ledger, puis le rang du prochain événement).
+    private func getEvents(_ params: [String: Any]) -> [String: Any] {
+        let patterns = (params["filters"] as? [[String: Any]] ?? []).flatMap { $0["topics"] as? [[String]] ?? [] }
+        let asked = events.filter { event in
+            patterns.contains { $0.count == event.topics.count && zip($0, event.topics).allSatisfy { $0 == "*" || $0 == $1 } }
+        }.sorted { $0.ledger < $1.ledger }
+        let cursor = (params["pagination"] as? [String: Any])?["cursor"] as? String
+        let from = cursor.flatMap { Int($0.split(separator: "-")[1]) }
+            ?? asked.firstIndex { $0.ledger >= params["startLedger"] as? Int ?? 0 } ?? asked.count
+        let last = (params["endLedger"] as? Int).map { UInt32($0) - 1 } ?? latest
+        let page = asked[from...].prefix { $0.ledger <= last }.prefix(perPage)
+        let reached = page.count == perPage ? page.last?.ledger ?? last : last
+        return [
+            "latestLedger": latest, "oldestLedger": oldest, "cursor": "\(UInt64(reached) << 32)-\(from + page.count)",
+            "events": page.map { [
+                "type": "contract", "ledger": $0.ledger, "ledgerClosedAt": $0.ledgerClosedAt, "contractId": $0.contractID, "id": $0.id,
+                "topic": $0.topics, "value": $0.value, "txHash": $0.transactionHash,
+            ] as [String: Any] },
+        ]
     }
 }
