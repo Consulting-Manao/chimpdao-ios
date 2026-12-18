@@ -167,7 +167,7 @@ final class RozoTransferModel {
     }
 
     /// Relit la commande jusqu'à son issue, tant que l'écran est affiché (tâche annulée en quittant). Une commande lue qui
-    /// ne correspond plus à la demande n'est pas retenue.
+    /// ne correspond plus à la demande, ou dont les montants ont changé depuis, n'est pas retenue.
     func track() async {
         while let current = order, !Task.isCancelled,
               !current.status.isFinal || (current.status == .completed && arrivalCheck == .checking) || (current.status == .completed && arrivalCheck == .none) {
@@ -181,7 +181,8 @@ final class RozoTransferModel {
         do {
             let next = try await client.order(id: current.id)
             guard next.id == current.id, next.problems(recipient: recipient, requested: nil, config: config).isEmpty,
-                  next.sourceAmount == current.sourceAmount, next.depositAddress == current.depositAddress else {
+                  next.sourceAmount == current.sourceAmount, next.destinationAmount == current.destinationAmount,
+                  next.depositAddress == current.depositAddress else {
                 isTrackingStale = true
                 return
             }

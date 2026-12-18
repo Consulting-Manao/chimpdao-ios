@@ -5,7 +5,7 @@ import stellarsdk
 /// de ROZO peut se tromper ou mentir. Le paiement doit être un `transfer` du SAC USDC de `Config/`, depuis un compte payeur
 /// de ROZO de `Config/`, vers le tiroir de la commande, du montant exact de la commande, dans la transaction annoncée.
 ///
-/// Revue de sécurité F-dcc4b757d5 : le paiement est cherché à partir du ledger lu juste avant de créer la commande ; un
+/// Revue de sécurité F-dcc4b757d5 : le paiement est cherché après `ledger`, le dernier ledger fermé avant la commande ; un
 /// paiement plus ancien de ROZO, du même montant au même tiroir, ne paie pas une nouvelle commande.
 protocol RozoPayoutVerifying: AnyObject {
     func latestLedger() async throws -> UInt32
@@ -44,7 +44,8 @@ final class StellarRozoPayoutVerifier: RozoPayoutVerifying {
     func isPaid(_ order: RozoOrder, recipient: String, since ledger: UInt32) async throws -> Bool {
         guard let hash = order.destinationTxHash, let units = Self.units(order.destinationAmount) else { return false }
         let latest = try await events.latestLedger()
-        let start = max(ledger, latest > Self.windowLedgers ? latest - Self.windowLedgers : 1)
+        guard latest > ledger else { return false }
+        let start = max(ledger + 1, latest > Self.windowLedgers ? latest - Self.windowLedgers : 1)
         for payer in payoutAccounts {
             let found = try await events.transferEvents(token: usdc, from: payer, to: recipient, startLedger: start, endLedger: latest)
             if Self.contains(found, hash: hash, units: units, token: usdc) { return true }
