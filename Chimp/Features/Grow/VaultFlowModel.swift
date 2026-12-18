@@ -357,7 +357,7 @@ final class VaultFlowModel: SigningFlowModel<VaultDraft, PreparedVault, SignedVa
     static func preparationIssue(for error: Error) -> PreparationIssue {
         if let wording = FeeAccountError.wording(error) { return .passkey(wording) }
         return switch error {
-        case VaultServiceError.priceMoved, YieldError.belowMinimum: .priceMoved
+        case VaultServiceError.priceMoved, YieldError.belowMinimum, YieldError.fewerShares: .priceMoved
         case PaymentClient.PaymentError.insufficientBalance, YieldError.insufficientBalance: .insufficientBalance
         case let error as PasskeyError: .passkey(error.approvalMessage)
         case YieldError.notEnoughShares: .notEnoughShares
@@ -439,8 +439,9 @@ final class VaultFlowModel: SigningFlowModel<VaultDraft, PreparedVault, SignedVa
     /// retour à la vérification, rien n'a été signé.
     override func returnsToReview(_ error: Error) -> Bool {
         switch error {
-        case VaultServiceError.priceMoved, YieldError.belowMinimum, YieldError.notEnoughShares, YieldError.notEnoughLiquidity,
-             YieldError.insufficientBalance, PaymentClient.PaymentError.insufficientBalance, YieldError.implausibleValue: true
+        case VaultServiceError.priceMoved, YieldError.belowMinimum, YieldError.fewerShares, YieldError.notEnoughShares,
+             YieldError.notEnoughLiquidity, YieldError.insufficientBalance, PaymentClient.PaymentError.insufficientBalance,
+             YieldError.implausibleValue: true
         default: false
         }
     }

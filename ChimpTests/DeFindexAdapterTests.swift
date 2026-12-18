@@ -87,26 +87,33 @@ struct DeFindexAdapterTests {
 
     // MARK: Arbres confirmés sur testnet
 
-    @Test("Dépôt et retrait : arbres octet pour octet comme le testnet (deposit → transfer(déposant → vault) ; withdraw seul, sans aucune prise) ; actif du vault vérifié une fois")
+    @Test("Dépôt et retrait : arbres octet pour octet comme le testnet (deposit → transfer(déposant → vault) ; withdraw seul, sans aucune prise) ; actif du vault vérifié une fois ; un dépôt qui donnerait moins de parts que le devis (− 0,5 %) est refusé")
     func trees() async throws {
         let reader = vault()
         let adapter = adapter(reader)
-        let call = try await adapter.depositCall(venue: venue, amount: 10_000_000, authorizer: account)
+        let call = try await adapter.depositCall(venue: venue, amount: 10_000_000, authorizer: account, quoted: 5_996)
         let trees = try DeclaredInvocations.build(root: call, authorizers: [.account(account)], shape: adapter.authShape())
         #expect(trees.count == 1)
         #expect(try base64(trees[0].invocation) == Self.depositRoot)
         // Depuis le wallet d'une carte : le même arbre, autorisé par la Pocket.
-        let fromPocket = try await adapter.depositCall(venue: venue, amount: 10_000_000, authorizer: pocket)
+        let fromPocket = try await adapter.depositCall(venue: venue, amount: 10_000_000, authorizer: pocket, quoted: 5_996)
         let pocketTree = try #require(try DeclaredInvocations.build(root: fromPocket, authorizers: [.pocket(pocket)], shape: adapter.authShape()).first)
         #expect(pocketTree.authorizer == CallAuthorizer.pocket(pocket))
         #expect(pocketTree.invocation.subInvocations.count == 1)
         #expect(reader.calls.filter { $0 == "get_assets" }.count == 1, "L'actif du vault est vérifié une fois par adaptateur")
 
+        // Revue de sécurité F-2a418790ca : le vault relu donne 5 996 unités de parts. Un devis de 6 020 (0,4 % de plus) passe
+        // encore ; un devis de 6 100 (1,7 %) : le prix a bougé, rien n'est signé.
+        _ = try await adapter.depositCall(venue: venue, amount: 10_000_000, authorizer: account, quoted: 6_020)
+        await #expect(throws: YieldError.fewerShares) {
+            _ = try await adapter.depositCall(venue: venue, amount: 10_000_000, authorizer: account, quoted: 6_100)
+        }
+
         // Un autre actif est refusé avant tout appel.
         let foreign = Data(try XDREncoder.encode(SCValXDR.vec([SCValXDR.map([SCMapEntryXDR(
             key: .symbol("address"), val: try ContractArgument.address(Fixture.usdcSAC)
         )])]))).base64EncodedString()
-        await #expect(throws: YieldError.wrongAsset) { _ = try await self.adapter(vault(assets: foreign)).depositCall(venue: venue, amount: 1, authorizer: account) }
+        await #expect(throws: YieldError.wrongAsset) { _ = try await self.adapter(vault(assets: foreign)).depositCall(venue: venue, amount: 1, authorizer: account, quoted: 0) }
 
         let withdraw = try DeFindexCalls.withdraw(vault: vaultID, from: account, shares: 5_000, minimumOut: 1)
         let leg = try DeclaredInvocations.build(root: withdraw, authorizers: [.account(account)], shape: adapter.authShape())
