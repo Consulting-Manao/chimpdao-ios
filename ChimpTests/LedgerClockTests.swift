@@ -43,4 +43,23 @@ struct LedgerClockTests {
         #expect(try blank.checked(64_140_891) == 64_140_891)
         #expect(blankStore.load()?.ledger == 64_140_891)
     }
+
+    /// Revue de sécurité F-d4e3aeac0b : chaque ledger accepté devenait le repère du téléphone, et la marge d'un jour s'y
+    /// ajoutait de nouveau. Quelques réponses d'un RPC menteur repoussaient le plafond de semaines.
+    @Test("Un RPC qui annonce chaque fois le plus grand ledger permis ne repousse pas le plafond : seule l'heure écoulée le fait")
+    func aLyingRPCCannotPushTheCap() throws {
+        // Deux mois après le repère de Config, le téléphone a vu le vrai ledger (un toutes les 5,8 s).
+        let twoMonths: TimeInterval = 60 * 86_400
+        let store = MemoryLedgerAnchorStore()
+        store.save(LedgerAnchor(ledger: 6_117_347, time: anchor.time.addingTimeInterval(twoMonths)))
+        let lied = clock(at: twoMonths, store: store)
+        for _ in 0..<30 { _ = try lied.checked(try #require(lied.maximumLedger())) }
+        #expect(lied.maximumLedger() == 6_117_347 + LedgerClock.marginLedgers)
+
+        // Une heure plus tard : une heure de ledgers de plus, à 4 s chacun, pas davantage.
+        let hourLater = anchor.time.addingTimeInterval(twoMonths + 3_600)
+        lied.now = { hourLater }
+        for _ in 0..<30 { _ = try lied.checked(try #require(lied.maximumLedger())) }
+        #expect(lied.maximumLedger() == 6_117_347 + 900 + LedgerClock.marginLedgers)
+    }
 }

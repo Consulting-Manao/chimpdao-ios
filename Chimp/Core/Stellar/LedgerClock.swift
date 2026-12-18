@@ -44,24 +44,27 @@ final class LedgerClock {
         self.store = store
     }
 
-    /// Le plus grand ledger crédible maintenant, `nil` sans aucun repère.
-    func maximumLedger() -> UInt32? {
-        let bounds = [anchor, store.load()].compactMap { $0 }.map { Self.bound(from: $0, now: now()) }
+    /// Le plus grand ledger crédible maintenant, `nil` sans aucun repère ; `margin` couvre une horloge un peu fausse.
+    func maximumLedger(margin: UInt32 = LedgerClock.marginLedgers) -> UInt32? {
+        let bounds = [anchor, store.load()].compactMap { $0 }.map { Self.bound(from: $0, now: now(), margin: margin) }
         return bounds.min()
     }
 
-    static func bound(from anchor: LedgerAnchor, now: Date) -> UInt32 {
+    static func bound(from anchor: LedgerAnchor, now: Date, margin: UInt32 = LedgerClock.marginLedgers) -> UInt32 {
         let elapsed = max(0, now.timeIntervalSince(anchor.time))
         let ledgers = min(Double(SorobanClient.maximumLedger), (elapsed / minimumLedgerSeconds).rounded(.up))
-        let total = UInt64(anchor.ledger) + UInt64(ledgers) + UInt64(marginLedgers)
+        let total = UInt64(anchor.ledger) + UInt64(ledgers) + UInt64(margin)
         return UInt32(min(total, UInt64(SorobanClient.maximumLedger)))
     }
 
     /// Le ledger annoncé, s'il est crédible au regard de l'horloge du téléphone ; il devient alors le repère du téléphone
-    /// (s'il est plus récent que le précédent).
+    /// (s'il est plus récent que le précédent), sans dépasser ce que l'heure écoulée permet. Revue de sécurité
+    /// F-d4e3aeac0b : un ledger accepté grâce à la marge devenait le repère, et la marge s'y ajoutait de nouveau. Quelques
+    /// réponses d'un RPC menteur repoussaient ainsi le plafond de semaines.
     func checked(_ ledger: UInt32) throws -> UInt32 {
         if let maximum = maximumLedger(), ledger > maximum { throw LedgerClockError.aheadOfClock(ledger: ledger, maximum: maximum) }
-        if ledger > store.load()?.ledger ?? 0 { store.save(LedgerAnchor(ledger: ledger, time: now())) }
+        let seen = min(ledger, maximumLedger(margin: 0) ?? ledger)
+        if seen > store.load()?.ledger ?? 0 { store.save(LedgerAnchor(ledger: seen, time: now())) }
         return ledger
     }
 
