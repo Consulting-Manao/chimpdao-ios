@@ -137,9 +137,11 @@ final class OnboardingModel {
     private(set) var passkey: PasskeyOnboardingModel?
     /// Ce que la recherche des cartes connues d'un autre réseau a conclu, `nil` tant qu'elle n'a pas eu lieu.
     private(set) var crossNetwork: CrossNetworkOutcome?
-    /// La flotte publie-t-elle un code de compte qui gère les passkeys ? Lu une fois à l'ouverture de
-    /// l'écran ; tant que c'est faux, les liens « sans carte » restent cachés plutôt que montrés puis
-    /// refusés — ceux de l'accueil comme celui de « + Add an account ».
+    /// Lus une fois à l'ouverture de l'écran (`setPasskeyAvailability`). Un compte à passkey peut-il exister ici ? Tant
+    /// que c'est faux, les liens « sans carte » restent cachés plutôt que montrés puis refusés — ceux de l'accueil comme
+    /// celui de « + Add an account ».
+    private(set) var networkHasPasskeyAccounts = false
+    /// Une naissance sans carte serait-elle permise par cette version de l'app ?
     private(set) var canCreateWithoutCard = false
 
     /// D'où vient le parcours.
@@ -622,6 +624,13 @@ final class OnboardingModel {
     /// comme en rouvrir un. Silencieux : une lecture ratée laisse simplement le lien caché.
     func refreshPasskeyAvailability() async {
         guard let fleet = try? await FleetClient.readFleet(ChainFleetReader(SorobanClient(config: session.config))) else { return }
+        setPasskeyAvailability(fleet)
+    }
+
+    /// Deux barrières : la création demande la tête du code livré avec l'app ; la connexion, seulement que la flotte
+    /// publie une tête de compte, car elle ne signe aucun code. Une app en retard sur la chaîne rouvre encore un compte.
+    func setPasskeyAvailability(_ fleet: Fleet) {
+        networkHasPasskeyAccounts = fleet.account.head != nil
         canCreateWithoutCard = PasskeyAvailability.canCreate(fleet: fleet, published: session.config.contracts.accountCode)
     }
 
@@ -673,12 +682,11 @@ final class OnboardingModel {
     /// rouvrir ici, sinon la seule façon d'y revenir serait d'avoir une carte — ce qui ferait de la
     /// carte l'entrée « normale ».
     ///
-    /// Même signal que la création, pour une raison simple : une passkey ne peut exister sur un réseau
-    /// que si un compte a pu y naître. Là où la flotte ne publie pas de code de compte — le mainnet
-    /// aujourd'hui —, il n'y a aucun compte à passkey à rouvrir, donc le lien reste caché plutôt que
-    /// montré puis refusé.
+    /// Une passkey ne peut exister sur un réseau que si un compte a pu y naître : là où la flotte ne
+    /// publie pas de code de compte, il n'y a aucun compte à passkey à rouvrir, donc le lien reste caché
+    /// plutôt que montré puis refusé.
     var canSignInWithPasskey: Bool {
-        Self.offersPasskeySignIn(mode: mode, networkHasPasskeyAccounts: canCreateWithoutCard)
+        Self.offersPasskeySignIn(mode: mode, networkHasPasskeyAccounts: networkHasPasskeyAccounts)
     }
 
     /// La décision, sans réseau ni écran. Dans l'onboarding la passkey a ses propres écrans

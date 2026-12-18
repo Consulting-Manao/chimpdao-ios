@@ -36,9 +36,10 @@ struct OnboardingFlow: View {
         return { model.startAddPasskey() }
     }
 
-    /// `nil` tant que la flotte ne publie pas de code de compte : le lien reste caché.
+    /// `nil` tant que la flotte ne publie pas de code de compte : le lien reste caché. Il mène aussi à la connexion par
+    /// passkey, donc une app trop ancienne pour créer un compte le montre encore (la création refuse alors d'elle-même).
     private var withoutCardAction: (() -> Void)? {
-        guard model.canCreateWithoutCard else { return nil }
+        guard model.networkHasPasskeyAccounts else { return nil }
         return { model.startWithoutCard() }
     }
 

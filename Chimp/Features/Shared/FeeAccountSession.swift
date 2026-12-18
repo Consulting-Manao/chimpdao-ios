@@ -40,9 +40,7 @@ extension PasskeyAccountBirth {
         { salt, onFunding in
             var birth = live(session: session, authenticator: SystemPasskeyAuthenticator())
             birth.onFunding = onFunding
-            let (note, fee, _) = try await birth.feePasskey(salt: salt)
-            try await birth.waitForFunds(fee)
-            return CardBirthFees(passkey: note.signer, fee: fee)
+            return try await birth.cardBirthFees(salt: salt)
         }
     }
 }

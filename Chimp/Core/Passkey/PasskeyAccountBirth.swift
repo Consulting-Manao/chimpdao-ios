@@ -116,6 +116,15 @@ struct PasskeyAccountBirth {
         return try await finish(note, fee: fee, wasmHash: wasmHash, resumed: resumed)
     }
 
+    /// Naissance avec carte : la passkey et son compte de frais financé, pour le sel de la carte. Le code est vérifié
+    /// d'abord, comme dans `run()` : refusé au seul déploiement, il le serait après la passkey, le financement et le tap.
+    func cardBirthFees(salt: Data) async throws -> CardBirthFees {
+        _ = try Self.birthWasmHash(chain: try await FleetClient.readFleet(fleetReader).account, published: config.contracts.accountCode)
+        let (note, fee, _) = try await feePasskey(salt: salt)
+        try await waitForFunds(fee)
+        return CardBirthFees(passkey: note.signer, fee: fee)
+    }
+
     // MARK: La passkey et son compte de frais
 
     /// La passkey d'une naissance et son compte de frais : celle de la note s'il y en a une (pour une carte, avec le
@@ -205,7 +214,6 @@ struct PasskeyAccountBirth {
         try writeNote(nil)
         return PasskeyAccountBirthResult(account: address, signer: signer, transactionHash: hash, resumed: resumed)
     }
-
 
     /// La décision pure : sur quel code faire naître un compte, avec carte ou passkey ?
     ///

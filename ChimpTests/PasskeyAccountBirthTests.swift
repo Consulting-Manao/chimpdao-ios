@@ -157,4 +157,30 @@ struct PasskeyAccountBirthTests {
         defer { FeeKeyVault.shared.forget(note.account) }
         #expect(!resumed && authenticator.createdCount == 1 && stored == note)
     }
+
+    /// Une naissance avec carte vérifie le code avant la passkey : quand la chaîne nomme une autre tête que celle livrée
+    /// avec l'app, rien n'est créé, noté ni financé, au lieu d'un refus après le PIN et le tap.
+    @MainActor
+    @Test("Naissance avec carte sur une chaîne qui a changé de tête depuis l'app : refusée avant la passkey et le compte de frais")
+    func aCardBirthChecksTheCodeBeforeThePasskey() async {
+        struct NewerHead: FleetReading {
+            func view() async throws -> FleetView {
+                let head = String(repeating: "66", count: 32)
+                return FleetView(epoch: 2, pocket: nil, account: head, pocketHistory: [], accountHistory: [head])
+            }
+        }
+        let config = ChimpNetworkConfig.testnet
+        let client = SorobanClient(config: config)
+        var stored: PasskeyBirthNote?
+        let authenticator = MockPasskeyAuthenticator()
+        let birth = PasskeyAccountBirth(
+            accounts: ChimpAccountClient(client: client, config: config), client: client, config: config,
+            authenticator: authenticator, fleetReader: NewerHead(),
+            readNote: { stored }, writeNote: { stored = $0 }
+        )
+        await #expect(throws: PasskeyBirthError.wasmNotRecognised(config.contracts.accountCode.head)) {
+            try await birth.cardBirthFees(salt: SorobanAuth.randomBytes(count: 32))
+        }
+        #expect(authenticator.createdCount == 0 && stored == nil)
+    }
 }
