@@ -250,7 +250,7 @@ struct SendRecipientView: View {
         case .account:
             "Valid Stellar address"
         case .contract:
-            "Valid Stellar address (smart wallet)"
+            "Valid contract address"
         case .muxed:
             if let memoID = recipient.memoID {
                 "Valid Stellar address. Includes memo ID \(String(memoID))"
