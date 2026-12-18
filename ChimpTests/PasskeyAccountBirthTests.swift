@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import stellarsdk
 import Testing
@@ -124,38 +125,65 @@ struct PasskeyAccountBirthTests {
         #expect(fromAddress.salt.wrapped == salt)
     }
 
-    // MARK: Une reprise impossible
+    // MARK: La reprise
 
-    /// Une note que sa passkey ne peut plus reprendre (aucune sortie PRF) ne bloque pas la création pour toujours : elle
-    /// est oubliée, et l'essai suivant crée une nouvelle passkey, comme l'erreur le dit.
+    /// Une note se reprend sans nouvelle passkey, sur ce téléphone (trousseau) ou avec sa passkey seule (une sauvegarde
+    /// restaurée ailleurs). Revue de sécurité H4-c : la note vit dans le fichier du portefeuille, qu'une sauvegarde
+    /// restaure ; une clé que son compte de frais n'a pas signée ne naît jamais signataire. Une note qui ne se reprendra
+    /// pas (clé non signée, passkey sans sortie PRF) ne bloque pas la création pour toujours : elle est oubliée, et l'essai
+    /// suivant crée une nouvelle passkey, comme l'erreur le dit.
     @MainActor
-    @Test func aNoteItsPasskeyCannotResumeGivesWayToANewPasskey() async throws {
+    @Test("Une note se reprend intacte (trousseau ou passkey seule) ; une clé remplacée, une note non signée ou une passkey sans sortie PRF : oubliée, et l'essai suivant crée une nouvelle passkey")
+    func aNoteResumesOnlyAsItsFeeAccountSignedIt() async throws {
         let config = ChimpNetworkConfig.testnet
         let client = SorobanClient(config: config)
-        let salt = SorobanAuth.randomBytes(count: 32)
-        var stored: PasskeyBirthNote? = PasskeyBirthNote(
-            salt: salt, account: try ChimpAccountClient.predictedAddress(deployer: feePayer, salt: salt, network: .testnet),
-            credentialID: PasskeyCoreTests.credentialID, publicKey: PasskeyCoreTests.key, feePayer: feePayer
-        )
+        let prf = Data(repeating: 0x07, count: 32)
         let authenticator = MockPasskeyAuthenticator(
             registration: .success(PasskeyAttestation.Registration(
-                publicKey: PasskeyCoreTests.key, credentialID: Data(repeating: 0x33, count: 16),
-                relyingPartyIDHash: PasskeyWebAuthn.relyingPartyIDHash(), prfOutput: Data(repeating: 0x07, count: 32)
+                publicKey: PasskeyCoreTests.key, credentialID: PasskeyCoreTests.credentialID,
+                relyingPartyIDHash: PasskeyWebAuthn.relyingPartyIDHash(), prfOutput: prf
             )),
             assertion: .success(PasskeyAssertion(
-                credentialID: PasskeyCoreTests.credentialID, authenticatorData: Data(), clientDataJSON: Data(), signature: Data(), userHandle: nil
+                credentialID: PasskeyCoreTests.credentialID, authenticatorData: Data(), clientDataJSON: Data(), signature: Data(),
+                userHandle: nil, prfOutput: prf
             ))
         )
+        var stored: PasskeyBirthNote?
         let birth = PasskeyAccountBirth(
             accounts: ChimpAccountClient(client: client, config: config), client: client, config: config,
             authenticator: authenticator, fleetReader: ChainFleetReader(client),
             readNote: { stored }, writeNote: { stored = $0 }
         )
+        let (note, fee, _) = try await birth.feePasskey(salt: nil)
+        defer { FeeKeyVault.shared.forget(note.account) }
+        #expect(try await birth.feePasskey(salt: nil).resumed)
+        FeeKeyVault.shared.forget(note.account)
+        let (_, again, resumed) = try await birth.feePasskey(salt: nil)
+        #expect(resumed && again.address == fee.address && authenticator.createdCount == 1)
+
+        // La clé d'un autre, par l'une et l'autre voie (la seconde garde la graine au trousseau), puis une note d'avant la
+        // signature.
+        var altered = note
+        altered.publicKey = P256.Signing.PrivateKey().publicKey.x963Representation
+        var unsigned = note
+        unsigned.binding = nil
+        for (written, keychain) in [(altered, true), (altered, false), (unsigned, true)] {
+            if !keychain { FeeKeyVault.shared.forget(note.account) }
+            stored = written
+            await #expect(throws: PasskeyBirthError.noteNotSigned) { try await birth.feePasskey(salt: nil) }
+            #expect(stored == nil)
+        }
+
+        FeeKeyVault.shared.forget(note.account)
+        stored = note
+        authenticator.assertionResult = .success(PasskeyAssertion(
+            credentialID: PasskeyCoreTests.credentialID, authenticatorData: Data(), clientDataJSON: Data(), signature: Data(), userHandle: nil
+        ))
         await #expect(throws: FeeAccountError.noPRF) { try await birth.feePasskey(salt: nil) }
         #expect(stored == nil)
-        let (note, _, resumed) = try await birth.feePasskey(salt: nil)
-        defer { FeeKeyVault.shared.forget(note.account) }
-        #expect(!resumed && authenticator.createdCount == 1 && stored == note)
+        let (fresh, _, created) = try await birth.feePasskey(salt: nil)
+        defer { FeeKeyVault.shared.forget(fresh.account) }
+        #expect(!created && authenticator.createdCount == 2 && stored == fresh)
     }
 
     /// Une naissance avec carte vérifie le code avant la passkey : quand la chaîne nomme une autre tête que celle livrée
