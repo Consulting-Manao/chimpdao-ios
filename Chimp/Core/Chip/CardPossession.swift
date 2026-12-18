@@ -1,28 +1,19 @@
 import CryptoKit
 import Foundation
-import stellarsdk
 
 /// Preuve de possession : la puce signe un défi aléatoire tout neuf, et on vérifie la signature contre la clé
 /// publique qu'elle a annoncée. Faite **avant** de déployer un Main account, pour que le payeur de frais ne paie
 /// jamais pour une clé simplement annoncée. Portage de `verifyCardPossession`.
 ///
-/// - DUOX (P-256) : vérification locale avec CryptoKit, comme le terminal.
-/// - Infineon (secp256k1) : le terminal retrouve la clé avec une bibliothèque secp256k1, que l'app n'a pas.
-///   Adaptation validée par Pamphile (2026-09-29) : simulation gratuite de `nfc-nft.verify_for_card` avec les
-///   `recovery_id` 0 à 3 (même méthode que pour le mint). Rien n'est signé ni payé.
+/// Les deux courbes se vérifient sur le téléphone, comme le terminal : DUOX (P-256) avec CryptoKit, Infineon (secp256k1)
+/// en retrouvant la clé de la carte (`RecoveryID`). Revue de sécurité F-02fca3b4d8 : pour Infineon, une simulation de
+/// `nfc-nft.verify_for_card` tranchait, et un RPC menteur pouvait approuver une clé que la carte ne tient pas.
 enum CardPossession {
     enum PossessionError: Error, Equatable, LocalizedError {
         /// La signature ne correspond pas à la clé annoncée par la carte.
         case signatureMismatch
-        /// La carte n'est connue d'aucune campagne : impossible de vérifier par `verify_for_card`.
-        case unknownCard
 
-        var errorDescription: String? {
-            switch self {
-            case .signatureMismatch: "Card check failed: the signature doesn't match this card."
-            case .unknownCard: "Card check failed: this card isn't registered."
-            }
-        }
+        var errorDescription: String? { "Card check failed: the signature doesn't match this card." }
     }
 
     /// Défi : 32 octets aléatoires (`crypto.getRandomValues(new Uint8Array(32))`).
@@ -52,35 +43,18 @@ enum CardPossession {
         guard key.isValidSignature(ecdsa, for: digest) else { throw PossessionError.signatureMismatch }
     }
 
-    /// Vérifie la signature du défi. Pour Infineon, `nfcNft` et `nftContract` (la campagne qui connaît la carte,
-    /// lue par `readCardState`) servent à la simulation de `verify_for_card`. Renvoie le `recovery_id` trouvé (Infineon).
+    /// Vérifie la signature du défi. Renvoie le `recovery_id` qui redonne la clé de la carte (Infineon).
     @discardableResult
-    static func verify(
-        card: ChipKeyInfo,
-        challenge: Data,
-        signed: ChipSignedDigest,
-        nfcNft: NfcNftClient,
-        nftContract: String?,
-        source: Account
-    ) async throws -> UInt32? {
+    static func verify(card: ChipKeyInfo, challenge: Data, signed: ChipSignedDigest) throws -> UInt32? {
         switch (card.curve, signed) {
         case (.p256, .p256(let signature, let rndB)):
             try verifyP256(publicKey: card.publicKey, challenge: challenge, signature: signature, rndB: rndB)
             return nil
         case (.secp256k1, .secp256k1(let signature)):
-            guard let nftContract else { throw PossessionError.unknownCard }
-            for recoveryID: UInt32 in 0...3 {
-                let auth = try ChipAuthEncoding.chipAuthSecp256k1(signature: signature, recoveryID: recoveryID)
-                do {
-                    if try await nfcNft.verifyForCard(publicKey: card.publicKey, digest: challenge, auth: auth, contract: nftContract, source: source) {
-                        return recoveryID
-                    }
-                } catch where RecoveryIDSearch.isRejectedSignature(error, contractCodes: nil) {
-                    // `verify_k1` renvoie `false` pour une autre clé, mais « trappe » sur une entrée mal formée : même sens.
-                    continue
-                }
+            guard let recoveryID = try? RecoveryID.of(signature: signature, digest: challenge, publicKey: card.publicKey) else {
+                throw PossessionError.signatureMismatch
             }
-            throw PossessionError.signatureMismatch
+            return recoveryID
         default:
             throw PossessionError.signatureMismatch
         }

@@ -53,15 +53,4 @@ struct NfcNftClient {
         guard let uri = value.string, !uri.isEmpty else { throw StellarError.invalidResponse("token_uri returned \(value)") }
         return uri
     }
-
-    /// `verify_for_card(public_key, digest, auth) -> bool`, en lecture seule (simulation, rien n'est payé).
-    /// `false` pour une carte inconnue, une variante qui ne correspond pas à la courbe, ou une mauvaise signature k1.
-    func verifyForCard(publicKey: ChipPublicKey, digest: Data, auth: SCValXDR, contract: String, source: Account) async throws -> Bool {
-        let value = try await client.readValue(
-            source: source, contract: contract, function: "verify_for_card",
-            arguments: [.bytes(publicKey.bytes), .bytes(digest), auth]
-        )
-        guard let verified = value.bool else { throw StellarError.invalidResponse("verify_for_card returned \(value)") }
-        return verified
-    }
 }

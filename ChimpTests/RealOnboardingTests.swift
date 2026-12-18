@@ -470,7 +470,7 @@ struct RealOnboardingTests {
         )
         return AccountSetupPlan(
             card: ChipKeyInfo(kind: .infineon2Go, publicKey: k1Key, pinActive: false), pocket: pocket,
-            nftContract: ChimpNetworkConfig.testnet.contracts.nfcNft, accountSalt: ChimpAccountClient.salt(for: k1Key),
+            accountSalt: ChimpAccountClient.salt(for: k1Key),
             account: account, challenge: Data(repeating: 0x5A, count: 32), setOwner: setOwner
         )
     }

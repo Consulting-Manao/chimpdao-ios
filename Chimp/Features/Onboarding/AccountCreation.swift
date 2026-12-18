@@ -44,6 +44,7 @@ enum AccountCreationError: Error, Equatable, LocalizedError {
 /// Ce dont la création a besoin sur la chaîne. Implémenté par `ChainAccountCreation` (réseau de la session, compte de frais)
 /// et par de faux services dans les tests (reprise, erreurs).
 protocol AccountCreationChain {
+    /// Vérifiée sur le téléphone (`CardPossession`), sans requête.
     func verifyPossession(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws
     func isDeployed(_ account: String) async throws -> Bool
     /// Déploie le Main account ; renvoie le hash.
@@ -124,12 +125,7 @@ struct ChainAccountCreation: AccountCreationChain {
     private var client: SorobanClient { SorobanClient(config: config) }
 
     func verifyPossession(_ plan: AccountSetupPlan, signed: ChipSignedDigest) async throws {
-        let client = client
-        let nfcNft = NfcNftClient(client: client, defaultContract: config.contracts.nfcNft, collection: config.contracts.collection)
-        try await CardPossession.verify(
-            card: plan.card, challenge: plan.challenge, signed: signed,
-            nfcNft: nfcNft, nftContract: plan.nftContract, source: try config.readAccount()
-        )
+        try CardPossession.verify(card: plan.card, challenge: plan.challenge, signed: signed)
     }
 
     func isDeployed(_ account: String) async throws -> Bool {

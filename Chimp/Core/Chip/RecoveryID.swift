@@ -2,8 +2,9 @@ import Foundation
 import P256K
 
 /// Le `recovery_id` d'une signature Infineon trouvé **sur le téléphone** : celui (0 à 3) qui redonne la clé de la carte.
-/// Sert quand il n'y a rien à simuler, une transaction venue d'ailleurs à qui il manque encore d'autres signatures
-/// (Réglages › Sign a transaction). Les paiements gardent leur recherche par simulation (`RecoveryIDSearch`).
+/// Sert quand il n'y a rien à simuler : la preuve de possession d'une carte (`CardPossession`), et une transaction venue
+/// d'ailleurs à qui il manque encore d'autres signatures (Réglages › Sign a transaction). Les paiements gardent leur
+/// recherche par simulation (`RecoveryIDSearch`).
 ///
 /// Aucun `recovery_id` ne redonne la clé : on refuse plutôt que d'en deviner un, une signature fausse ne part jamais.
 enum RecoveryID {

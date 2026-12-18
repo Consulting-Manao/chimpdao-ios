@@ -7,8 +7,6 @@ struct AccountSetupPlan {
     let card: ChipKeyInfo
     /// Wallet de la carte (Pocket), qui autorise `set_owner`.
     let pocket: String
-    /// Campagne `nfc-nft` qui connaît la carte (preuve de possession Infineon par `verify_for_card`).
-    let nftContract: String?
     /// Sel et adresse du Main account à créer.
     let accountSalt: Data
     let account: String
@@ -27,7 +25,7 @@ struct AccountSetupPlan {
 /// Résultat de la répétition à blanc : tout ce qui a été vérifié, sans rien envoyer.
 struct RehearsalReport: Equatable {
     let account: String
-    /// `recovery_id` de la preuve de possession (Infineon) ; `nil` pour une DUOX (vérification locale).
+    /// `recovery_id` de la preuve de possession (Infineon) ; `nil` pour une DUOX.
     let possessionRecoveryID: UInt32?
     /// `recovery_id` accepté pour `set_owner` (Infineon) ; `nil` pour une DUOX.
     let setOwnerRecoveryID: UInt32?
@@ -76,8 +74,6 @@ struct ChainAccountSetupService: AccountSetupService {
 
     func prepare(card: ChipKeyInfo, pocket: String, accountSalt: Data, fees: CardBirthFees?) async throws -> AccountSetupPlan {
         let client = SorobanClient(config: config)
-        let resolver = ChainCardResolver(config: config)
-        let state = try await resolver.state(of: card.publicKey)
         let account = try ChimpAccountClient(client: client, config: config)
             .predictedAddress(salt: accountSalt, deployer: fees?.fee.address ?? config.legacyDeployer)
         let ledger = try await client.latestLedger()
@@ -86,7 +82,7 @@ struct ChainAccountSetupService: AccountSetupService {
             currentLedger: ledger, nonce: SorobanAuth.randomNonce()
         )
         return AccountSetupPlan(
-            card: card, pocket: pocket, nftContract: state.nftContract, accountSalt: accountSalt,
+            card: card, pocket: pocket, accountSalt: accountSalt,
             account: account, fees: fees, challenge: CardPossession.challenge(), setOwner: setOwner
         )
     }
@@ -98,14 +94,9 @@ extension ChainAccountSetupService: AccountRehearsing {
     func rehearse(_ plan: AccountSetupPlan, signatures: [ChipSignedDigest]) async throws -> RehearsalReport {
         guard signatures.count == plan.digests.count else { throw AccountSetupError.missingSignatures(signatures.count) }
         let client = SorobanClient(config: config)
-        let source = try config.readAccount()
 
         // 1. Preuve de possession, avant tout ce qui coûterait au payeur de frais.
-        let nfcNft = NfcNftClient(client: client, defaultContract: config.contracts.nfcNft, collection: config.contracts.collection)
-        let possessionID = try await CardPossession.verify(
-            card: plan.card, challenge: plan.challenge, signed: signatures[0],
-            nfcNft: nfcNft, nftContract: plan.nftContract, source: source
-        )
+        let possessionID = try CardPossession.verify(card: plan.card, challenge: plan.challenge, signed: signatures[0])
 
         // 2. set_owner : simulation avec recherche du recovery_id, puis refitAuth (une simulation de plus).
         var rejections: [String] = []
@@ -170,7 +161,7 @@ final class MockAccountSetupService: AccountSetupService {
             pocket: pocket, newOwner: account, passphrase: ChimpNetworkConfig.testnet.passphrase, currentLedger: 1_000, nonce: 42
         )
         let plan = AccountSetupPlan(
-            card: card, pocket: pocket, nftContract: ChimpNetworkConfig.testnet.contracts.nfcNft, accountSalt: accountSalt,
+            card: card, pocket: pocket, accountSalt: accountSalt,
             account: account, fees: fees, challenge: Data(repeating: 0x5A, count: 32), setOwner: setOwner
         )
         lastPlan = plan

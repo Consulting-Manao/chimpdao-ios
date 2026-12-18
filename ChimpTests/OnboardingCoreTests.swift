@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import P256K
 import stellarsdk
 import Synchronization
 import Testing
@@ -266,7 +267,7 @@ struct OnboardingCoreTests {
 
     // MARK: Preuve de possession (DUOX, locale)
 
-    @Test("Preuve de possession : DUOX = signature P-256 de sha256(F0F0 ‖ 8000 ‖ RndB ‖ défi[0..16]), acceptée y compris après low-S, et seuls les 16 premiers octets du défi comptent (ARCHITECTURE §3.1) ; autre défi, autre RndB, autre carte ou signature abîmée = refus ; Infineon sans campagne connue = refus sans requête, signature d'une autre courbe = refus")
+    @Test("Preuve de possession : DUOX = signature P-256 de sha256(F0F0 ‖ 8000 ‖ RndB ‖ défi[0..16]), acceptée y compris après low-S, et seuls les 16 premiers octets du défi comptent (ARCHITECTURE §3.1) ; autre défi, autre RndB, autre carte ou signature abîmée = refus ; Infineon vérifiée sur le téléphone, sans requête : sa clé est retrouvée, une autre clé ou un autre défi = refus ; signature d'une autre courbe = refus")
     func possession() async throws {
         let privateKey = P256.Signing.PrivateKey()
         let publicKey = try ChipPublicKey(privateKey.publicKey.x963Representation)
@@ -299,17 +300,20 @@ struct OnboardingCoreTests {
             try CardPossession.verifyP256(publicKey: publicKey, challenge: challenge, signature: damaged, rndB: rndB)
         }
 
-        let client = SorobanClient(config: config)
-        let nfcNft = NfcNftClient(client: client, defaultContract: config.contracts.nfcNft, collection: config.contracts.collection)
-        let source = try Account(accountId: config.legacyDeployer, sequenceNumber: 1)
-        let card = ChipKeyInfo(kind: .infineon2Go, publicKey: k1Key, pinActive: false)
-        await #expect(throws: CardPossession.PossessionError.unknownCard) {
-            try await CardPossession.verify(card: card, challenge: Data(count: 32), signed: .secp256k1(signature: signature),
-                                            nfcNft: nfcNft, nftContract: nil, source: source)
+        // Infineon : revue de sécurité F-02fca3b4d8, une simulation de `verify_for_card` laissait un RPC menteur trancher.
+        let infineon = try P256K.Signing.PrivateKey(dataRepresentation: Data(repeating: 0x07, count: 32), format: .uncompressed)
+        let card = ChipKeyInfo(kind: .infineon2Go, publicKey: try ChipPublicKey(infineon.publicKey.dataRepresentation), pinActive: true)
+        let k1Signature = try infineon.signature(for: HashDigest([UInt8](challenge))).compactRepresentation
+        #expect(try CardPossession.verify(card: card, challenge: challenge, signed: .secp256k1(signature: k1Signature)) != nil)
+        #expect(throws: CardPossession.PossessionError.signatureMismatch) {
+            try CardPossession.verify(card: ChipKeyInfo(kind: .infineon2Go, publicKey: k1Key, pinActive: true), challenge: challenge,
+                                      signed: .secp256k1(signature: k1Signature))
         }
-        await #expect(throws: CardPossession.PossessionError.signatureMismatch) {
-            try await CardPossession.verify(card: card, challenge: Data(count: 32), signed: .p256(signature: signature, rndB: Data(count: 16)),
-                                            nfcNft: nfcNft, nftContract: config.contracts.nfcNft, source: source)
+        #expect(throws: CardPossession.PossessionError.signatureMismatch) {
+            try CardPossession.verify(card: card, challenge: otherChallenge, signed: .secp256k1(signature: k1Signature))
+        }
+        #expect(throws: CardPossession.PossessionError.signatureMismatch) {
+            try CardPossession.verify(card: card, challenge: challenge, signed: .p256(signature: k1Signature, rndB: rndB))
         }
     }
 
