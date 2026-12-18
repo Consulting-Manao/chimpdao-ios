@@ -4,8 +4,12 @@ import stellarsdk
 /// « Arrived via ROZO » n'est dit qu'après avoir vu le paiement **sur Stellar** (revue de sécurité F6, 2026-10-16) : l'API
 /// de ROZO peut se tromper ou mentir. Le paiement doit être un `transfer` du SAC USDC de `Config/`, depuis un compte payeur
 /// de ROZO de `Config/`, vers le tiroir de la commande, du montant exact de la commande, dans la transaction annoncée.
+///
+/// Revue de sécurité F-dcc4b757d5 : le paiement est cherché à partir du ledger lu juste avant de créer la commande ; un
+/// paiement plus ancien de ROZO, du même montant au même tiroir, ne paie pas une nouvelle commande.
 protocol RozoPayoutVerifying: AnyObject {
-    func isPaid(_ order: RozoOrder, recipient: String) async throws -> Bool
+    func latestLedger() async throws -> UInt32
+    func isPaid(_ order: RozoOrder, recipient: String, since ledger: UInt32) async throws -> Bool
 }
 
 /// Les événements `transfer` d'un SAC, derrière un protocole pour les tests.
@@ -35,10 +39,12 @@ final class StellarRozoPayoutVerifier: RozoPayoutVerifying {
         self.payoutAccounts = payoutAccounts
     }
 
-    func isPaid(_ order: RozoOrder, recipient: String) async throws -> Bool {
+    func latestLedger() async throws -> UInt32 { try await events.latestLedger() }
+
+    func isPaid(_ order: RozoOrder, recipient: String, since ledger: UInt32) async throws -> Bool {
         guard let hash = order.destinationTxHash, let units = Self.units(order.destinationAmount) else { return false }
         let latest = try await events.latestLedger()
-        let start = latest > Self.windowLedgers ? latest - Self.windowLedgers : 1
+        let start = max(ledger, latest > Self.windowLedgers ? latest - Self.windowLedgers : 1)
         for payer in payoutAccounts {
             let found = try await events.transferEvents(token: usdc, from: payer, to: recipient, startLedger: start, endLedger: latest)
             if Self.contains(found, hash: hash, units: units, token: usdc) { return true }
@@ -74,7 +80,9 @@ final class MockRozoPayoutVerifier: RozoPayoutVerifying {
         self.paid = paid
     }
 
-    func isPaid(_ order: RozoOrder, recipient: String) async throws -> Bool {
+    func latestLedger() async throws -> UInt32 { 1 }
+
+    func isPaid(_ order: RozoOrder, recipient: String, since ledger: UInt32) async throws -> Bool {
         checks += 1
         return paid && order.destinationTxHash != nil
     }

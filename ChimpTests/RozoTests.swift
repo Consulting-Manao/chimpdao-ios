@@ -240,11 +240,11 @@ struct RozoTests {
         func latestLedger() async throws -> UInt32 { 5_223_000 }
         func transferEvents(token: String, from: String, to: String, startLedger: UInt32, endLedger: UInt32) async throws -> [ChimpDAO.SorobanClient.ContractEvent] {
             asked.append((token, from, to))
-            return events
+            return events.filter { $0.ledger >= startLedger && $0.ledger <= endLedger }
         }
     }
 
-    @Test("F6 : le vrai paiement de ROZO du 2026-10-16 (0,1 USDC, e7f98fad…) est reconnu ; autre transaction, autre montant, autre contrat : non")
+    @Test("F6 : le vrai paiement de ROZO du 2026-10-16 (0,1 USDC, e7f98fad…) est reconnu ; autre transaction, autre montant, autre contrat, ou d'avant la commande : non")
     func stellarVerification() async throws {
         let hash = "e7f98fad7c045eabaf0d036d4ef5defef29798be51d14f383dd959838cb10151"
         let order = MockRozo.order(status: .completed, amount: Decimal(string: "0.1")!, recipient: main, expiresAt: nil)
@@ -256,14 +256,18 @@ struct RozoTests {
         )
         let events = FakeEvents()
         let verifier = StellarRozoPayoutVerifier(events: events, usdc: Self.usdcSAC, payoutAccounts: [Self.payer])
+        // La commande est créée au ledger 5 222 700 ; ROZO a payé au 5 222 790.
+        let created: UInt32 = 5_222_700
         events.events = [Self.event(hash: hash, units: 1_000_000)]
-        #expect(try await verifier.isPaid(paid, recipient: main))
+        #expect(try await verifier.isPaid(paid, recipient: main, since: created))
         #expect(events.asked.first?.0 == Self.usdcSAC && events.asked.first?.1 == Self.payer && events.asked.first?.2 == main)
+        // Revue de sécurité F-dcc4b757d5 : le même paiement ne paie pas une commande créée après lui.
+        #expect(try await !verifier.isPaid(paid, recipient: main, since: 5_222_791))
         events.events = [Self.event(hash: "autre", units: 1_000_000)]
-        #expect(try await !verifier.isPaid(paid, recipient: main))
+        #expect(try await !verifier.isPaid(paid, recipient: main, since: created))
         events.events = [Self.event(hash: hash, units: 999_999)]
-        #expect(try await !verifier.isPaid(paid, recipient: main))
+        #expect(try await !verifier.isPaid(paid, recipient: main, since: created))
         events.events = [Self.event(contract: Fixture.xlmSAC, hash: hash, units: 1_000_000)]
-        #expect(try await !verifier.isPaid(paid, recipient: main))
+        #expect(try await !verifier.isPaid(paid, recipient: main, since: created))
     }
 }
