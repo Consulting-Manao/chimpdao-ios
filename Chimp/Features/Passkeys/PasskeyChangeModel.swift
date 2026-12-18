@@ -1,4 +1,5 @@
 import CoreNFC
+import CryptoKit
 import Foundation
 import Observation
 
@@ -340,12 +341,31 @@ final class PasskeyChangeModel {
 
     /// La passkey à ajouter : celle de la note si elle est pour ce compte et pas encore listée, sinon une nouvelle,
     /// notée **avant** toute signature. Le plafond est compté avant la feuille du système.
+    ///
+    /// Revue de sécurité (variante de H4-c) : la note vit dans le fichier du portefeuille, qu'une sauvegarde restaure.
+    /// Lue du fichier, sa clé n'est reprise que si sa passkey, sur ce téléphone, signe avec elle ; une clé remplacée, ou
+    /// une passkey qui n'y est plus, fait oublier la note et créer une nouvelle passkey.
     private func passkeyToAdd() async throws -> PasskeySigner {
         let listed = try await service.passkeys(of: account)
         if var note = session.passkeyToAdd, note.account == account {
             if !listed.contains(where: { $0.publicKey == note.publicKey }) {
-                try await feeAccount(of: &note, prf: nil)
-                return note.signer
+                // Créée par ce parcours (l'ajout qui reprend une fois les XLM arrivés) : rien à redemander.
+                if case .add(let made) = change, made.publicKey == note.publicKey {
+                    try await feeAccount(of: &note, prf: nil)
+                    return note.signer
+                }
+                do {
+                    let proof = try await authenticator.assertion(
+                        challenge: SorobanAuth.randomBytes(count: 32), allowedCredentialIDs: [note.credentialID], prf: FeeKey.prfInput,
+                        onlyHere: true
+                    )
+                    if let key = try? P256.Signing.PublicKey(x963Representation: note.publicKey),
+                       let signature = try? P256.Signing.ECDSASignature(rawRepresentation: proof.signature),
+                       key.isValidSignature(signature, for: proof.authenticatorData + Data(SHA256.hash(data: proof.clientDataJSON))) {
+                        try await feeAccount(of: &note, prf: proof.prfOutput)
+                        return note.signer
+                    }
+                } catch let error as PasskeyError where error.fault == .notHere {}
             }
             try session.savePasskeyToAdd(nil)
         }
