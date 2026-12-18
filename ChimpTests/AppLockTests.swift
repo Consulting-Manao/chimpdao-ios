@@ -99,9 +99,14 @@ struct AppLockTests {
         #expect(!lock.isLocked && !mainnet(lock).isLocked && face.faceIDRequests == 3, "Le Face ID du déverrouillage vérifie aussi")
 
         lock.didEnterBackground()
+        let leaving = Task { await lock.verifyOwner() }
+        while !lock.ownerVerified { await Task.yield() }
+        lock.didEnterBackground()
+        #expect(await !leaving.value, "Quittée pendant que les graines s'ouvrent : rien n'est prouvé au retour")
+
         face.lockKind = .unavailable
         let withoutPasscode = await lock.verifyOwner()
-        #expect(!withoutPasscode && face.faceIDRequests == 3, "Sans code sur l'iPhone, rien ne prouve qui le tient")
+        #expect(!withoutPasscode && face.faceIDRequests == 4, "Sans code sur l'iPhone, rien ne prouve qui le tient")
     }
 
     // MARK: Une session

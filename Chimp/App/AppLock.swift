@@ -223,7 +223,8 @@ final class AppLock {
         let (result, context) = await authenticate { await self.authenticator.authenticate(reason: Self.reason, context: $0) }
         guard result == .success else { return false }
         await vault.open(context: context)
-        return true
+        // Quittée pendant l'ouverture : ce Face ID ne vaut plus.
+        return ownerVerified
     }
 
     /// Face ID ou le code, demandé maintenant : la seule façon dont le propriétaire devient vérifié. Le contexte réussi ouvre
