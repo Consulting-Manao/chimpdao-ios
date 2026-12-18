@@ -473,19 +473,26 @@ struct SorobanClient {
         let events: [ContractEvent]
         let oldestLedger: UInt32?
         let latestLedger: UInt32
+        /// Dernier ledger lu en entier : la fin de la fenêtre, ou moins pour une lecture `partial` arrêtée en route.
+        let covered: UInt32
     }
 
     /// Tous les événements qui correspondent à `filters` (5 au plus, chacun avec 5 motifs de sujets au plus), des ledgers
     /// `startLedger` à `endLedger` inclus, dans l'ordre de la chaîne (`getEvents`, comme `backfillChainHistory`).
     /// Même pagination que `eventTransactions` (voir plus haut) : le curseur est suivi jusqu'à couvrir la fenêtre.
+    ///
+    /// Au-delà de `maxEventPages` pages, une erreur ; ou, si `partial`, les événements des ledgers lus en entier, que le
+    /// suivant reprend (revue de sécurité H6-a : n'importe qui peut verser des transferts à une adresse).
     func contractEvents(
         filters: [EventFilter],
         startLedger: UInt32,
         endLedger: UInt32,
-        pageLimit: Int = 100
+        pageLimit: Int = 100,
+        partial: Bool = false
     ) async throws -> EventRange {
         var events: [ContractEvent] = []
         var cursor: String?
+        var reached = startLedger
         var latest: UInt32 = 0
         var oldest: UInt32?
         for _ in 0..<Self.maxEventPages {
@@ -509,15 +516,22 @@ struct SorobanClient {
                 ))
             }
             let passedWindow = response.events.contains { $0.ledger > Int(endLedger) }
-            guard let next = response.cursor, let reached = Self.cursorLedger(next) else {
+            guard let next = response.cursor, let at = Self.cursorLedger(next) else {
                 throw StellarError.invalidResponse("getEvents returned no usable cursor")
             }
-            if passedWindow || (response.events.count < pageLimit && reached >= endLedger) {
-                return EventRange(events: events, oldestLedger: oldest, latestLedger: latest)
+            if passedWindow || (response.events.count < pageLimit && at >= endLedger) {
+                return EventRange(events: events, oldestLedger: oldest, latestLedger: latest, covered: endLedger)
             }
             cursor = next
+            reached = at
         }
-        throw StellarError.invalidResponse("getEvents didn't cover ledgers \(startLedger) to \(endLedger)")
+        // Le ledger du curseur n'est peut-être pas lu en entier : il est laissé à la lecture suivante.
+        guard partial, reached > startLedger else {
+            throw StellarError.invalidResponse("getEvents didn't cover ledgers \(startLedger) to \(endLedger)")
+        }
+        return EventRange(
+            events: events.filter { $0.ledger < reached }, oldestLedger: oldest, latestLedger: latest, covered: min(reached - 1, endLedger)
+        )
     }
 
     /// Ledger atteint par un curseur de `getEvents` (« TOID-index » : le TOID porte le numéro de ledger dans ses 32 bits

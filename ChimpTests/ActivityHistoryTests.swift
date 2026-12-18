@@ -334,6 +334,30 @@ struct ActivityHistoryTests {
         #expect(resumed.coverage?.fromLedger == 80_001)
     }
 
+    /// Revue de sécurité H6-a : n'importe qui peut verser à un tiroir plus de transferts qu'une lecture du RPC n'en rend.
+    @Test("Une pluie de transferts : lue par morceaux, chacun enregistré, sans jamais arrêter la lecture des ledgers suivants ; dans le passé, la tranche est lue jusqu'au bout")
+    func aFloodOfTransfersNeverStopsTheSync() async throws {
+        func flood(from ledger: UInt32) -> [ChimpDAO.SorobanClient.ContractEvent] {
+            (1...6).map { Self.transfer(id: "\(ledger)-\($0)", ledger: ledger + UInt32($0), hash: "d\(ledger)-\($0)", from: Self.adminTopic, to: Self.accountTopic) }
+        }
+        let old = flood(from: 215_000)
+        let source = FakeEventSource(latest: 230_000, events: old + [Self.transfer(id: "a", ledger: 225_000, hash: "ha")])
+        source.perRead = 4
+        let history = ChainActivityHistory(source: source, assets: Self.assets)
+        let first = try await history.sync(account: Self.account, drawers: [], activity: AccountActivity()) { _ in }
+        #expect(Set(old.map(\.transactionHash) + ["ha"]).isSubset(of: first.records.map(\.hash)))
+        #expect(first.coverage?.fromLedger == 110_001)
+
+        let new = flood(from: 230_000)
+        source.events += new + [Self.transfer(id: "b", ledger: 255_000, hash: "hb")]
+        source.latest = 260_000
+        var saved: [UInt32] = []
+        let next = try await history.sync(account: Self.account, drawers: [], activity: first) { saved.append($0.coverage?.toLedger ?? 0) }
+        #expect(saved.first.map { $0 > 230_000 && $0 < 230_006 } == true, "Le premier morceau est enregistré au milieu de la pluie")
+        #expect(Set(new.map(\.transactionHash) + ["hb"]).isSubset(of: next.records.map(\.hash)))
+        #expect(next.coverage?.toLedger == 260_000)
+    }
+
     @Test("Fenêtre du RPC plus courte que 7 jours : le plus ancien ledger gardé est lu dans le message réel, on repart de là sans erreur")
     func shortWindow() async throws {
         // Message rendu par le vrai RPC de testnet.
@@ -368,6 +392,9 @@ final class FakeEventSource: ActivityEventSource {
     var failures = 0
     /// Toutes les requêtes échouent après ce nombre de réponses réussies.
     var failAfter: Int?
+    /// Au plus tant d'événements par réponse, comme les `maxEventPages` pages pleines du vrai RPC : une lecture `partial`
+    /// s'arrête avant le ledger du dernier rendu.
+    var perRead: Int?
     var requests: [Request] = []
     private var answered = 0
 
@@ -378,7 +405,9 @@ final class FakeEventSource: ActivityEventSource {
 
     func latestLedger() async throws -> UInt32 { latest }
 
-    func contractEvents(filters: [EventFilter], startLedger: UInt32, endLedger: UInt32, pageLimit: Int) async throws -> ChimpDAO.SorobanClient.EventRange {
+    func contractEvents(
+        filters: [EventFilter], startLedger: UInt32, endLedger: UInt32, pageLimit: Int, partial: Bool
+    ) async throws -> ChimpDAO.SorobanClient.EventRange {
         if startLedger < oldest {
             throw StellarError.rpc("-32600: startLedger must be within the ledger range: \(oldest) - \(latest)")
         }
@@ -391,8 +420,14 @@ final class FakeEventSource: ActivityEventSource {
         }
         answered += 1
         requests.append(Request(start: startLedger, end: endLedger))
-        return ChimpDAO.SorobanClient.EventRange(
-            events: events.filter { $0.ledger >= startLedger && $0.ledger <= endLedger }, oldestLedger: oldest, latestLedger: latest
-        )
+        let window = events.filter { $0.ledger >= startLedger && $0.ledger <= endLedger }.sorted { $0.ledger < $1.ledger }
+        if let perRead, window.count > perRead {
+            let reached = window[perRead - 1].ledger
+            guard partial, reached > startLedger else { throw StellarError.invalidResponse("getEvents didn't cover ledgers") }
+            return ChimpDAO.SorobanClient.EventRange(
+                events: window.filter { $0.ledger < reached }, oldestLedger: oldest, latestLedger: latest, covered: reached - 1
+            )
+        }
+        return ChimpDAO.SorobanClient.EventRange(events: window, oldestLedger: oldest, latestLedger: latest, covered: endLedger)
     }
 }

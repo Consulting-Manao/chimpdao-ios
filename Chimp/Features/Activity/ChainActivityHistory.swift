@@ -4,7 +4,7 @@ import stellarsdk
 /// Ce dont l'historique a besoin du RPC Stellar (implémenté par `SorobanClient`, remplacé dans les tests).
 protocol ActivityEventSource {
     func latestLedger() async throws -> UInt32
-    func contractEvents(filters: [EventFilter], startLedger: UInt32, endLedger: UInt32, pageLimit: Int) async throws -> SorobanClient.EventRange
+    func contractEvents(filters: [EventFilter], startLedger: UInt32, endLedger: UInt32, pageLimit: Int, partial: Bool) async throws -> SorobanClient.EventRange
     /// Arguments du premier appel de contrat d'une transaction (message CCTP d'une arrivée).
     func invocationArguments(_ hash: String) async throws -> [SCValXDR]?
 }
@@ -102,9 +102,10 @@ struct ChainActivityHistory {
         }
         var coverage = state.coverage ?? ActivityCoverage(addresses: addresses, fromLedger: latest + 1, toLedger: latest)
 
-        /// Une tranche relue : ses lignes ajoutées, la fenêtre relue étendue, le tout remis à `onProgress`.
-        func read(_ start: UInt32, _ end: UInt32) async throws -> Bool {
-            guard let events = try await scan(groups, start: start, end: end, floor: &floor) else { return false }
+        /// Les lignes des ledgers `start...end` ajoutées à l'historique. Rend le dernier ledger lu en entier : `end`, ou
+        /// moins quand le RPC a plus d'événements qu'une lecture n'en suit ; `nil` : la tranche est sortie de sa mémoire.
+        func read(_ start: UInt32, _ end: UInt32) async throws -> UInt32? {
+            guard let (events, covered) = try await scan(groups, start: start, end: end, floor: &floor) else { return nil }
             let known = Set(state.records.map(\.hash))
             let rows = await detailingArrivals(ActivityRecord.classifyingArrivals(
                 ActivityRecord.groupingSwaps(
@@ -117,17 +118,19 @@ struct ChainActivityHistory {
                 sources: arrivalSources, drawers: Set(addresses)
             ))
             state.records = ActivityLog.merging(Self.withLedgers(state.records, from: events), rows)
-            return true
+            return covered
         }
 
-        // Ce qui s'est passé depuis la dernière lecture, dans l'ordre (en général une seule tranche).
+        // Ce qui s'est passé depuis la dernière lecture, dans l'ordre (en général une seule tranche), enregistré à chaque
+        // lecture : une pluie de transferts se lit par morceaux, sans jamais arrêter la lecture des ledgers suivants.
         var start = coverage.toLedger + 1
         while start <= latest {
             let end = min(latest, start + Self.chunkLedgers - 1)
-            if try await read(start, end) { coverage.toLedger = end }
+            let covered = try await read(start, end)
+            if let covered { coverage.toLedger = covered }
             state.coverage = coverage
             try onProgress(state)
-            start = end + 1
+            start = (covered ?? end) + 1
         }
         // Puis le reste de la fenêtre, du plus récent au plus ancien (première lecture, ou lecture interrompue). Une fois la
         // tranche la plus récente lue, l'historique est à jour : une panne sur les jours plus anciens n'est pas un échec de
@@ -135,28 +138,37 @@ struct ChainActivityHistory {
         while coverage.fromLedger > floor {
             let end = coverage.fromLedger - 1
             let start = max(floor, end >= Self.chunkLedgers ? end - Self.chunkLedgers + 1 : floor)
-            let found: Bool
-            do { found = try await read(start, end) } catch _ where coverage.fromLedger <= latest { break }
-            if found { coverage.fromLedger = max(floor, start) } else { coverage.fromLedger = floor }
+            // Lue jusqu'au bout avant de compter, pour que la fenêtre relue reste d'un seul tenant.
+            var next: UInt32? = start
+            do {
+                while let from = next, from <= end { next = try await read(from, end).map { $0 + 1 } }
+            } catch _ where coverage.fromLedger <= latest { break }
+            coverage.fromLedger = next == nil ? floor : max(floor, start)
             state.coverage = coverage
             try onProgress(state)
         }
         return state
     }
 
-    /// Événements d'une tranche, pour tous les groupes de filtres. `nil` : la tranche est entièrement sortie de la mémoire
-    /// du RPC. Si le RPC répond que le début est trop ancien, on repart du plus ancien ledger qu'il garde, comme le
-    /// terminal (« Retention window moved past our start »).
-    private func scan(_ groups: [[EventFilter]], start: UInt32, end: UInt32, floor: inout UInt32) async throws -> [SorobanClient.ContractEvent]? {
+    /// Événements d'une tranche, pour tous les groupes de filtres, jusqu'au dernier ledger que chaque groupe a lu en entier.
+    /// `nil` : la tranche est entièrement sortie de la mémoire du RPC. Si le RPC répond que le début est trop ancien, on
+    /// repart du plus ancien ledger qu'il garde, comme le terminal (« Retention window moved past our start »).
+    private func scan(
+        _ groups: [[EventFilter]], start: UInt32, end: UInt32, floor: inout UInt32
+    ) async throws -> (events: [SorobanClient.ContractEvent], covered: UInt32)? {
         var from = max(start, floor)
         var events: [SorobanClient.ContractEvent] = []
+        var covered = end
         for group in groups {
             var attempt = 0
             while true {
                 guard from <= end else { return nil }
                 do {
-                    let range = try await source.contractEvents(filters: group, startLedger: from, endLedger: end, pageLimit: Self.pageLimit)
+                    let range = try await source.contractEvents(
+                        filters: group, startLedger: from, endLedger: end, pageLimit: Self.pageLimit, partial: true
+                    )
                     events += range.events
+                    covered = min(covered, range.covered)
                     break
                 } catch {
                     if let oldest = Self.oldestRetainedLedger(in: error), from <= oldest {
@@ -170,7 +182,7 @@ struct ChainActivityHistory {
                 }
             }
         }
-        return events.sorted { ($0.ledger, $0.id) < ($1.ledger, $1.id) }
+        return (events.filter { $0.ledger <= covered }.sorted { ($0.ledger, $0.id) < ($1.ledger, $1.id) }, covered)
     }
 
     // MARK: Requête

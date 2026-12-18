@@ -19,7 +19,9 @@ struct ActivityArrivalTests {
         let arguments: [SCValXDR]?
         init(arguments: [SCValXDR]?) { self.arguments = arguments }
         func latestLedger() async throws -> UInt32 { 0 }
-        func contractEvents(filters: [EventFilter], startLedger: UInt32, endLedger: UInt32, pageLimit: Int) async throws -> ChimpDAO.SorobanClient.EventRange {
+        func contractEvents(
+            filters: [EventFilter], startLedger: UInt32, endLedger: UInt32, pageLimit: Int, partial: Bool
+        ) async throws -> ChimpDAO.SorobanClient.EventRange {
             throw StellarError.rpc("unused")
         }
         func invocationArguments(_ hash: String) async throws -> [SCValXDR]? { arguments }
