@@ -259,7 +259,7 @@ struct ActivityViewModelTests {
             let receipt = try #require(model.receipt(for: record, locale: Self.us))
             #expect(receipt.number == "N° 4935984")
             #expect(receipt.lines.map(\.id) == ["to", "from", "amount", "status"])
-            #expect(receipt.lines[0].value == .text("GCQF…GXPO"))
+            #expect(receipt.lines[0].value == .text(SendReviewView.grouped(Self.maya)), "L'adresse en entier, comme à la vérification")
             #expect(receipt.lines[1].value == .drawer("Jungle's wallet", swatch: .card(.jungle)))
             #expect(receipt.lines[2].value == .text("25.00 USDC"))
             #expect(receipt.lines[3].value == .positive("Confirmed"))
@@ -315,6 +315,7 @@ struct ActivityViewModelTests {
             // Montant reçu : FROM puis TO (Main), pas de frais (pas envoyé par ce téléphone), « Send back ».
             let receipt = try #require(model.receipt(for: Self.transfer("r", Self.maya, Self.main, "XLM", "1757.5", Self.at(0, 9)), locale: Self.us))
             #expect(receipt.lines.map(\.id) == ["from", "to", "amount", "status"])
+            #expect(receipt.lines[0].value == .text(SendReviewView.grouped(Self.maya)), "Revue de sécurité H6-b : l'expéditeur en entier, à côté de « Copy »")
             #expect(receipt.lines[1].value == .drawer("Main account", swatch: .main))
             #expect(receipt.lines[2].value == .text("1,757.5 XLM"))
             #expect(receipt.total == "+1,757.5 XLM")

@@ -483,7 +483,9 @@ final class ActivityViewModel {
             if let drawer = drawers.first(where: { $0.address == address }) {
                 return .drawer(drawer.title, swatch: drawer.isMain ? .main : .card(drawer.color ?? .jungle))
             }
-            return .text(StellarAddressParser.short(address))
+            // Revue de sécurité H6-b : l'autre partie en entier, par groupes de 4 comme à la vérification d'un envoi, à côté
+            // de « Copy » : une adresse taillée pour ressembler à un contact (mêmes 4 premiers et derniers caractères) se voit.
+            return .text(SendReviewView.grouped(address))
         }
         func card(_ key: String?) -> ActivityReceipt.Line.Value {
             let name = key.flatMap { source.cardName(key: $0) } ?? String(localized: "A new card")
