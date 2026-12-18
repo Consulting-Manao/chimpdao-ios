@@ -239,12 +239,14 @@ struct AddCardTests {
         model.cardName = "Leaf"
         model.continueFromCard()
         #expect(model.newCardMustSign && model.confirmLeadsToPIN)
+        let steps = model.progressScreens
         model.openTapSheet()
         #expect(model.screen == .pin)
         model.pinCompleted("1234")
         model.pinCompleted("1234")
         await model.scanNewCardToSign()
         #expect(signer.newPINs == ["1234"] && signer.calls.last?.expectedKey == k1)
+        #expect(model.progressScreens == steps, "« Step 4 of 5 » ne devient pas « 4 of 4 » une fois le PIN donné")
         model.acknowledgeUnlockCode()
         model.startMemberStep()
         model.memberPINEntered("4321")

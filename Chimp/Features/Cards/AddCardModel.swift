@@ -628,7 +628,7 @@ final class AddCardModel: FirstNameEditing, CardNaming, CardPINChoosing {
     /// 2026-10-01 : on ne savait pas où on en était). Avant la lecture de la nouvelle carte, on compte l'étape du PIN
     /// (Infineon) ; une DUOX, sans PIN, en a une de moins.
     var progressScreens: [Screen] {
-        let needsPIN = newCard == nil || (pinMode != .none && newCardMustSign)
+        let needsPIN = newCard == nil || pinWasSet || (pinMode != .none && newCardMustSign)
         let start: [Screen] = isJoining ? [.firstName, .nameCard, .findAccount, .confirm] : [.tapNew, .nameCard, .confirm]
         let pin: [Screen] = needsPIN ? [.pin] : []
         return start + pin + [.member]
