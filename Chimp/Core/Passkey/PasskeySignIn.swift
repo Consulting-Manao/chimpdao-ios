@@ -17,15 +17,15 @@ enum PasskeySignInError: Error, Equatable, LocalizedError {
     case notOurPasskey
     /// La poignée ne nomme pas une adresse de contrat lisible.
     case handleNamesNoAccount
-    /// Le compte n'existe pas ou ne liste pas cette passkey, et son compte de frais ne tient rien : une création ou un
-    /// ajout interrompu, à finir depuis sa note (§5.9, point 4), ou une passkey retirée.
+    /// Le compte ne liste pas cette passkey, et son compte de frais ne tient rien : un ajout interrompu, à finir depuis sa
+    /// note (§5.9, point 4), ou une passkey retirée.
     case notOnThatAccount(account: String)
     /// Le contrat nommé ne tourne pas sur un code ChimpDAO : sa liste de passkeys ne prouve rien, rien n'est ouvert.
     case unrecognisedAccount(account: String)
     /// Le code du compte n'a pas pu être lu : rien n'est ouvert, on peut réessayer.
     case accountUnchecked
-    /// La chaîne ne montre pas le compte, mais son compte de frais a déjà payé : le compte est né, et il est peut-être
-    /// archivé. Rien n'est ouvert, et la fermeture du compte de frais n'est pas proposée.
+    /// La chaîne ne montre pas le compte : une création interrompue, à finir depuis sa note, ou un compte archivé, qu'elle
+    /// n'en distingue pas. Rien n'est ouvert, et un compte de frais qui a déjà payé n'est jamais à fermer.
     case accountNotShown(account: String)
 
     var errorDescription: String? {
@@ -41,7 +41,7 @@ enum PasskeySignInError: Error, Equatable, LocalizedError {
         case .accountUnchecked:
             "Couldn't check the account this passkey opens. Nothing was opened. Check your connection and try again."
         case .accountNotShown(let account):
-            "Couldn't read the account this passkey opens (\(account)), though its fee account has already paid on the network. It may be archived after a long time without use. Nothing was opened or moved."
+            "The network doesn't show the account this passkey opens (\(account)). Its creation may not be finished, or it may be archived after a long time without use. Nothing was opened or moved."
         }
     }
 }
@@ -108,7 +108,7 @@ struct PasskeySignIn {
                 guard deployed || state.sequence & 0xFFFF_FFFF == 0 else { throw PasskeySignInError.accountNotShown(account: account) }
                 return .strandedFees(account: account, credential: assertion.credentialID, fee: fee, state: state)
             }
-            throw PasskeySignInError.notOnThatAccount(account: account)
+            throw deployed ? PasskeySignInError.notOnThatAccount(account: account) : .accountNotShown(account: account)
         }
         // Un compte de frais déjà connu ici reste celui qui paie : celui d'une autre passkey serait vide.
         if let prf = assertion.prfOutput, fees.knownAddress(for: account) == nil {

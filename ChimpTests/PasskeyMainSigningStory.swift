@@ -237,7 +237,7 @@ struct PasskeyMainSigningStory {
 
     /// Revue de sécurité H4-b : un compte archivé manque à la chaîne comme un compte jamais né. Le compte de frais tranche :
     /// tant qu'il n'a rien envoyé, le compte n'est pas né et sa fermeture est proposée ; dès qu'il a payé, plus jamais.
-    @Test("Connexion par passkey à un compte que la chaîne ne montre pas : sa fermeture est proposée tant que son compte de frais n'a rien envoyé ; après une transaction, rien n'est ouvert ni proposé")
+    @Test("Connexion par passkey à un compte que la chaîne ne montre pas : sa fermeture est proposée tant que son compte de frais, financé, n'a rien envoyé ; jamais financé ou après une transaction, rien n'est ouvert ni proposé")
     func aFeeAccountThatHasPaidIsNeverOfferedForClosing() async throws {
         let config = ChimpNetworkConfig.testnet
         let client = SorobanClient(config: config)
@@ -245,10 +245,11 @@ struct PasskeyMainSigningStory {
         let birth = PasskeyAccountBirth.live(session: AppSession(store: InMemoryLocalWalletStore(), config: config), authenticator: authenticator)
         let (note, fee, _) = try await birth.feePasskey()
         defer { FeeKeyVault.shared.forget(note.account) }
-        try await TestnetFees.friendbot(fee.address)
         let signIn = PasskeySignIn(
             accounts: ChimpAccountClient(client: client, config: config), client: client, config: config, authenticator: authenticator
         )
+        await #expect(throws: PasskeySignInError.accountNotShown(account: note.account)) { try await signIn.run() }
+        try await TestnetFees.friendbot(fee.address)
         guard case .strandedFees(let account, _, _, let opened) = try await signIn.run() else { Issue.record("closing not offered"); return }
         #expect(account == note.account)
 
