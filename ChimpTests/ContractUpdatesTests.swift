@@ -3,61 +3,70 @@ import Testing
 import stellarsdk
 @testable import ChimpDAO
 
-/// Mises à jour du code des contrats, étape 1 (lecture) : portage des cas de
-/// `updates.test.ts` et `fleet.test.ts` du terminal, mêmes valeurs.
+/// Mises à jour du code des contrats, étape 1 (lecture) : le jugement d'un contrat contre le code livré avec l'app, et le
+/// décodage de `fleet()` (cas de `fleet.test.ts` du terminal, mêmes valeurs).
 struct ContractUpdatesTests {
-    // Trois versions publiées, de la plus ancienne à la plus récente, tête en dernier : la forme que rend `fleet()`.
+    // Trois versions publiées, de la plus ancienne à la plus récente ; une quatrième, publiée après l'app.
     static let r1 = String(repeating: "11", count: 32)
     static let r2 = String(repeating: "22", count: 32)
     static let r3 = String(repeating: "33", count: 32)
+    static let r4 = String(repeating: "44", count: 32)
     static let stranger = String(repeating: "99", count: 32)
 
-    let published = FleetTarget(head: r3, history: [r1, r2, r3])
+    let published = PublishedCode(head: r3, history: [r1, r2, r3])
+    let chain = FleetTarget(head: r3, history: [r1, r2, r3])
     let fleetRef = ContractExecutable.fleet(owner: "CFACTORY", tag: "pocket")
 
     // MARK: updateStatus
 
-    @Test("Ce que la flotte propose : à jour sur la tête, la tête depuis une ou deux versions de retard, jamais un hash inconnu ; managed, unknown, sans wasm ; casse et 0x ignorés")
+    @Test("Ce que l'app propose : à jour sur la tête livrée, la tête livrée depuis une ou deux versions de retard, jamais un hash inconnu ; managed, sans wasm ; casse et 0x ignorés")
     func updateStatus() {
-        let none = FleetTarget(head: nil, history: [])
-        let rows: [(String, FleetTarget, ContractExecutable, UpdateStatus)] = [
-            ("à jour", published, .wasm(hash: Self.r3), .upToDate(hash: Self.r3)),
-            ("une version de retard", published, .wasm(hash: Self.r2), .available(from: Self.r2, to: Self.r3)),
-            ("deux versions de retard : la tête, pas la suivante", published, .wasm(hash: Self.r1), .available(from: Self.r1, to: Self.r3)),
-            ("hash jamais publié par la flotte", published, .wasm(hash: Self.stranger), .custom(hash: Self.stranger)),
-            ("suit la flotte", published, fleetRef, .managed),
-            ("suit la flotte, rien de publié", none, fleetRef, .managed),
-            ("rien de publié : unknown, pas en retard", none, .wasm(hash: Self.r1), .unknown),
-            ("contrat sans wasm", published, .asset, .custom(hash: nil)),
-            ("casse ignorée", published, .wasm(hash: Self.r3.uppercased()), .upToDate(hash: Self.r3)),
-            ("préfixe 0x ignoré", published, .wasm(hash: "0x" + Self.r2), .available(from: Self.r2, to: Self.r3)),
+        let rows: [(String, ContractExecutable, UpdateStatus)] = [
+            ("à jour", .wasm(hash: Self.r3), .upToDate(hash: Self.r3)),
+            ("une version de retard", .wasm(hash: Self.r2), .available(from: Self.r2, to: Self.r3)),
+            ("deux versions de retard : la tête, pas la suivante", .wasm(hash: Self.r1), .available(from: Self.r1, to: Self.r3)),
+            ("hash jamais publié", .wasm(hash: Self.stranger), .custom(hash: Self.stranger)),
+            ("suit la flotte", fleetRef, .managed),
+            ("contrat sans wasm", .asset, .custom(hash: nil)),
+            ("casse ignorée", .wasm(hash: Self.r3.uppercased()), .upToDate(hash: Self.r3)),
+            ("préfixe 0x ignoré", .wasm(hash: "0x" + Self.r2), .available(from: Self.r2, to: Self.r3)),
         ]
-        for (label, target, current, expected) in rows {
-            #expect(ContractUpdates.status(target: target, current: current) == expected, Comment(rawValue: label))
+        for (label, current, expected) in rows {
+            #expect(ContractUpdates.status(published: published, chain: chain, current: current) == expected, Comment(rawValue: label))
         }
         #expect(ContractUpdates.normHash("0xABCD") == "abcd")
     }
 
-    @Test("Retour en arrière publié [R1, R2, R3, R2] : R2 est la cible, R3 est en retard")
+    /// Revue de sécurité F-98949d6da3 : la cible ne vient jamais de la flotte lue. Une chaîne (ou un RPC qui ment) qui
+    /// nomme une autre tête que celle livrée, ou aucune, retient la proposition : `appOutdated`, jamais `available` vers
+    /// sa tête. Une version que seule la chaîne publie est en avance sur l'app, pas « custom ».
+    @Test("La flotte lue ne choisit jamais la cible : une autre tête, la sienne, un retour en arrière ou aucune tête retiennent la proposition ; une version publiée après l'app attend l'app")
+    func theChainNeverPicksTheTarget() {
+        let rows: [(String, FleetTarget, ContractExecutable, UpdateStatus)] = [
+            ("tête publiée après l'app", FleetTarget(head: Self.r4, history: [Self.r1, Self.r2, Self.r3, Self.r4]), .wasm(hash: Self.r2), .appOutdated(hash: Self.r2)),
+            ("tête d'un RPC qui ment", FleetTarget(head: Self.stranger, history: [Self.r1, Self.stranger]), .wasm(hash: Self.r1), .appOutdated(hash: Self.r1)),
+            ("retour en arrière de la chaîne", FleetTarget(head: Self.r2, history: [Self.r1, Self.r3, Self.r2]), .wasm(hash: Self.r1), .appOutdated(hash: Self.r1)),
+            ("aucune tête", FleetTarget(head: nil, history: []), .wasm(hash: Self.r2), .appOutdated(hash: Self.r2)),
+            ("code publié après l'app", FleetTarget(head: Self.r4, history: [Self.r3, Self.r4]), .wasm(hash: Self.r4), .appOutdated(hash: Self.r4)),
+            ("à jour pour l'app, même si la chaîne a avancé", FleetTarget(head: Self.r4, history: [Self.r3, Self.r4]), .wasm(hash: Self.r3), .upToDate(hash: Self.r3)),
+        ]
+        for (label, chain, current, expected) in rows {
+            #expect(ContractUpdates.status(published: published, chain: chain, current: current) == expected, Comment(rawValue: label))
+        }
+    }
+
+    /// Un hash épinglé de nouveau passe en fin d'historique, sur le factory (UPGRADES.md) comme dans les enregistrements.
+    @Test("Retour en arrière livré (R3 remplacé par R2, historique [R1, R3, R2]) : R2 est la cible, R3 est en retard")
     func rolledBack() {
-        let rolledBack = FleetTarget(head: Self.r2, history: [Self.r1, Self.r2, Self.r3, Self.r2])
+        let rolledBack = PublishedCode(head: Self.r2, history: [Self.r1, Self.r3, Self.r2])
+        let chain = FleetTarget(head: Self.r2, history: [Self.r1, Self.r3, Self.r2])
         let rows: [(ContractExecutable, UpdateStatus)] = [
             (.wasm(hash: Self.r3), .available(from: Self.r3, to: Self.r2)),
             (.wasm(hash: Self.r2), .upToDate(hash: Self.r2)),
         ]
         for (current, expected) in rows {
-            #expect(ContractUpdates.status(target: rolledBack, current: current) == expected)
+            #expect(ContractUpdates.status(published: rolledBack, chain: chain, current: current) == expected)
         }
-    }
-
-    // MARK: birthRecognised
-
-    @Test("Naissance d'un compte : la tête et ce qu'elle a remplacé, jamais un wasm inconnu")
-    func birth() {
-        #expect(ContractUpdates.birthRecognised(target: published, hash: Self.r3))
-        #expect(ContractUpdates.birthRecognised(target: published, hash: Self.r1))
-        #expect(!ContractUpdates.birthRecognised(target: published, hash: Self.stranger))
-        #expect(ContractUpdates.birthRecognised(target: FleetTarget(head: nil, history: []), hash: Self.stranger))
     }
 
     // MARK: decodeFleetView

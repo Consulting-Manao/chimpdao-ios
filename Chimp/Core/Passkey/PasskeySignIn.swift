@@ -127,12 +127,12 @@ struct PasskeySignIn {
 
 /// La barrière réseau de la création par passkey.
 ///
-/// Un compte à passkey ne peut naître que sur un code que la flotte publie (§5.8). Là où elle ne
-/// publie aucune tête de compte, il n'y a rien à proposer : le lien reste caché, plutôt que montré
-/// puis refusé.
+/// Un compte ne naît que sur la tête du code livré avec l'app, quand la chaîne nomme la même (§5.8,
+/// `PasskeyAccountBirth.birthWasmHash`). Sinon il n'y a rien à proposer : le lien reste caché, plutôt
+/// que montré puis refusé.
 enum PasskeyAvailability {
-    /// La flotte publie-t-elle un code de compte sur lequel faire naître ? La vraie barrière.
-    static func canCreate(fleet: Fleet) -> Bool {
-        (try? PasskeyAccountBirth.birthWasmHash(fleet: fleet)) != nil
+    /// Une naissance serait-elle permise ? La vraie barrière.
+    static func canCreate(fleet: Fleet, published: PublishedCode) -> Bool {
+        (try? PasskeyAccountBirth.birthWasmHash(chain: fleet.account, published: published)) != nil
     }
 }

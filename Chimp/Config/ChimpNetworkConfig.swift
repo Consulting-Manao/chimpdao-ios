@@ -1,8 +1,9 @@
 import Foundation
 import stellarsdk
 
-/// Réseaux, contrats et URLs de ChimpDAO. **Seul endroit** où ces valeurs sont écrites. Les identifiants des contrats
-/// viennent de `chimpdao-contracts/.config/stellar/`.
+/// Réseaux, contrats et URLs de ChimpDAO. **Seul endroit** où ces valeurs sont écrites, hors le code publié, généré à côté
+/// (`PublishedCode.swift`). Les identifiants des contrats viennent de `chimpdao-contracts/.config/stellar/`, et
+/// `NetworkConfigTests` les compare à ces enregistrements.
 struct ChimpNetworkConfig: Equatable, Sendable {
     let network: StellarNetwork
     let passphrase: String
@@ -47,6 +48,19 @@ struct ChimpNetworkConfig: Equatable, Sendable {
         /// Admin des contrats (`chimpdao-contracts/.config/stellar/`).
         /// Sert seulement à avertir si la clé saisie dans le mode admin n'est pas celle-ci.
         let admin: String
+        /// Le code publié du wallet d'une carte et du Main account (`PublishedCode.swift`, recopié des enregistrements
+        /// de `chimpdao-contracts` par `scripts/sync-published-code.sh`). Revue de sécurité F-98949d6da3 et F-34b2d37c84 :
+        /// tout hash que l'app fait signer ou sur lequel elle fait naître un compte vient d'ici, jamais d'une réponse
+        /// du RPC.
+        let pocketCode: PublishedCode
+        let accountCode: PublishedCode
+
+        func code(_ component: ContractComponent) -> PublishedCode {
+            switch component {
+            case .pocket: pocketCode
+            case .account: accountCode
+            }
+        }
     }
 
     /// Boutique des cartes (« Buy a card » du Wallet). Même adresse quel que soit le réseau : c'est le
@@ -90,7 +104,9 @@ struct ChimpNetworkConfig: Equatable, Sendable {
             collection: "CDGFNWFN7ZKU4XDPNXOGDQ4JZ7SZCMXLL3PYFESOCCA2L5DM3ZBCPEKC",
             nfcNft: "CAHOJMBLANFG7YQGCY4BRWSQ5N5Q5FVM5D3WA4S5ZON3QSNP2OJDRJPT",
             router: "CAOL3K7VQTDZELQMKTAJB3WUQGL5JLXJKZ2Y44F77NH4CZNLW5I755XI",
-            admin: "GBLWPGXVH47YGMODIUHZJ7FETRISFU3TB7JGADTRIMU36OLWJ7PYEZ6M"
+            admin: "GBLWPGXVH47YGMODIUHZJ7FETRISFU3TB7JGADTRIMU36OLWJ7PYEZ6M",
+            pocketCode: .testnetPocket,
+            accountCode: .testnetAccount
         ),
         legacyDeployer: "GDZE7UWGO3PS6R6RI6F3XIJLX7WGIEFD3X4YQO4AJH4LS3KDY6LLFXG2",
         usdcIssuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
@@ -186,7 +202,9 @@ extension ChimpNetworkConfig {
             nfcNft: "CD6TCEK4DUGLZJ77YGOIVLNHTQ2HDVBULNAX7MOKPMHCPB6LKSDNMEWA",
             router: "CAQZ4SWXVCSWMXP42TGMAFVMOPWSIBI27AUL3VHEOOEIEW6L4RXX2Y7W",
             // Admin mainnet ; seulement pour l'avertissement du mode admin.
-            admin: "GAEUFBE244A4MFUCMGUPMHJ26MPHMDJSY4XX3UMKNVT4QTLSQHDPTN23"
+            admin: "GAEUFBE244A4MFUCMGUPMHJ26MPHMDJSY4XX3UMKNVT4QTLSQHDPTN23",
+            pocketCode: .mainnetPocket,
+            accountCode: .mainnetAccount
         ),
         legacyDeployer: "GATMYDU4FEPGJUGFPAE4ADAWZPDUVLNSIX5A2QJ2JC67BNQV5LPGPCLW",
         usdcIssuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",

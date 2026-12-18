@@ -42,17 +42,13 @@ struct CardLifecycleShape: AuthShape {
 
 /// Le contrat à mettre à jour et la version visée (`UpdateTarget`).
 struct UpdateTarget: Equatable, Sendable {
-    enum Kind: Equatable, Sendable {
-        /// Le Main account : n'importe quelle carte du compte signe.
-        case account
-        /// Le wallet d'une carte (`Manual`) : seulement cette carte signe.
-        case pocket
-    }
-
-    let kind: Kind
+    /// Le Main account (n'importe quelle carte ou passkey du compte signe), ou le wallet d'une carte `Manual` (seulement
+    /// cette carte signe).
+    let kind: ContractComponent
     let address: String
-    /// La version à faire tourner, hexadécimal minuscule. Pour un changement de politique, la tête de la flotte, que le
-    /// contrat fait déjà tourner : c'est la seule condition pour proposer le choix.
+    /// La version à faire tourner, hexadécimal minuscule : la tête du code livré avec l'app, relue avant toute signature
+    /// (`UpdateRun.preflight`). Pour un changement de politique, cette même tête, que le contrat fait déjà tourner : c'est
+    /// la seule condition pour proposer le choix.
     let wasmHash: String
     /// Un changement de politique plutôt que de code (CLIENT-INTEGRATION §6.8) : `Managed` (`true`) ou `Manual` (`false`).
     /// `set_upgrade_policy` signé, puis `apply_upgrade_policy`, que n'importe qui peut appeler.
@@ -76,6 +72,9 @@ enum UpdateError: Error, Equatable, LocalizedError {
     case wasmArchived(hash: String)
     /// Le compte demande à un autre factory que celui de ChimpDAO ce qu'il doit installer : rien n'est signé.
     case unexpectedFactory(found: String, expected: String)
+    /// Relue juste avant la vérification, la mise à jour n'est plus proposée vers cette version (la chaîne a changé de
+    /// tête depuis cette version de l'app, ou le contrat de code) : rien n'est signé.
+    case notOffered
     /// Envoyée, mais le contrat ne fait pas encore tourner la version (`update-unverified`).
     case unverified(hash: String, transactionHash: String?)
     /// Le choix est enregistré, mais le code ne le suit pas encore : « Check again » finit sans signature.
@@ -90,6 +89,7 @@ enum UpdateError: Error, Equatable, LocalizedError {
         case .wasmMissing: "The new version isn't on the network yet. Nothing was signed."
         case .wasmArchived: "The new version is asleep on the network and must be woken up by ChimpDAO first. Nothing was signed."
         case .unexpectedFactory: "This account takes its updates from an unknown source. For your safety, nothing was signed."
+        case .notOffered: "This version of the app no longer offers this update. Update the app, or try again later. Nothing was signed."
         case .unverified: "The update was sent, but the account doesn't run the new version yet."
         case .policyUnverified: "Your choice was saved, but it hasn't taken effect yet."
         case .applyOwed: "Your card's wallet runs the new version, but one last step didn't go through. Check again to finish it, no card needed."
@@ -102,6 +102,8 @@ protocol UpdateChainReading {
     /// Le code que le contrat fait tourner, lu **sur la chaîne**, jamais dans un cache.
     func executable(of address: String) async throws -> ContractExecutable
     func wasmState(_ hash: String) async throws -> WasmState
+    /// La flotte du factory, lue sur la chaîne, jamais dans un cache.
+    func fleet() async throws -> Fleet
 }
 
 /// La logique d'une mise à jour, chaque effet injecté (`update-run.ts`). L'état visé est « le hash du code = la cible » :
@@ -132,10 +134,18 @@ enum UpdateRun {
 
     /// Avant le tap (`inspectUpdate` + les refus du début de `performUpdate`) : y a-t-il quelque chose à faire, et
     /// peut-on le faire ? Une Pocket qui suit la flotte, ou une version absente ou archivée : refus, sans tap.
-    static func preflight(_ target: UpdateTarget, chain: UpdateChainReading) async throws -> Preflight {
+    ///
+    /// Revue de sécurité H5-b : la cible vient de la dernière lecture de l'écran, peut-être ancienne. Le code du contrat
+    /// et la flotte sont donc relus et jugés de nouveau contre le code livré (`published`) : la mise à jour doit toujours
+    /// être proposée, et vers cette cible, sinon rien n'est signé.
+    static func preflight(_ target: UpdateTarget, published: PublishedCode, chain: UpdateChainReading) async throws -> Preflight {
         let now = try await chain.executable(of: target.address)
         if runs(now, target.wasmHash) { return .current }
         if case .fleet = now { throw UpdateError.followsFleet }
+        let status = ContractUpdates.status(published: published, chain: try await chain.fleet().target(target.kind), current: now)
+        guard case .available(_, let to) = status, to == ContractUpdates.normHash(target.wasmHash) else {
+            throw UpdateError.notOffered
+        }
         switch try await chain.wasmState(ContractUpdates.normHash(target.wasmHash)) {
         case .live: return .needed
         case .missing: throw UpdateError.wasmMissing(hash: ContractUpdates.normHash(target.wasmHash))
@@ -236,6 +246,10 @@ struct ContractUpdateClient: UpdateChainReading {
         try await FleetClient.wasmState(hash, reader: ledger)
     }
 
+    func fleet() async throws -> Fleet {
+        try await FleetClient.readFleet(ChainFleetReader(client))
+    }
+
     /// La génération du code du compte (`accountVersion`) : le code d'avant les passkeys n'a pas `version()`, et c'est
     /// ainsi qu'il se reconnaît (un refus du contrat se lit 1).
     func accountVersion(_ account: String) async throws -> UInt32 {
@@ -322,7 +336,7 @@ struct ContractUpdateClient: UpdateChainReading {
             if try await !follows(target.address, managed: managed) { try await applyUpgradePolicy(target.address, fee: fee) }
             return .current
         }
-        let preflight = try await UpdateRun.preflight(target, chain: self)
+        let preflight = try await UpdateRun.preflight(target, published: config.contracts.code(target.kind), chain: self)
         if preflight == .current {
             try await UpdateRun.applyOwed(target, transactionHash: nil) { try await applyUpgradePolicy(target.address, fee: fee) }
         }

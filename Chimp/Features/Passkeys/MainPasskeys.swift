@@ -2,16 +2,14 @@ import Observation
 import SwiftUI
 
 /// Les passkeys du Main, sur sa page : la liste lue sur la chaîne (`passkeys()`, la seule source de vérité), et de quoi
-/// en ajouter ou en retirer une. Caché là où le réseau ne publie pas de code de compte à passkeys (le mainnet
-/// aujourd'hui). Un Main sur un code plus ancien est invité à se mettre à jour d'abord : c'est le parcours de mise à jour
-/// de Main qui le fait, pas un second.
+/// en ajouter ou en retirer une. Un Main sur un code plus ancien est invité à se mettre à jour d'abord : c'est le
+/// parcours de mise à jour de Main qui le fait, pas un second.
 @MainActor
 @Observable
 final class MainPasskeysModel {
     enum State: Equatable {
-        case hidden
         case loading
-        /// Le Main ne tourne pas encore sur la tête de la flotte, qui connaît les passkeys.
+        /// Le Main tourne sur un code plus ancien que les têtes, qui seules connaissent sûrement les passkeys.
         case needsUpdate
         case ready([PasskeySigner])
         case failed(String)
@@ -21,12 +19,16 @@ final class MainPasskeysModel {
     let account: String
     /// Sans carte, la dernière passkey ne peut pas partir (`LastSigner`).
     let hasCards: Bool
+    /// Le code de compte livré avec l'app. Rien ne se signe ici sur un hash : la tête nommée par la chaîne compte aussi,
+    /// pour un Main déjà passé sur une publication plus récente que l'app.
+    private let published: PublishedCode
     private let updates: UpdatesService
     private let service: PasskeyChangeService
 
-    init(account: String, hasCards: Bool, updates: UpdatesService, service: PasskeyChangeService) {
+    init(account: String, hasCards: Bool, published: PublishedCode, updates: UpdatesService, service: PasskeyChangeService) {
         self.account = account
         self.hasCards = hasCards
+        self.published = published
         self.updates = updates
         self.service = service
     }
@@ -34,11 +36,8 @@ final class MainPasskeysModel {
     func load() async {
         do {
             let (fleet, executables) = try await updates.read(addresses: [account])
-            guard PasskeyAvailability.canCreate(fleet: fleet), let head = fleet.account.head else {
-                state = .hidden
-                return
-            }
-            guard let executable = executables[account], UpdateRun.isCurrent(executable, head: head) else {
+            let heads = [published.head] + [fleet.account.head].compactMap { $0 }
+            guard let executable = executables[account], heads.contains(where: { UpdateRun.isCurrent(executable, head: $0) }) else {
                 state = .needsUpdate
                 return
             }
@@ -55,7 +54,7 @@ extension MainPasskeysModel {
     static func live(account: String, session: AppSession) -> MainPasskeysModel {
         let hasCards = !(session.wallet.account?.cards.isEmpty ?? true)
         return MainPasskeysModel(
-            account: account, hasCards: hasCards,
+            account: account, hasCards: hasCards, published: session.config.contracts.accountCode,
             updates: UpdatesModel.liveService(session.config, main: session.wallet.account?.address),
             service: PasskeyChangeModel.liveService(session)
         )
@@ -83,7 +82,6 @@ struct MainPasskeysSection: View {
     /// Sans rien à montrer ni à faire, pas même le titre.
     private var isShown: Bool {
         switch model.state {
-        case .hidden: false
         case .needsUpdate: onUpdate != nil
         case .ready, .loading, .failed: true
         }
@@ -95,8 +93,6 @@ struct MainPasskeysSection: View {
     @ViewBuilder
     private var content: some View {
         switch model.state {
-        case .hidden:
-            EmptyView()
         case .loading:
             ProgressView()
                 .frame(maxWidth: .infinity)

@@ -14,16 +14,20 @@ struct ContractUpdateRunTests {
     static let head = String(repeating: "33", count: 32)
 
     let target = UpdateTarget(kind: .account, address: account, wasmHash: head)
+    let published = PublishedCode(head: head, history: [old, head])
 
-    /// Une chaîne scriptée : les codes lus, dans l'ordre (le dernier se répète), et l'état du code de la version.
+    /// Une chaîne scriptée : les codes lus, dans l'ordre (le dernier se répète), l'état du code de la version et la tête
+    /// de compte que nomme sa flotte.
     final class FakeChain: UpdateChainReading {
         var executables: [Result<ContractExecutable, Error>]
         var wasm: WasmState
+        var accountHead: String?
         private(set) var reads = 0
 
-        init(_ executables: [Result<ContractExecutable, Error>], wasm: WasmState = .live) {
+        init(_ executables: [Result<ContractExecutable, Error>], wasm: WasmState = .live, accountHead: String? = ContractUpdateRunTests.head) {
             self.executables = executables
             self.wasm = wasm
+            self.accountHead = accountHead
         }
 
         func executable(of address: String) async throws -> ContractExecutable {
@@ -32,22 +36,37 @@ struct ContractUpdateRunTests {
         }
 
         func wasmState(_ hash: String) async throws -> WasmState { wasm }
+
+        func fleet() async throws -> Fleet {
+            Fleet(
+                epoch: 1, pocket: FleetTarget(head: nil, history: []),
+                account: FleetTarget(head: accountHead, history: [ContractUpdateRunTests.old] + [accountHead].compactMap { $0 })
+            )
+        }
     }
 
     // MARK: Avant le tap
 
-    @Test("Avant le tap : déjà sur la version, rien à signer ; plus ancienne, à faire ; suit la flotte ou code de la version absent ou archivé, refus (sinon échec après le tap)")
+    /// Revue de sécurité H5-b : la cible vient de la dernière lecture de l'écran. Juste avant la vérification, le contrat
+    /// et la flotte sont relus et jugés de nouveau contre le code livré : une chaîne qui a changé de tête, un contrat passé
+    /// sur un code jamais publié, ou une cible qui n'est pas la tête livrée, et rien n'est signé.
+    @Test("Avant le tap : déjà sur la version, rien à signer ; plus ancienne, à faire ; suit la flotte, code de la version absent ou archivé, chaîne qui a changé de tête, code jamais publié ou cible qui n'est pas la tête livrée : refus (sinon échec ou mauvaise signature après le tap)")
     func preflight() async throws {
-        let rows: [(String, FakeChain, Result<UpdateRun.Preflight, UpdateError>)] = [
-            ("déjà sur la version", FakeChain([.success(.wasm(hash: Self.head.uppercased()))]), .success(.current)),
-            ("version plus ancienne, code vivant", FakeChain([.success(.wasm(hash: Self.old))]), .success(.needed)),
-            ("suit la flotte : pas de code à lui", FakeChain([.success(.fleet(owner: Self.factory, tag: "pocket"))]), .failure(.followsFleet)),
-            ("code absent", FakeChain([.success(.wasm(hash: Self.old))], wasm: .missing), .failure(.wasmMissing(hash: Self.head))),
-            ("code archivé", FakeChain([.success(.wasm(hash: Self.old))], wasm: .archived), .failure(.wasmArchived(hash: Self.head))),
+        let stranger = String(repeating: "99", count: 32)
+        let rows: [(String, UpdateTarget, FakeChain, Result<UpdateRun.Preflight, UpdateError>)] = [
+            ("déjà sur la version", target, FakeChain([.success(.wasm(hash: Self.head.uppercased()))]), .success(.current)),
+            ("version plus ancienne, code vivant", target, FakeChain([.success(.wasm(hash: Self.old))]), .success(.needed)),
+            ("suit la flotte : pas de code à lui", target, FakeChain([.success(.fleet(owner: Self.factory, tag: "pocket"))]), .failure(.followsFleet)),
+            ("code absent", target, FakeChain([.success(.wasm(hash: Self.old))], wasm: .missing), .failure(.wasmMissing(hash: Self.head))),
+            ("code archivé", target, FakeChain([.success(.wasm(hash: Self.old))], wasm: .archived), .failure(.wasmArchived(hash: Self.head))),
+            ("la chaîne nomme une autre tête", target, FakeChain([.success(.wasm(hash: Self.old))], accountHead: stranger), .failure(.notOffered)),
+            ("la chaîne ne nomme aucune tête", target, FakeChain([.success(.wasm(hash: Self.old))], accountHead: nil), .failure(.notOffered)),
+            ("contrat passé sur un code jamais publié", target, FakeChain([.success(.wasm(hash: stranger))]), .failure(.notOffered)),
+            ("cible qui n'est pas la tête livrée", UpdateTarget(kind: .account, address: Self.account, wasmHash: stranger), FakeChain([.success(.wasm(hash: Self.old))]), .failure(.notOffered)),
         ]
-        for (label, chain, expected) in rows {
+        for (label, target, chain, expected) in rows {
             let got: Result<UpdateRun.Preflight, UpdateError>
-            do { got = .success(try await UpdateRun.preflight(target, chain: chain)) } catch let error as UpdateError { got = .failure(error) }
+            do { got = .success(try await UpdateRun.preflight(target, published: published, chain: chain)) } catch let error as UpdateError { got = .failure(error) }
             #expect(got == expected, Comment(rawValue: label))
         }
     }
@@ -110,7 +129,7 @@ struct ContractUpdateRunTests {
 
     // MARK: Routes
 
-    static func calls(_ route: PreparedUpdate.Route, kind: UpdateTarget.Kind = .account) throws -> (root: ContractCall, legs: [ContractCall]?) {
+    static func calls(_ route: PreparedUpdate.Route, kind: ContractComponent = .account) throws -> (root: ContractCall, legs: [ContractCall]?) {
         let address = kind == .pocket ? pocket : account
         return try ContractUpdateClient.calls(
             for: route, target: UpdateTarget(kind: kind, address: address, wasmHash: head), factory: factory, router: router

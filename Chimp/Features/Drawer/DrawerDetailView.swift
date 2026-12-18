@@ -322,7 +322,7 @@ struct DrawerDetailView: View {
     private func openRemoval(_ mode: RemoveCardModel.Mode) {
         guard case .card(let key) = model.selection else { return }
         let noPasskey = switch passkeys?.state {
-        case .hidden, .needsUpdate, .ready([]): true
+        case .needsUpdate, .ready([]): true
         default: false
         }
         if model.cardCount <= 1, noPasskey {

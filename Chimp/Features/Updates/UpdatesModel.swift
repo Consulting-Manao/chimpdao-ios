@@ -15,7 +15,7 @@ final class UpdatesModel {
         let address: String
         /// `nil` : pas encore lu, ou contrat absent (archivé, jamais déployé).
         var status: UpdateStatus?
-        /// La tête de la flotte pour ce contrat.
+        /// La tête du code livré avec l'app pour ce contrat, une fois la ligne lue.
         var head: String?
         /// Le wallet d'une carte, à jour, doit encore son `apply_upgrade_policy` (CLIENT-INTEGRATION §6.7) : « Check again »
         /// le paie, sans carte. `nil` : pas lu (`readOwedApply`), ou lecture ratée.
@@ -25,10 +25,13 @@ final class UpdatesModel {
 
         var isAccount: Bool { subject == .account }
 
-        /// La mise à jour à faire, seulement pour une ligne « Update ready » : la cible est toujours la tête de la flotte.
+        /// Le code qui juge ce contrat : `account` pour le Main, `pocket` pour le wallet d'une carte.
+        var component: ContractComponent { isAccount ? .account : .pocket }
+
+        /// La mise à jour à faire, seulement pour une ligne « Update ready » : la cible est toujours la tête du code livré.
         var target: UpdateTarget? {
             guard case .available(_, let to) = status else { return nil }
-            return UpdateTarget(kind: isAccount ? .account : .pocket, address: address, wasmHash: to)
+            return UpdateTarget(kind: component, address: address, wasmHash: to)
         }
 
         var isManaged: Bool { status == .managed }
@@ -36,10 +39,9 @@ final class UpdatesModel {
         /// Passer à l'autre politique (`Managed` ⇄ `Manual`). Proposé seulement à un contrat qui fait tourner la tête ou la
         /// suit : un code plus ancien n'a pas forcément `set_upgrade_policy`, et le choix vient avec la mise à jour.
         var policyTarget: UpdateTarget? {
-            let kind: UpdateTarget.Kind = isAccount ? .account : .pocket
             switch status {
-            case .upToDate(let hash): return UpdateTarget(kind: kind, address: address, wasmHash: hash, managed: true)
-            case .managed: return head.map { UpdateTarget(kind: kind, address: address, wasmHash: $0, managed: false) }
+            case .upToDate(let hash): return UpdateTarget(kind: component, address: address, wasmHash: hash, managed: true)
+            case .managed: return head.map { UpdateTarget(kind: component, address: address, wasmHash: $0, managed: false) }
             default: return nil
             }
         }
@@ -54,7 +56,7 @@ final class UpdatesModel {
 
     private(set) var rows: [Row] = []
     private(set) var phase = Phase.idle
-    /// La version visée par les mises à jour en attente (tête de la flotte) : ce que la pop-up annonce.
+    /// La version visée par les mises à jour en attente (tête du code livré) : ce que la pop-up annonce.
     private(set) var pendingHead: String?
     /// « Later » : plus de pop-up jusqu'au prochain lancement de l'app.
     private var dismissedThisLaunch = false
@@ -115,7 +117,8 @@ final class UpdatesModel {
         return rows
     }
 
-    /// Relit la flotte et le code de chaque contrat. Le compte contre la cible `account`, chaque wallet contre `pocket`.
+    /// Relit la flotte et le code de chaque contrat, puis juge chacun contre le code livré avec l'app : le compte contre le
+    /// code `account`, chaque wallet contre `pocket`. La flotte lue ne fait que retenir une proposition.
     func refresh(cards: [CardBalance]) async {
         let subjects = Self.subjects(account: session.wallet.account?.address, cards: cards, saved: session.wallet.account?.cards ?? [])
         guard !subjects.isEmpty else {
@@ -133,9 +136,11 @@ final class UpdatesModel {
             guard this == reading else { return }
             rows = subjects.map { row in
                 var row = row
-                let target = fleet.target(row.isAccount ? .account : .pocket)
-                row.status = executables[row.address].map { ContractUpdates.status(target: target, current: $0) }
-                row.head = target.head
+                let published = session.config.contracts.code(row.component)
+                row.status = executables[row.address].map {
+                    ContractUpdates.status(published: published, chain: fleet.target(row.component), current: $0)
+                }
+                row.head = published.head
                 return row
             }
             pendingHead = rows.compactMap(\.target).first?.wasmHash

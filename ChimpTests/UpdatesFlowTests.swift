@@ -42,7 +42,7 @@ struct UpdatesFlowTests {
         let model = UpdatesModel(session: session(), service: MockUpdatesService(scenario: .accountUpdate, delay: .zero))
         await model.refresh(cards: cards)
         #expect(model.rows.map(\.address) == [Self.account, Self.bananaPocket, Self.leafPocket])
-        #expect(model.rows[0].status == .available(from: MockUpdatesService.oldHash, to: MockUpdatesService.headHash))
+        #expect(model.rows[0].status == .available(from: MockUpdatesService.oldHash(.account), to: MockUpdatesService.headHash(.account)))
         #expect(model.rows[1].status == .managed)
         if case .card(_, let name, let color, let number, _) = model.rows[1].subject {
             #expect(name == "Banana")
@@ -51,7 +51,7 @@ struct UpdatesFlowTests {
         } else {
             Issue.record("expected a card row")
         }
-        #expect(model.rows[0].target == UpdateTarget(kind: .account, address: Self.account, wasmHash: MockUpdatesService.headHash))
+        #expect(model.rows[0].target == UpdateTarget(kind: .account, address: Self.account, wasmHash: MockUpdatesService.headHash(.account)))
         #expect(model.rows[1].target == nil)
         #expect(model.readyCount == 1)
         #expect(model.isReady(Self.account) && !model.isReady(Self.bananaPocket), "Seule la page de Main propose la mise à jour")
@@ -84,7 +84,7 @@ struct UpdatesFlowTests {
         await model.refresh(cards: cards)
         await model.readOwedApply(Self.bananaPocket)
         await model.readOwedApply(Self.leafPocket)
-        #expect(model.rows[1].status == .upToDate(hash: MockUpdatesService.headHash))
+        #expect(model.rows[1].status == .upToDate(hash: MockUpdatesService.headHash(.pocket)))
         #expect(model.rows[1].owesApply == true)
         #expect(model.rows[2].owesApply == false, "Rien de dû : rien de proposé")
         #expect(model.readyCount == 0, "Pas une mise à jour : ni pop-up ni « Update ready »")
@@ -121,7 +121,7 @@ struct UpdatesFlowTests {
         #expect(model.shouldAnnounce)
         model.announced()
         #expect(!model.shouldAnnounce)
-        #expect(preferences.lastUpdateNotice == MockUpdatesService.headHash)
+        #expect(preferences.lastUpdateNotice == MockUpdatesService.headHash(.account))
 
         // Un autre lancement, même version : rien.
         let again = UpdatesModel(session: session(preferences: preferences), service: MockUpdatesService(scenario: .accountUpdate, delay: .zero))
@@ -217,7 +217,7 @@ struct UpdatesFlowTests {
         let service = MockUpdatesService(scenario: .wasmMissing, delay: .zero)
         let model = try #require(await flow(service))
         await model.start()
-        #expect(model.problem?.kind == .refused(.wasmMissing(hash: MockUpdatesService.headHash)))
+        #expect(model.problem?.kind == .refused(.wasmMissing(hash: MockUpdatesService.headHash(.account))))
         #expect(!model.isShowingPINSheet && !model.isShowingTapSheet)
         #expect(service.sendCount == 0)
     }

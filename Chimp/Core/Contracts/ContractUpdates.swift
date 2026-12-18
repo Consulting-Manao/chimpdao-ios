@@ -4,20 +4,30 @@ import Foundation
 /// `updates.ts` du terminal (et du type `Executable` de `read.ts`). Voir aussi
 /// `chimpdao-contracts/docs/CLIENT-INTEGRATION.md` §6.
 ///
-/// Deux faits seulement décident : le code qu'un contrat fait tourner maintenant, et ce que la « flotte » du factory dit
-/// être à jour. Le wallet d'une carte (Pocket) est jugé contre la cible `pocket`, le Main account contre la cible
-/// `account`. Qu'on demande d'abord à son détenteur (`Manual`) ou non (`Managed`) ne se décide pas ici : une Pocket qui
-/// suit la flotte se lit simplement `managed`.
+/// Deux faits décident : le code qu'un contrat fait tourner maintenant, et le code publié que l'app livre
+/// (`PublishedCode`). La « flotte » lue sur le factory ne fait que retenir une proposition quand elle nomme une
+/// autre tête. Le wallet d'une carte (Pocket) est jugé contre le code `pocket`, le Main account contre le code
+/// `account`. Qu'on demande d'abord à son détenteur (`Manual`) ou non (`Managed`) ne se décide pas ici : une Pocket
+/// qui suit la flotte se lit simplement `managed`.
 enum ContractComponent: Equatable, Sendable {
     case pocket
     case account
 }
 
-/// Une cible de la flotte. `history` : du plus ancien au plus récent, la tête **en dernier**, comme `fleet()` la rend.
-/// C'est elle qui reconnaît un contrat en retard de deux versions (`available`) et un hash jamais publié (`custom`).
+/// Une cible de la flotte telle que `fleet()` la rend : `history` du plus ancien au plus récent, la tête **en
+/// dernier**. Une réponse du RPC : elle ne décide jamais d'un hash à signer.
 struct FleetTarget: Equatable, Sendable {
     var head: String?
     var history: [String]
+}
+
+/// Le code publié d'une sorte de contrat, **livré avec l'app** (`PublishedCode.swift`) : la tête, et tout ce qu'elle a
+/// remplacé, du plus ancien au plus récent. C'est lui qui reconnaît un contrat en retard (`available`) et un hash
+/// jamais publié (`custom`). La tête est recopiée à part (`*_wasm_hash_*`) : rien ne suppose qu'elle soit la
+/// dernière de l'historique.
+struct PublishedCode: Equatable, Sendable {
+    let head: String
+    let history: [String]
 }
 
 /// La flotte telle que l'app la juge.
@@ -45,18 +55,19 @@ enum ContractExecutable: Equatable, Sendable {
     case asset
 }
 
-/// L'état d'un contrat face à sa cible.
+/// L'état d'un contrat face au code publié.
 enum UpdateStatus: Equatable, Sendable {
     /// Fait tourner la tête.
     case upToDate(hash: String)
-    /// Fait tourner une version plus ancienne publiée par la flotte ; `to` est la tête.
+    /// Fait tourner une version publiée plus ancienne ; `to` est la tête livrée avec l'app.
     case available(from: String, to: String)
     /// Suit la flotte : la prochaine publication le fait avancer tout seul.
     case managed
-    /// Code jamais publié par la flotte (ou pas de wasm du tout). Jamais proposé.
+    /// La chaîne a changé de tête depuis cette version de l'app, ou le contrat fait tourner une version publiée après
+    /// elle : rien n'est proposé avant une mise à jour de l'app.
+    case appOutdated(hash: String)
+    /// Code jamais publié (ou pas de wasm du tout). Jamais proposé.
     case custom(hash: String?)
-    /// Rien à comparer : aucune tête publiée, ou code inconnu.
-    case unknown
 }
 
 enum ContractUpdates {
@@ -66,31 +77,29 @@ enum ContractUpdates {
         return lower.hasPrefix("0x") ? String(lower.dropFirst(2)) : lower
     }
 
-    /// Juge le code actuel d'un contrat contre la cible de son composant (`updateStatus`). Dans l'ordre :
+    /// Juge le code actuel d'un contrat (`updateStatus`) contre le code **livré avec l'app** pour son composant, jamais
+    /// contre la tête qu'un RPC nomme (revue de sécurité F-98949d6da3) : la cible d'une mise à jour est toujours la tête
+    /// livrée. La flotte lue (`chain`) ne fait que retenir : si elle nomme une autre tête (une publication plus récente
+    /// que l'app, un retour en arrière), rien n'est proposé. Un RPC qui ment peut cacher une mise à jour, jamais en
+    /// choisir le code. Dans l'ordre :
     /// 1. une référence à la flotte la suit : `managed` ;
-    /// 2. aucune tête publiée : `unknown` ;
-    /// 3. fait tourner la tête : `upToDate` ;
-    /// 4. sinon, publié plus tôt (dans l'historique) : `available` ; jamais publié : `custom`, jamais proposé.
-    ///    Une mise à jour ne pointe donc jamais que vers la tête : jamais de retour en arrière.
-    static func status(target: FleetTarget, current: ContractExecutable) -> UpdateStatus {
+    /// 2. fait tourner la tête livrée : `upToDate` ;
+    /// 3. une version livrée plus ancienne : `available` vers la tête livrée si la chaîne nomme la même, sinon
+    ///    `appOutdated` ;
+    /// 4. une version que seule la chaîne publie : `appOutdated` ; jamais publiée : `custom`, jamais proposée.
+    static func status(published: PublishedCode, chain: FleetTarget, current: ContractExecutable) -> UpdateStatus {
         let hash: String
         switch current {
         case .fleet: return .managed
         case .asset: return .custom(hash: nil)
         case .wasm(let wasm): hash = normHash(wasm)
         }
-        guard let rawHead = target.head else { return .unknown }
-        let head = normHash(rawHead)
+        let head = normHash(published.head)
         if hash == head { return .upToDate(hash: hash) }
-        if target.history.contains(where: { normHash($0) == hash }) { return .available(from: hash, to: head) }
-        return .custom(hash: hash)
-    }
-
-    /// Un **nouveau** compte peut-il naître sur ce wasm (`birthRecognised`) ? Seulement si la flotte le reconnaît : la
-    /// tête ou une version qu'elle a remplacée. Aucune tête publiée : la flotte n'a pas d'avis, le choix de l'app tient.
-    static func birthRecognised(target: FleetTarget, hash: String) -> Bool {
-        guard let head = target.head else { return true }
-        let h = normHash(hash)
-        return normHash(head) == h || target.history.contains { normHash($0) == h }
+        let chainHead = chain.head.map(normHash)
+        if published.history.contains(where: { normHash($0) == hash }) {
+            return chainHead == head ? .available(from: hash, to: head) : .appOutdated(hash: hash)
+        }
+        return chainHead == hash || chain.history.contains { normHash($0) == hash } ? .appOutdated(hash: hash) : .custom(hash: hash)
     }
 }

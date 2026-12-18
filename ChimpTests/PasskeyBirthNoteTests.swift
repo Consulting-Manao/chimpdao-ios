@@ -45,30 +45,20 @@ struct PasskeyBirthNoteTests {
 
     // MARK: Le code de naissance
 
-    private func fleet(head: String?, history: [String] = []) -> Fleet {
-        Fleet(
-            epoch: 1,
-            pocket: FleetTarget(head: nil, history: []),
-            account: FleetTarget(head: head, history: history)
-        )
-    }
-
-    /// Le code du build doit être connu de la flotte (sa tête, ou une version qu'elle a remplacée mais garde en
-    /// historique : le compte pourra être mis à jour) ; inconnu, un compte né là ne pourrait jamais l'être. Sans tête
-    /// publiée, la flotte n'a pas d'avis (§5.8). La naissance se fait sur la **tête**, jamais sur une version remplacée.
-    @Test("Naissance : le code du build est la tête ou l'historique de la flotte, jamais un code que personne n'a publié ; elle se fait sur la tête")
-    func birthOnTheFleetHead() throws {
-        let hash = Self.build
-        try PasskeyAccountBirth.checkWasmRecognised(fleet: fleet(head: hash), hash: hash)
-        try PasskeyAccountBirth.checkWasmRecognised(fleet: fleet(head: "ff00", history: [hash]), hash: hash)
-        try PasskeyAccountBirth.checkWasmRecognised(fleet: fleet(head: nil), hash: hash)
-        #expect(throws: PasskeyBirthError.self) {
-            try PasskeyAccountBirth.checkWasmRecognised(fleet: fleet(head: "ff00", history: ["ee11"]), hash: hash)
-        }
-
-        #expect(try PasskeyAccountBirth.birthWasmHash(fleet: fleet(head: "4f2906b5", history: [hash])) == "4f2906b5")
-        #expect(throws: PasskeyBirthError.noAccountHead) {
-            try PasskeyAccountBirth.birthWasmHash(fleet: fleet(head: nil))
+    /// Revue de sécurité F-34b2d37c84 : le déploiement ne passe pas par le factory, rien sur la chaîne ne vérifie le hash.
+    /// Un compte naît donc sur la tête du code livré avec l'app, et seulement quand la chaîne nomme la même tête : un RPC
+    /// qui en nomme une autre (la sienne, une version remplacée, aucune) empêche la naissance, sans jamais en choisir le
+    /// code (§5.8).
+    @Test("Naissance : sur la tête du code livré quand la chaîne la nomme aussi ; une autre tête, une version remplacée ou aucune tête : refus, jamais leur code")
+    func birthOnThePublishedHead() throws {
+        let replaced = "4f2906b5382325f34a3b3f3f42cf478f939fe8090aee089d2f8c94594f833385"
+        let published = PublishedCode(head: Self.build, history: [replaced, Self.build])
+        let chain = { (head: String?) in FleetTarget(head: head, history: [replaced, Self.build]) }
+        #expect(try PasskeyAccountBirth.birthWasmHash(chain: chain("0x" + Self.build.uppercased()), published: published) == Self.build)
+        for head in [String(repeating: "66", count: 32), replaced, nil] {
+            #expect(throws: PasskeyBirthError.wasmNotRecognised(Self.build), Comment(rawValue: head ?? "aucune tête")) {
+                try PasskeyAccountBirth.birthWasmHash(chain: chain(head), published: published)
+            }
         }
     }
 

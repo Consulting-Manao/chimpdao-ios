@@ -319,10 +319,11 @@ struct PasskeyMainSigningStory {
     /// Un Main né comme le faisait l'app publiée : une passkey, déployé par un payeur (le compte de frais des histoires)
     /// que ce téléphone ne connaît pas.
     private func legacyMain(_ passkey: PasskeySigner, accounts: ChimpAccountClient, client: ChimpDAO.SorobanClient) async throws -> String {
-        let fleet = try await FleetClient.readFleet(ChainFleetReader(client))
+        let wasmHash = try PasskeyAccountBirth.birthWasmHash(
+            chain: try await FleetClient.readFleet(ChainFleetReader(client)).account, published: ChimpNetworkConfig.testnet.contracts.accountCode
+        )
         return try await accounts.ensureAccount(
-            passkeys: [passkey], salt: SorobanAuth.randomBytes(count: 32),
-            wasmHash: try PasskeyAccountBirth.birthWasmHash(fleet: fleet), fee: try await TestnetFees.account()
+            passkeys: [passkey], salt: SorobanAuth.randomBytes(count: 32), wasmHash: wasmHash, fee: try await TestnetFees.account()
         ).address
     }
 

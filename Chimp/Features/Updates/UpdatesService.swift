@@ -94,8 +94,10 @@ final class MockUpdatesService: UpdatesService {
         var id: String { rawValue }
     }
 
-    static let oldHash = String(repeating: "04", count: 32)
-    static let headHash = String(repeating: "8c", count: 32)
+    /// Le code publié du testnet, celui que l'app livre : la fausse chaîne le publie, et chaque contrat en fait tourner
+    /// la première version ou la tête.
+    static func oldHash(_ kind: ContractComponent) -> String { ChimpNetworkConfig.testnet.contracts.code(kind).history[0] }
+    static func headHash(_ kind: ContractComponent) -> String { ChimpNetworkConfig.testnet.contracts.code(kind).head }
     static let fleetFactory = "CDWPHF7DRJ37GLFZGQDSO6RTX4QR75WTNKJUMFJRETQLIOAHFBU6RGYR"
 
     let scenario: Scenario
@@ -124,19 +126,20 @@ final class MockUpdatesService: UpdatesService {
     }
 
     private var fleet: Fleet {
-        Fleet(
+        let published = ChimpNetworkConfig.testnet.contracts
+        return Fleet(
             epoch: 9,
-            pocket: FleetTarget(head: Self.headHash, history: [Self.oldHash, Self.headHash]),
-            account: FleetTarget(head: Self.headHash, history: [Self.oldHash, Self.headHash])
+            pocket: FleetTarget(head: published.pocketCode.head, history: published.pocketCode.history),
+            account: FleetTarget(head: published.accountCode.head, history: published.accountCode.history)
         )
     }
 
     private func current(_ address: String) -> ContractExecutable {
         if let known = code[address] { return known }
         if address.hasPrefix("C"), manualPockets.contains(address) {
-            return .wasm(hash: scenario == .accountAndCard ? Self.oldHash : Self.headHash)
+            return .wasm(hash: scenario == .accountAndCard ? Self.oldHash(.pocket) : Self.headHash(.pocket))
         }
-        return .wasm(hash: scenario == .upToDate ? Self.headHash : Self.oldHash)
+        return .wasm(hash: scenario == .upToDate ? Self.headHash(.account) : Self.oldHash(.account))
     }
 
     func read(addresses: [String]) async throws -> (fleet: Fleet, executables: [String: ContractExecutable]) {
@@ -162,7 +165,7 @@ final class MockUpdatesService: UpdatesService {
         }
         switch scenario {
         case .alreadyDone:
-            code[target.address] = .wasm(hash: Self.headHash)
+            code[target.address] = .wasm(hash: Self.headHash(target.kind))
             return .current
         case .wasmMissing:
             throw UpdateError.wasmMissing(hash: target.wasmHash)
@@ -215,7 +218,7 @@ final class MockUpdatesService: UpdatesService {
         }
         code[prepared.target.address] = prepared.target.managed == true
             ? .fleet(owner: Self.fleetFactory, tag: prepared.target.kind == .pocket ? "pocket" : "account")
-            : .wasm(hash: Self.headHash)
+            : .wasm(hash: Self.headHash(prepared.target.kind))
         return .updated(transactionHash: String(repeating: "e", count: 64))
     }
 }

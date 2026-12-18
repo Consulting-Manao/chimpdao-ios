@@ -622,7 +622,7 @@ final class OnboardingModel {
     /// comme en rouvrir un. Silencieux : une lecture ratée laisse simplement le lien caché.
     func refreshPasskeyAvailability() async {
         guard let fleet = try? await FleetClient.readFleet(ChainFleetReader(SorobanClient(config: session.config))) else { return }
-        canCreateWithoutCard = PasskeyAvailability.canCreate(fleet: fleet)
+        canCreateWithoutCard = PasskeyAvailability.canCreate(fleet: fleet, published: session.config.contracts.accountCode)
     }
 
     /// Arrivée sur un réseau où ce téléphone n'a pas de compte : essayer les cartes qu'il connaît d'un

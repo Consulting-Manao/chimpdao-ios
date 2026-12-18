@@ -34,12 +34,9 @@ enum PasskeyBirthError: Error, Equatable, LocalizedError {
     /// L'adresse prédite ne correspond plus à celle de la note, sel identique. Jamais vu en pratique :
     /// signifie que la prédiction elle-même a changé.
     case addressMismatch(noted: String, predicted: String)
-    /// La flotte ne reconnaît pas le code sur lequel on allait faire naître le compte : un compte né
-    /// sur du code que personne n'a publié ne pourra jamais être mis à jour.
+    /// La chaîne ne nomme pas comme tête le code de compte livré avec l'app (une publication plus récente que l'app, un
+    /// retour en arrière, ou un RPC qui ment) : aucun compte ne naît avant une mise à jour de l'app.
     case wasmNotRecognised(String)
-    /// La flotte ne publie aucune tête de compte : aucun code connu ne prend le constructeur à trois
-    /// arguments. On ne propose pas la création ici.
-    case noAccountHead
     /// Le compte est déployé mais ne liste pas la passkey : quelque chose d'autre occupe l'adresse.
     case passkeyNotOnChain(account: String)
 
@@ -53,8 +50,6 @@ enum PasskeyBirthError: Error, Equatable, LocalizedError {
             "ChimpDAO has not published the account code this app would use (\(hash)). Update the app, or try again later."
         case .passkeyNotOnChain(let account):
             "The account \(account) exists but does not list this passkey."
-        case .noAccountHead:
-            "ChimpDAO has not published account code with passkeys on this network yet."
         }
     }
 }
@@ -97,7 +92,7 @@ struct PasskeyAccountBirth {
     let client: SorobanClient
     let config: ChimpNetworkConfig
     let authenticator: any PasskeyAuthenticator
-    /// Lecture de la flotte, pour refuser une naissance sur du code que personne n'a publié.
+    /// Lecture de la flotte, pour refuser une naissance quand la chaîne a changé de tête depuis cette version de l'app.
     let fleetReader: FleetReading
     /// Lit et écrit la note. Le magasin local de l'app en vrai, un faux dans les tests.
     let readNote: @MainActor () throws -> PasskeyBirthNote?
@@ -111,9 +106,11 @@ struct PasskeyAccountBirth {
 
     /// Crée le compte, ou reprend une création interrompue. Sûr à rappeler : il ne déploie jamais deux fois.
     func run() async throws -> PasskeyAccountBirthResult {
-        // La tête de la flotte : le seul code dont on sait qu'il gère les passkeys. L'adresse n'en dépend pas (elle
-        // ne tient qu'au compte de frais et au sel), donc la relire à une reprise est sans danger.
-        let wasmHash = try await birthWasmHash()
+        // La tête du code livré, que la chaîne nomme aussi. L'adresse n'en dépend pas (elle ne tient qu'au compte de
+        // frais et au sel), donc la relire à une reprise est sans danger.
+        let wasmHash = try Self.birthWasmHash(
+            chain: try await FleetClient.readFleet(fleetReader).account, published: config.contracts.accountCode
+        )
         let (note, fee, resumed) = try await feePasskey(salt: nil)
         try await waitForFunds(fee)
         return try await finish(note, fee: fee, wasmHash: wasmHash, resumed: resumed)
@@ -209,28 +206,18 @@ struct PasskeyAccountBirth {
         return PasskeyAccountBirthResult(account: address, signer: signer, transactionHash: hash, resumed: resumed)
     }
 
-    /// La décision pure du code de naissance, à partir d'une flotte déjà lue.
-    static func checkWasmRecognised(fleet: Fleet, hash: String) throws(PasskeyBirthError) {
-        guard ContractUpdates.birthRecognised(target: fleet.account, hash: hash) else {
-            throw .wasmNotRecognised(hash)
-        }
-    }
 
-    /// Le code sur lequel faire naître : la tête publiée par la flotte.
-    private func birthWasmHash() async throws -> String {
-        let fleet = try await FleetClient.readFleet(fleetReader)
-        let hash = try Self.birthWasmHash(fleet: fleet)
-        try Self.checkWasmRecognised(fleet: fleet, hash: hash)
-        return hash
-    }
-
-    /// La décision pure : sur quel code faire naître un compte à passkey ?
+    /// La décision pure : sur quel code faire naître un compte, avec carte ou passkey ?
     ///
-    /// **La tête de la flotte.** Sans tête publiée, aucun code connu ne prend le constructeur à trois
-    /// arguments : on refuse plutôt que de faire naître un compte qui « trapperait ».
-    static func birthWasmHash(fleet: Fleet) throws(PasskeyBirthError) -> String {
-        guard let head = fleet.account.head else { throw .noAccountHead }
-        return head
+    /// **La tête du code livré avec l'app**, jamais un hash nommé par le RPC (revue de sécurité F-34b2d37c84 : le
+    /// déploiement ne passe pas par le factory, rien sur la chaîne ne vérifie le hash). Et seulement quand la flotte lue
+    /// nomme la même tête : une chaîne qui en a changé depuis l'app (publication plus récente, retour en arrière) attend
+    /// une mise à jour de l'app. Le RPC peut ainsi empêcher une naissance, jamais en choisir le code.
+    static func birthWasmHash(chain: FleetTarget, published: PublishedCode) throws(PasskeyBirthError) -> String {
+        guard chain.head.map(ContractUpdates.normHash) == ContractUpdates.normHash(published.head) else {
+            throw .wasmNotRecognised(published.head)
+        }
+        return published.head
     }
 
     static let displayName = "Chimp Main account"

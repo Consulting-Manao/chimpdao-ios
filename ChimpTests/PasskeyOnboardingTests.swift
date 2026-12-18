@@ -125,8 +125,10 @@ struct PasskeyOnboardingTests {
         await model.signInWithPasskey()
         #expect(model.passkey == nil, "Aucune feuille du système n'a été ouverte : le bouton caché n'est pas la seule barrière")
 
-        #expect(PasskeyAvailability.canCreate(fleet: fleet(head: "8cbc34c0")))
-        #expect(!PasskeyAvailability.canCreate(fleet: fleet(head: nil)), "Le lien reste caché, plutôt que montré puis refusé")
+        let published = ChimpNetworkConfig.testnet.contracts.accountCode
+        #expect(PasskeyAvailability.canCreate(fleet: fleet(head: published.head), published: published))
+        #expect(!PasskeyAvailability.canCreate(fleet: fleet(head: nil), published: published), "Le lien reste caché, plutôt que montré puis refusé")
+        #expect(!PasskeyAvailability.canCreate(fleet: fleet(head: published.history[0]), published: published), "Une autre tête sur la chaîne : caché aussi")
     }
 
     /// Le tap efface le refus précédent de la passkey : un seul message à la fois.
@@ -150,7 +152,7 @@ struct PasskeyOnboardingTests {
         #expect(PasskeyOnboardingModel.wording(cancelled).contains("Nothing was created"))
         #expect(!PasskeyOnboardingModel.signInWording(cancelled).contains("created"))
 
-        #expect(PasskeyOnboardingModel.wording(PasskeyBirthError.noAccountHead).contains("has not published account code"))
+        #expect(PasskeyOnboardingModel.wording(PasskeyBirthError.wasmNotRecognised("6907d84f")).contains("Update the app"))
         #expect(PasskeyOnboardingModel.signInWording(PasskeySignInError.notOnThatAccount(account: account)).contains(account))
 
         #expect(PasskeyOnboardingModel.alreadyOpenWording.contains("already in"))

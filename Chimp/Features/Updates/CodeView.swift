@@ -188,14 +188,15 @@ struct CodeView: View {
 
     // MARK: Textes
 
-    /// « 8c3e10a2 · Latest », « Follows ChimpDAO ».
+    /// « 8c3e10a2 · Latest », « Follows ChimpDAO », « 8c3e10a2 · Update the app ».
     static func version(_ status: UpdateStatus?) -> String {
         switch status {
         case .upToDate(let hash): String(localized: "\(UpdateReviewView.short(hash)) · Latest")
         case .available(let from, _): String(localized: "\(UpdateReviewView.short(from)) · Update ready")
         case .managed: String(localized: "Follows ChimpDAO")
+        case .appOutdated(let hash): String(localized: "\(UpdateReviewView.short(hash)) · Update the app")
         case .custom(let hash): hash.map(UpdateReviewView.short) ?? String(localized: "Custom")
-        case .unknown, nil: "—"
+        case nil: "—"
         }
     }
 

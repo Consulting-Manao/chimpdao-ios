@@ -5,7 +5,7 @@ import stellarsdk
 /// `fleet.ts` du terminal (lectures seulement ; `restoreWasm` viendra avec la mise à jour elle-même).
 /// Ici on lit, jamais on ne décide : `ContractUpdates` juge.
 ///
-/// - `FleetClient.readFleet` : la vue `fleet()` du factory.
+/// - `FleetClient.readFleet` : la vue `fleet()` du factory, jamais une source de hash à signer.
 /// - `FleetClient.readExecutables` : le code de plusieurs contrats en **un** `getLedgerEntries`, sans simulation.
 /// - `FleetClient.wasmState` : le code d'une version est-il installé et vivant ?
 
@@ -90,9 +90,10 @@ enum FleetClient {
         }
     }
 
-    /// La flotte telle que l'app doit la juger (`readFleet`). Tout factory déployé répond à `fleet()` (CLIENT-INTEGRATION
-    /// §6.1) : un refus veut dire une mauvaise adresse, jamais « rien n'est publié », et remonte. Aucun hash livré avec
-    /// l'app ne remplace la chaîne : il proposerait de revenir à un code plus ancien que la tête.
+    /// La flotte telle que la chaîne la dit (`readFleet`). Tout factory déployé répond à `fleet()` (CLIENT-INTEGRATION
+    /// §6.1) : un refus veut dire une mauvaise adresse, jamais « rien n'est publié », et remonte. Une réponse du RPC : elle
+    /// dit seulement si la chaîne nomme la même tête que le code livré avec l'app (`PublishedCode`), qui seul fournit les
+    /// hash à signer.
     static func readFleet(_ reader: FleetReading) async throws -> Fleet {
         let view = try await reader.view()
         return Fleet(
