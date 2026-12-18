@@ -62,4 +62,22 @@ struct LedgerClockTests {
         for _ in 0..<30 { _ = try lied.checked(try #require(lied.maximumLedger())) }
         #expect(lied.maximumLedger() == 6_117_347 + 900 + LedgerClock.marginLedgers)
     }
+
+    /// Le repère du téléphone, daté du futur par une horloge en avance, ne se remplaçait plus une fois l'heure corrigée : le
+    /// plafond ne bougeait plus, et un jour plus tard Send, Swap, Grow et les cartes refusaient les vrais ledgers.
+    @Test("Horloge du téléphone en avance (douze heures, une semaine), puis corrigée : les vrais ledgers restent acceptés à chaque ouverture pendant un mois, et le plafond suit de nouveau l'heure")
+    func aCorrectedClockNeverRefusesRealLedgers() throws {
+        let day: TimeInterval = 86_400
+        // Mainnet et testnet ferment un ledger toutes les ~5,8 s.
+        let real = { (seconds: TimeInterval) in 5_223_554 + UInt32(seconds / 5.8) }
+        for ahead in [day / 2, 7 * day] {
+            let store = MemoryLedgerAnchorStore()
+            _ = try clock(at: day + ahead, store: store).checked(real(day))
+            for opening in 1...120 {
+                let time = day + Double(opening) * day / 4
+                #expect(throws: Never.self, "\(ahead) s ahead, opening \(opening)") { try clock(at: time, store: store).checked(real(time)) }
+            }
+            #expect(clock(at: 31 * day, store: store).maximumLedger() == real(31 * day) + LedgerClock.marginLedgers)
+        }
+    }
 }

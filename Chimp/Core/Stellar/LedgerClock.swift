@@ -27,8 +27,8 @@ enum LedgerClockError: Error, Equatable, LocalizedError {
 /// réseau ne ferme pas plus d'un ledger toutes les `minimumLedgerSeconds`. Le repère est celui de `Config/` et le dernier
 /// ledger accepté sur ce téléphone ; le plus serré des deux s'applique. Une marge d'un jour couvre une horloge un peu fausse.
 ///
-/// Ce plafond borne la durée de vie d'une autorisation retenue à environ un jour au pire (au lieu de mois) ; la vraie
-/// correction de F3 (réutiliser le nonce pour « Try again ») attend la relecture de Pamphile.
+/// Ce plafond borne la durée de vie d'une autorisation retenue à environ un jour au pire (au lieu de mois). Tant qu'elle
+/// vit, « Try again » la renvoie telle quelle, même nonce (partie 2, `SigningFlowModel`).
 final class LedgerClock {
     /// Stellar ferme un ledger toutes les ~5 à 6 s ; 4 s laisse de la marge.
     static let minimumLedgerSeconds: Double = 4
@@ -44,9 +44,16 @@ final class LedgerClock {
         self.store = store
     }
 
+    /// Le dernier ledger accepté sur ce téléphone. Daté plus loin dans le futur que ce que la marge couvre, il a été pris
+    /// avec une horloge en avance, corrigée depuis : il ne compte plus, et le prochain ledger accepté le remplace. Gardé,
+    /// il figerait le plafond jusqu'à sa date, et plus rien ne se signerait dès le lendemain.
+    private var lastSeen: LedgerAnchor? {
+        store.load().flatMap { $0.time.timeIntervalSince(now()) > Double(Self.marginLedgers) * Self.minimumLedgerSeconds ? nil : $0 }
+    }
+
     /// Le plus grand ledger crédible maintenant, `nil` sans aucun repère ; `margin` couvre une horloge un peu fausse.
     func maximumLedger(margin: UInt32 = LedgerClock.marginLedgers) -> UInt32? {
-        let bounds = [anchor, store.load()].compactMap { $0 }.map { Self.bound(from: $0, now: now(), margin: margin) }
+        let bounds = [anchor, lastSeen].compactMap { $0 }.map { Self.bound(from: $0, now: now(), margin: margin) }
         return bounds.min()
     }
 
@@ -64,7 +71,7 @@ final class LedgerClock {
     func checked(_ ledger: UInt32) throws -> UInt32 {
         if let maximum = maximumLedger(), ledger > maximum { throw LedgerClockError.aheadOfClock(ledger: ledger, maximum: maximum) }
         let seen = min(ledger, maximumLedger(margin: 0) ?? ledger)
-        if seen > store.load()?.ledger ?? 0 { store.save(LedgerAnchor(ledger: seen, time: now())) }
+        if seen > lastSeen?.ledger ?? 0 { store.save(LedgerAnchor(ledger: seen, time: now())) }
         return ledger
     }
 
