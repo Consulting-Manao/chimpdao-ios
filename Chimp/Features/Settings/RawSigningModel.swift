@@ -7,7 +7,8 @@ import Observation
 /// d'essai), et la transaction rendue. Rien n'est envoyé d'ici ; aucune passkey (le cœur ne signe qu'avec une carte).
 ///
 /// L'expiration est fixée par `prepare` : la préparation est refaite juste avant chaque tap qui peut signer, pour que la
-/// revue puisse rester ouverte. Seule l'expiration change ; l'appel montré à la revue est le même.
+/// revue puisse rester ouverte. Seule l'expiration peut changer : une préparation qui signerait autre chose que la revue
+/// est refusée.
 @Observable
 final class RawSigningModel {
     enum Stage: Equatable {
@@ -66,6 +67,11 @@ final class RawSigningModel {
     }
 
     var isAccountKnown: Bool { plan.map { knownAccounts.contains($0.account) } ?? false }
+
+    /// Le réseau pour lequel la carte signe : celui de la session, que du XDR collé ne nomme pas (revue de sécurité
+    /// F-b0acc3982f).
+    var network: StellarNetwork { service.config.network }
+    var namesItsNetwork: Bool { request?.networkID != nil }
 
     /// Le nom donné sur ce téléphone à la carte lue, s'il y en a un.
     var cardName: String? {
@@ -159,6 +165,9 @@ final class RawSigningModel {
         defer { isScanning = false }
         do {
             let fresh = try await service.prepare(request)
+            // Revue de sécurité F-18ec65587f : refaite au tap, la préparation repasse par le RPC ; la carte ne signe que ce
+            // que la revue a montré.
+            guard let reviewed = plan, fresh.matches(reviewed) else { throw RawSigning.Refusal.changedSinceReview }
             plan = fresh
             switch step {
             case .tapToRead:

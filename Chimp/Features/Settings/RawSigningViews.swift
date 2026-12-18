@@ -113,6 +113,10 @@ struct RawSigningView: View {
                 .foregroundStyle(.chimpTextPrimary)
                 .accessibilityAddTraits(.isHeader)
             ChimpDetailList(items: [
+                ChimpDetailItem(
+                    id: "network", label: "Signs for",
+                    value: model.namesItsNetwork ? model.network.shortName : String(localized: "\(model.network.shortName) (the transaction doesn't name a network)")
+                ),
                 ChimpDetailItem(id: "account", label: "Account", value: plan.account, isMonospaced: true),
             ] + Self.calls(plan.entry.rootInvocation).enumerated().flatMap { index, node in [
                 ChimpDetailItem(id: "call\(index)", label: index == 0 ? "Calls" : "Inside it, calls", value: node.call, isMonospaced: true),
