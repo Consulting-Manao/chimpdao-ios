@@ -198,7 +198,10 @@ final class ChainVaultService: VaultService {
         }
         do {
             let integration = try await integrations.prepare(call: call, authorizer: authorizer, shape: adapter.authShape(), pocketCard: pocketCard)
-            return PreparedVault(draft: draft, integration: integration)
+            let prepared = PreparedVault(draft: draft, integration: integration)
+            // La trace de « Check again » d'abord : si elle ne se construit pas, rien n'a encore été signé.
+            _ = try Self.trace(of: prepared, integration: integration, asset: venue.asset.contract)
+            return prepared
         } catch {
             // La simulation du Main account exécute l'appel : un refus du vault a un nom.
             throw DeFindexAdapter.yieldError(for: error) ?? error
@@ -253,11 +256,13 @@ final class ChainVaultService: VaultService {
     // MARK: Après le tap
 
     /// La trace de « Check again » : un dépôt envoie l'actif du tiroir au vault ; un retrait le fait revenir du vault au
-    /// tiroir (`eventSender`). Le nonce reste celui du tiroir.
+    /// tiroir (`eventSender`), pour les unités exactes du devis (« All » en a 7 décimales, que le clavier USDC à 2
+    /// refuserait). Le nonce reste celui du tiroir.
     static func trace(of prepared: PreparedVault, integration: PreparedIntegrationCall, asset: String) throws -> PaymentTrace {
         let draft = prepared.draft
-        let units = UInt64(try SwapUnits.units(of: draft.amount.truncated(to: 7), asset: draft.vault.asset))
-        var trace = integration.trace(token: asset, destination: draft.vault.id, units: units)
+        let units = try draft.action == .withdraw ? draft.quote.expectedOut?.units : SwapUnits.units(of: draft.amount, asset: draft.vault.asset)
+        guard let units, units > 0, let whole = UInt64(exactly: units) else { throw YieldError.amountTooSmall }
+        var trace = integration.trace(token: asset, destination: draft.vault.id, units: whole)
         if draft.action == .withdraw {
             trace.eventSender = draft.vault.id
             trace.eventRecipient = draft.drawer.address

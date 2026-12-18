@@ -85,4 +85,32 @@ struct DeFindexVaultsStory {
         let pool = try #require(config.integrations?.xoxno?.pool)
         #expect(config.potMark(place: pool, assetCode: "USDC") == .xoxno && config.potMark(place: pool, assetCode: "XLM") == .xoxnoXLM)
     }
+
+    /// Revue de sécurité H3-b : « All » rend un montant à 7 décimales, que la trace relisait avec le clavier USDC à 2. Elle
+    /// échouait après le tap : rien n'était envoyé, et l'écran accusait le réseau à chaque essai.
+    @Test("Tout retirer du vault USDC : l'opération en attente garde les unités exactes que rend le vault, 7 décimales comprises")
+    func withdrawingAllFromTheUSDCVault() throws {
+        let config = ChimpNetworkConfig.mainnet
+        let session = AppSession(store: InMemoryLocalWalletStore(), config: config)
+        let usdc = try #require(try SACClient.stellarAssets(config: config).first { $0.code == "USDC" }?.contract)
+        let pocket = "CDGWNZPBHLWML4Z4SFSFLO2NRYV6566CFRM2E5ZRZE74AIXO6FYCS437"
+        let shape = try #require((ChainVaultService.vaults(session: session)[.defindexUSDC] as? ChainVaultService)?.adapter).authShape()
+
+        let withdraw = try DeFindexCalls.withdraw(vault: Self.usdcVault.id, from: pocket, shares: 95_000_000, minimumOut: 99_623_839)
+        let declared = try DeclaredAuthorization(
+            authorizer: pocket, invocation: try IntegrationCallClient.declaredInvocation(call: withdraw, authorizer: .pocket(pocket), shape: shape),
+            passphrase: config.passphrase, expirationLedger: 1120, nonce: 7
+        )
+        let integration = PreparedIntegrationCall(authorizer: .pocket(pocket), call: withdraw, declared: declared, approvers: Approvers(cards: [MockChipReader.secp256k1Key]))
+        let quote = VaultQuote(
+            action: .withdraw, amount: SwapUnits.amount(fromUnits: 100_123_456), shares: TokenAmount(95_000_000),
+            expectedOut: TokenAmount(100_123_456), minimumOut: TokenAmount(99_623_839), all: true
+        )
+        let drawer = SendDrawer(id: "913", kind: .card(name: "Leaf", color: .leaf), address: pocket, balances: [:], usesPin: true)
+        let prepared = PreparedVault(draft: VaultDraft(drawer: drawer, vault: Self.usdcVault, quote: quote, network: .mainnet), integration: integration)
+
+        let trace = try ChainVaultService.trace(of: prepared, integration: integration, asset: usdc)
+        #expect(trace.units == 100_123_456 && trace.nonce == 7 && trace.from == pocket)
+        #expect(trace.eventSender == Self.usdcVault.id && trace.eventRecipient == pocket, "Le vault rend l'USDC à la Pocket")
+    }
 }
