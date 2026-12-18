@@ -129,26 +129,34 @@ final class UpdateFlowModel {
         }
         isBusy = true
         defer { isBusy = false }
-        do {
-            if try await service.check(target) == .current {
-                screen = .done(.alreadyCurrent)
-                return
-            }
-            prepared = try await service.prepare(target, pocketCard: pocketCard)
-        } catch let error as UpdateError {
-            problem = UpdateProblem(kind: .refused(error), technicalDetails: error.technicalDetails)
-            return
-        } catch {
-            problem = UpdateProblem(preparing: error)
-            return
-        }
-        switch prepared?.call.approvers.route {
+        guard let prepared = await checkAndPrepare() else { return }
+        switch prepared.call.approvers.route {
         case .choice: isChoosingApprover = true
         case .passkey:
             isBusy = false
             await choosePasskey()
-        default: chooseCard()
+        case .card: chooseCard()
         }
+    }
+
+    /// Relit la chaîne, puis prépare l'autorisation : la mise à jour est jugée de nouveau **chaque fois** qu'une signature
+    /// se prépare (revue de sécurité H5-b). `nil` : déjà faite ailleurs, ou le problème est dit.
+    private func checkAndPrepare() async -> PreparedUpdate? {
+        do {
+            if try await service.check(target) == .current {
+                pin = ""
+                isShowingTapSheet = false
+                screen = .done(.alreadyCurrent)
+                return nil
+            }
+            prepared = try await service.prepare(target, pocketCard: pocketCard)
+            return prepared
+        } catch let error as UpdateError {
+            problem = UpdateProblem(kind: .refused(error), technicalDetails: error.technicalDetails)
+        } catch {
+            problem = UpdateProblem(preparing: error)
+        }
+        return nil
     }
 
     /// « A card » : le PIN d'abord s'il en faut un, puis le tap.
@@ -248,18 +256,10 @@ final class UpdateFlowModel {
         }
     }
 
-    /// L'autorisation, refaite si elle arrive à expiration. `nil` : le problème est dit.
+    /// L'autorisation, refaite si elle arrive à expiration.
     private func readyPrepared() async -> PreparedUpdate? {
-        do {
-            if let current = prepared, try await !service.needsRefresh(current) { return current }
-            prepared = try await service.prepare(target, pocketCard: pocketCard)
-            return prepared
-        } catch let error as UpdateError {
-            problem = UpdateProblem(kind: .refused(error), technicalDetails: error.technicalDetails)
-        } catch {
-            problem = UpdateProblem(kind: .network, technicalDetails: error.technicalDetails)
-        }
-        return nil
+        if let current = prepared, (try? await service.needsRefresh(current)) == false { return current }
+        return await checkAndPrepare()
     }
 
     private func pinFailed(_ state: ChimpPinState) {

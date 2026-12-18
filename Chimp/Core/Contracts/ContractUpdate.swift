@@ -126,10 +126,11 @@ enum UpdateRun {
         return false
     }
 
-    /// Fait tourner la tête `hash`, ou suit la flotte, qui la fait tourner.
-    static func isCurrent(_ executable: ContractExecutable, head hash: String) -> Bool {
+    /// Un Main au code qui prend des passkeys : il suit la flotte, ou fait tourner la tête livrée avec l'app ou celle que
+    /// la chaîne nomme (une publication plus récente que l'app). Rien ne se signe sur ces hash.
+    static func takesPasskeys(_ executable: ContractExecutable, published: PublishedCode, chain: FleetTarget) -> Bool {
         if case .fleet = executable { return true }
-        return runs(executable, hash)
+        return [published.head, chain.head].compactMap { $0 }.contains { runs(executable, $0) }
     }
 
     /// Avant le tap (`inspectUpdate` + les refus du début de `performUpdate`) : y a-t-il quelque chose à faire, et
@@ -156,9 +157,15 @@ enum UpdateRun {
     /// Le wallet d'une carte qui fait tourner la version peut encore devoir un `apply_upgrade_policy` (CLIENT-INTEGRATION
     /// §6.7) : sans lui, n'importe qui pourrait plus tard le figer sur une tête que sa carte n'a pas acceptée. `apply` le
     /// paie, sans carte ; refusé, la mise à jour reste faite et l'erreur le dit (« Check again » le refait).
-    static func applyOwed(_ target: UpdateTarget, transactionHash: String?, apply: () async throws -> Void) async throws {
+    ///
+    /// Il fige le wallet sur la tête que la chaîne nomme **maintenant** : payé seulement tant que c'est encore la version
+    /// visée (revue de sécurité H5-b). Après une publication plus récente que l'app, l'app ferait elle-même ce qu'il évite.
+    static func applyOwed(
+        _ target: UpdateTarget, transactionHash: String?, chainHead: () async throws -> String?, apply: () async throws -> Void
+    ) async throws {
         guard target.kind == .pocket, target.managed == nil else { return }
         do {
+            guard try await chainHead().map(ContractUpdates.normHash) == ContractUpdates.normHash(target.wasmHash) else { return }
             try await apply()
         } catch {
             throw UpdateError.applyOwed(transactionHash: transactionHash)
@@ -338,7 +345,9 @@ struct ContractUpdateClient: UpdateChainReading {
         }
         let preflight = try await UpdateRun.preflight(target, published: config.contracts.code(target.kind), chain: self)
         if preflight == .current {
-            try await UpdateRun.applyOwed(target, transactionHash: nil) { try await applyUpgradePolicy(target.address, fee: fee) }
+            try await UpdateRun.applyOwed(target, transactionHash: nil, chainHead: { try await fleet().pocket.head }) {
+                try await applyUpgradePolicy(target.address, fee: fee)
+            }
         }
         if preflight == .current, target.kind == .account, try await accountVersion(target.address) >= 2,
            try await accountFactory(target.address) == nil {
@@ -441,7 +450,9 @@ struct ContractUpdateClient: UpdateChainReading {
            try await accountFactory(prepared.target.address) != config.contracts.factory {
             throw UpdateError.unverified(hash: ContractUpdates.normHash(prepared.target.wasmHash), transactionHash: hash)
         }
-        try await UpdateRun.applyOwed(prepared.target, transactionHash: hash) { try await applyUpgradePolicy(address, fee: fee) }
+        try await UpdateRun.applyOwed(prepared.target, transactionHash: hash, chainHead: { try await fleet().pocket.head }) {
+            try await applyUpgradePolicy(address, fee: fee)
+        }
         return outcome
     }
 }

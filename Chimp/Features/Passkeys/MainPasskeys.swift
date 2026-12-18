@@ -19,8 +19,7 @@ final class MainPasskeysModel {
     let account: String
     /// Sans carte, la dernière passkey ne peut pas partir (`LastSigner`).
     let hasCards: Bool
-    /// Le code de compte livré avec l'app. Rien ne se signe ici sur un hash : la tête nommée par la chaîne compte aussi,
-    /// pour un Main déjà passé sur une publication plus récente que l'app.
+    /// Le code de compte livré avec l'app (`UpdateRun.takesPasskeys`).
     private let published: PublishedCode
     private let updates: UpdatesService
     private let service: PasskeyChangeService
@@ -36,8 +35,7 @@ final class MainPasskeysModel {
     func load() async {
         do {
             let (fleet, executables) = try await updates.read(addresses: [account])
-            let heads = [published.head] + [fleet.account.head].compactMap { $0 }
-            guard let executable = executables[account], heads.contains(where: { UpdateRun.isCurrent(executable, head: $0) }) else {
+            guard let executable = executables[account], UpdateRun.takesPasskeys(executable, published: published, chain: fleet.account) else {
                 state = .needsUpdate
                 return
             }

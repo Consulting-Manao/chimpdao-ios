@@ -28,7 +28,7 @@ protocol PasskeyChangeService {
     /// Le compte de frais que ce téléphone connaît pour `account`, s'il n'a pas encore reçu d'XLM.
     func unfundedFeeAccount(of account: String) async throws -> String?
     func waitForFunds(_ address: String) async throws
-    /// Le Main fait-il tourner un code qui prend des passkeys (la tête de la flotte, ou la flotte elle-même) ?
+    /// Le Main fait-il tourner un code qui prend des passkeys (`UpdateRun.takesPasskeys`) ?
     func runsPasskeyCode(_ account: String) async throws -> Bool
 }
 
@@ -67,8 +67,8 @@ struct ChainPasskeyChangeService: PasskeyChangeService {
     func runsPasskeyCode(_ account: String) async throws -> Bool {
         let (fleet, executables) = try await ChainUpdatesService(config: config, main: account).read(addresses: [account])
         // Rien de lisible : la simulation de l'ajout tranchera.
-        guard let executable = executables[account], let head = fleet.account.head else { return true }
-        return UpdateRun.isCurrent(executable, head: head)
+        guard let executable = executables[account] else { return true }
+        return UpdateRun.takesPasskeys(executable, published: config.contracts.accountCode, chain: fleet.account)
     }
 }
 

@@ -17,6 +17,8 @@ final class UpdatesModel {
         var status: UpdateStatus?
         /// La tête du code livré avec l'app pour ce contrat, une fois la ligne lue.
         var head: String?
+        /// Celle que la chaîne nomme : un apply dû figerait le wallet sur elle (`readOwedApply`).
+        var chainHead: String?
         /// Le wallet d'une carte, à jour, doit encore son `apply_upgrade_policy` (CLIENT-INTEGRATION §6.7) : « Check again »
         /// le paie, sans carte. `nil` : pas lu (`readOwedApply`), ou lecture ratée.
         var owesApply: Bool?
@@ -141,6 +143,7 @@ final class UpdatesModel {
                     ContractUpdates.status(published: published, chain: fleet.target(row.component), current: $0)
                 }
                 row.head = published.head
+                row.chainHead = fleet.target(row.component).head.map(ContractUpdates.normHash)
                 return row
             }
             pendingHead = rows.compactMap(\.target).first?.wasmHash
@@ -152,10 +155,11 @@ final class UpdatesModel {
     }
 
     /// Le wallet de cette carte doit-il encore son apply ? Une simulation, lue pour sa page Code seulement, après
-    /// `refresh`. Seulement un wallet qui fait tourner la tête : sur un code plus ancien, l'apply le figerait sur une tête
-    /// que sa carte n'a pas acceptée.
+    /// `refresh`. Seulement un wallet qui fait tourner la tête, tant que la chaîne nomme la même : sur un code plus ancien,
+    /// l'apply le figerait sur une tête que sa carte n'a pas acceptée.
     func readOwedApply(_ address: String) async {
-        guard let row = rows.first(where: { $0.address == address }), !row.isAccount, case .upToDate = row.status else { return }
+        guard let row = rows.first(where: { $0.address == address }), !row.isAccount,
+              case .upToDate(let hash) = row.status, row.chainHead == hash else { return }
         let owes = try? await service.owesPolicyApply(address)
         guard let index = rows.firstIndex(where: { $0.address == address }) else { return }
         rows[index].owesApply = owes

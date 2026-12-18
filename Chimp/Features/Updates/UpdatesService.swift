@@ -113,6 +113,10 @@ final class MockUpdatesService: UpdatesService {
     var owedApplies: Set<String> = []
     /// L'apply dû échoue (réseau, compte de frais).
     var failsApply = false
+    /// ChimpDAO a publié un code plus récent que l'app : la tête que la chaîne nomme désormais.
+    var newerHead: String?
+    /// L'autorisation préparée a expiré pendant que le PIN ou le tap attendait.
+    var preparedHasExpired = false
 
     init(
         scenario: Scenario = .accountUpdate, manualPockets: Set<String> = [],
@@ -129,8 +133,8 @@ final class MockUpdatesService: UpdatesService {
         let published = ChimpNetworkConfig.testnet.contracts
         return Fleet(
             epoch: 9,
-            pocket: FleetTarget(head: published.pocketCode.head, history: published.pocketCode.history),
-            account: FleetTarget(head: published.accountCode.head, history: published.accountCode.history)
+            pocket: FleetTarget(head: newerHead ?? published.pocketCode.head, history: published.pocketCode.history),
+            account: FleetTarget(head: newerHead ?? published.accountCode.head, history: published.accountCode.history)
         )
     }
 
@@ -171,7 +175,7 @@ final class MockUpdatesService: UpdatesService {
             throw UpdateError.wasmMissing(hash: target.wasmHash)
         default:
             guard UpdateRun.runs(current(target.address), target.wasmHash) else { return .needed }
-            try await UpdateRun.applyOwed(target, transactionHash: nil) {
+            try await UpdateRun.applyOwed(target, transactionHash: nil, chainHead: { fleet.pocket.head }) {
                 if failsApply { throw StellarError.rpc("The request timed out.") }
                 owedApplies.remove(target.address)
             }
@@ -205,7 +209,7 @@ final class MockUpdatesService: UpdatesService {
         return PreparedUpdate(target: target, route: route, factory: Self.fleetFactory, call: call)
     }
 
-    func needsRefresh(_ prepared: PreparedUpdate) async throws -> Bool { false }
+    func needsRefresh(_ prepared: PreparedUpdate) async throws -> Bool { preparedHasExpired }
 
     func send(_ prepared: PreparedUpdate, signed: Approval) async throws -> UpdateOutcome {
         try await Task.sleep(for: delay)

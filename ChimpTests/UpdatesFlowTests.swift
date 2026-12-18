@@ -111,6 +111,37 @@ struct UpdatesFlowTests {
         #expect(outdated.rows[1].owesApply == nil, "Jamais sur un code plus ancien : l'apply le figerait sur une tête que la carte n'a pas acceptée")
     }
 
+    /// Revue de sécurité H5-b : « à jour » se juge contre le code livré avec l'app. Après une publication plus récente, le
+    /// wallet l'est encore pour elle, mais son apply le ferait passer sur un code que sa carte n'a jamais accepté.
+    @Test("Un code plus récent que l'app est publié pendant que le wallet doit encore son apply : il n'est plus proposé, et « Check again » d'une page restée ouverte ne le paie pas ; le Main, lui, montre toujours ses passkeys")
+    func aNewerReleaseIsNeverAppliedForTheHolder() async throws {
+        let service = MockUpdatesService(scenario: .upToDate, manualPockets: [Self.bananaPocket], delay: .zero)
+        service.owedApplies = [Self.bananaPocket]
+        let model = UpdatesModel(session: session(), service: service)
+        await model.refresh(cards: cards)
+        await model.readOwedApply(Self.bananaPocket)
+        let open = model.rows[1]
+        #expect(open.owesApply == true)
+
+        service.newerHead = String(repeating: "44", count: 32)
+        try await model.finishApply(open)
+        #expect(service.owedApplies == [Self.bananaPocket], "Rien n'est appliqué")
+        await model.refresh(cards: cards)
+        await model.readOwedApply(Self.bananaPocket)
+        #expect(model.rows[1].status == .upToDate(hash: MockUpdatesService.headHash(.pocket)))
+        #expect(model.rows[1].owesApply == nil)
+
+        let published = ChimpNetworkConfig.testnet.contracts.accountCode
+        let passkeys = MainPasskeysModel(account: Self.account, hasCards: true, published: published, updates: service, service: MockPasskeyChangeService())
+        await passkeys.load()
+        #expect(passkeys.state == .ready([]))
+        let older = MainPasskeysModel(
+            account: Self.account, hasCards: true, published: published, updates: MockUpdatesService(scenario: .accountUpdate, delay: .zero), service: MockPasskeyChangeService()
+        )
+        await older.load()
+        #expect(older.state == .needsUpdate, "Un Main sur un code d'avant se met à jour d'abord")
+    }
+
     // MARK: Pop-up du Wallet
 
     @Test("Pop-up : annoncée une fois par version de ChimpDAO ; « Later » la tait sans masquer la mise à jour ; rien si tout est à jour ou si un paiement attend")
@@ -201,6 +232,26 @@ struct UpdatesFlowTests {
         #expect(model.screen == .done(.alreadyCurrent))
         #expect(!model.isShowingPINSheet && !model.isShowingTapSheet)
         #expect(service.sendCount == 0)
+    }
+
+    @Test("La feuille du PIN reste ouverte trop longtemps, et la mise à jour se fait entre-temps depuis un autre téléphone : au tap, la chaîne est relue, « Already up to date », rien n'est signé ni envoyé une seconde fois")
+    func doneElsewhereWhileWaiting() async throws {
+        let service = MockUpdatesService(scenario: .accountUpdate, delay: .zero)
+        let waiting = try #require(await flow(service))
+        let other = try #require(await flow(service))
+        await waiting.start()
+        #expect(waiting.isShowingPINSheet)
+        await other.start()
+        other.pinEntered("1234")
+        await other.scan()
+        #expect(service.sendCount == 1)
+
+        service.preparedHasExpired = true
+        waiting.pinEntered("1234")
+        await waiting.scan()
+        #expect(waiting.screen == .done(.alreadyCurrent))
+        #expect(waiting.signerName == nil && !waiting.isShowingTapSheet)
+        #expect(service.sendCount == 1)
     }
 
     @Test("Un paiement attend son issue : rien ne se signe")
