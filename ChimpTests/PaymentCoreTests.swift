@@ -200,11 +200,15 @@ struct PaymentCoreTests {
         expired.envelopes = ["bb": try envelope(nonce: 7)]
         #expect(try await PaymentClient.check(trace(hash: nil, maxTime: nil), ledger: expired) == .nothingSent)
         #expect(expired.scannedRange == 1000...1120)
-        // Revue de sécurité X-6470312e3e : le même RPC, juste après la signature (préparée à 5000 sur le téléphone), n'obtient
-        // pas « rien n'est parti » : 120 ledgers ne ferment pas en moins de 120 × 4 s, quoi qu'il annonce.
-        #expect(try await PaymentClient.check(trace(hash: nil, maxTime: nil), ledger: expired, now: Date(timeIntervalSince1970: 5479))
-            == .waiting(untilLedger: 1120, estimatedEnd: Date(timeIntervalSince1970: 5480)))
-        #expect(try await PaymentClient.check(trace(hash: nil, maxTime: nil), ledger: expired, now: Date(timeIntervalSince1970: 5480)) == .nothingSent)
+        // Revue de sécurité X-6470312e3e : le même RPC, peu après la signature (préparée à 5000 sur le téléphone), n'obtient
+        // pas « rien n'est parti » : ses 120 ledgers prennent 120 × 6 s, quoi qu'il annonce.
+        let at = { (now: TimeInterval) in
+            try await PaymentClient.check(self.trace(hash: nil, maxTime: nil), ledger: expired, now: Date(timeIntervalSince1970: now))
+        }
+        #expect(try await at(5719) == .waiting(untilLedger: 1120, estimatedEnd: Date(timeIntervalSince1970: 5720)))
+        #expect(try await at(5720) == .nothingSent)
+        // Signé avec l'horloge du téléphone en avance, corrigée depuis : elle ne bloque pas les paiements jusqu'à sa date.
+        #expect(try await at(4999) == .nothingSent)
 
         // Après l'expiration, elle a servi dans une autre transaction : envoyé, par celle-là.
         let replayed = FakeLedger(latest: (1121, 6000))

@@ -14,8 +14,8 @@ struct PaymentClient {
     let client: SorobanClient
     let config: ChimpNetworkConfig
 
-    /// Durée estimée d'un ledger, pour afficher l'heure d'expiration d'une autorisation. Volontairement un peu longue
-    /// (testnet ferme un ledger toutes les ~5 s) : l'heure annoncée arrive rarement trop tôt, et on revérifie de toute façon.
+    /// Durée estimée d'un ledger, pour l'heure d'expiration d'une autorisation, affichée et attendue (`check`).
+    /// Volontairement un peu longue (testnet ferme un ledger toutes les ~5 s) : l'heure annoncée arrive rarement trop tôt.
     static let estimatedLedgerSeconds: TimeInterval = 6
 
     enum PaymentError: Error, Equatable, LocalizedError {
@@ -182,12 +182,14 @@ struct PaymentClient {
             }
             if try self.envelope(envelope, contains: trace.nonce, from: trace.from) { return .sent(hash: hash) }
         }
-        // Revue de sécurité X-6470312e3e : l'expiration et l'historique viennent du RPC. Tant que l'horloge du téléphone dit
-        // que ses ledgers n'ont pas pu fermer, même au plus vite, rien n'est conclu : un RPC qui garde l'autorisation ne fait
-        // pas signer une seconde fois.
-        if let preparedAt = trace.preparedAt {
-            let earliest = preparedAt + (Double(trace.expirationLedger) - Double(trace.preparedAtLedger)) * LedgerClock.minimumLedgerSeconds
-            if now < earliest { return .waiting(untilLedger: trace.expirationLedger, estimatedEnd: earliest) }
+        // Revue de sécurité X-6470312e3e : l'expiration et l'historique viennent du RPC. Tant que, d'après l'horloge du
+        // téléphone, ses ledgers n'ont pas fermé, rien n'est conclu : un RPC qui garde l'autorisation ne fait pas signer une
+        // seconde fois. Compté au rythme estimé, pas au plus rapide : l'autorisation vivrait encore quelques minutes. Une
+        // horloge reculée depuis la signature ne dit rien. Reste un RPC qui annonçait déjà un faux ledger à la préparation, ou
+        // qui cache un paiement passé : seule une seconde source le verrait.
+        if let preparedAt = trace.preparedAt, preparedAt <= now {
+            let expiry = preparedAt + (Double(trace.expirationLedger) - Double(trace.preparedAtLedger)) * estimatedLedgerSeconds
+            if now < expiry { return .waiting(untilLedger: trace.expirationLedger, estimatedEnd: expiry) }
         }
         return .nothingSent
     }
