@@ -1,5 +1,4 @@
 import CoreNFC
-import CryptoKit
 import Foundation
 import Observation
 
@@ -12,6 +11,11 @@ struct PasskeyToAdd: Codable, Equatable, Sendable {
     /// Elle déverrouille le compte de frais de ce téléphone : tant qu'elle n'est pas sur le Main, une réinstallation
     /// perdrait ce compte (le Wallet le rappelle).
     var paysFees: Bool?
+    /// La signature de `bound` par le compte de frais de ce téléphone (`FeeAccount.sign(note:)`). `nil` dans une note
+    /// écrite avant elle, qui ne se reprend pas.
+    var binding: Data?
+
+    var bound: [Data] { [Data(account.utf8), credentialID, publicKey] }
 
     var signer: PasskeySigner {
         PasskeySigner(publicKey: publicKey, credentialID: credentialID, relyingPartyIDHash: PasskeyWebAuthn.relyingPartyIDHash())
@@ -165,6 +169,9 @@ final class PasskeyChangeModel {
     private let signer: ChipSigner
     private let authenticator: any PasskeyAuthenticator
     private let service: PasskeyChangeService
+    /// Créée dans ce parcours mais pas encore notée, sa sortie PRF attendue (feuille refermée) : l'essai suivant la lui
+    /// redemande, au lieu de créer une seconde passkey.
+    private var created: PasskeyAttestation.Registration?
     private var change: CardMembershipClient.PasskeyChange?
     private var prepared: CardMembershipClient.PreparedPasskeyChange?
     private var signature: Approval?
@@ -280,6 +287,7 @@ final class PasskeyChangeModel {
             }
         } catch FeeAccountError.noPRF {
             // Cette passkey ne déverrouillera jamais de compte de frais : oubliée, le prochain essai en crée une autre.
+            created = nil
             try? session.savePasskeyToAdd(nil)
             problem = .passkey(FeeAccountError.noPRF.localizedDescription)
             return nil
@@ -339,41 +347,53 @@ final class PasskeyChangeModel {
 
     private enum PasskeyLimit: Error { case full }
 
-    /// La passkey à ajouter : celle de la note si elle est pour ce compte et pas encore listée, sinon une nouvelle,
-    /// notée **avant** toute signature. Le plafond est compté avant la feuille du système.
-    ///
-    /// Revue de sécurité (variante de H4-c) : la note vit dans le fichier du portefeuille, qu'une sauvegarde restaure.
-    /// Lue du fichier, sa clé n'est reprise que si sa passkey, sur ce téléphone, signe avec elle ; une clé remplacée, ou
-    /// une passkey qui n'y est plus, fait oublier la note et créer une nouvelle passkey.
+    /// La passkey à ajouter : celle de la note si elle est pour ce compte, pas encore listée et signée (`isSigned`), sinon
+    /// une nouvelle, notée **avant** toute approbation. Le plafond est compté avant la feuille du système.
     private func passkeyToAdd() async throws -> PasskeySigner {
+        let fees = FeeAccounts(config: session.config, authenticator: authenticator)
         let listed = try await service.passkeys(of: account)
-        if var note = session.passkeyToAdd, note.account == account {
-            if !listed.contains(where: { $0.publicKey == note.publicKey }) {
-                // Créée par ce parcours (l'ajout qui reprend une fois les XLM arrivés) : rien à redemander.
-                if case .add(let made) = change, made.publicKey == note.publicKey {
-                    try await feeAccount(of: &note, prf: nil)
-                    return note.signer
-                }
-                do {
-                    let proof = try await authenticator.assertion(
-                        challenge: SorobanAuth.randomBytes(count: 32), allowedCredentialIDs: [note.credentialID], prf: FeeKey.prfInput,
-                        onlyHere: true
-                    )
-                    if let key = try? P256.Signing.PublicKey(x963Representation: note.publicKey),
-                       let signature = try? P256.Signing.ECDSASignature(rawRepresentation: proof.signature),
-                       key.isValidSignature(signature, for: proof.authenticatorData + Data(SHA256.hash(data: proof.clientDataJSON))) {
-                        try await feeAccount(of: &note, prf: proof.prfOutput)
-                        return note.signer
-                    }
-                } catch let error as PasskeyError where error.fault == .notHere {}
-            }
+        if let note = session.passkeyToAdd, note.account == account {
+            if !listed.contains(where: { $0.publicKey == note.publicKey }), try await isSigned(note, fees) { return note.signer }
             try session.savePasskeyToAdd(nil)
         }
         guard listed.count < PasskeyWebAuthn.maxPasskeys else { throw PasskeyLimit.full }
+        let registration = if let created { created } else { try await createPasskey(fees, hasPasskeys: !listed.isEmpty) }
+        created = registration
+        var note = PasskeyToAdd(account: account, credentialID: registration.credentialID, publicKey: registration.publicKey)
+        // Un compte de frais déjà connu reste celui qui paie. Un Main qui n'en a pas sur ce téléphone (rien que des cartes,
+        // ou des passkeys d'ailleurs ou sans PRF) le gagne ici : celui de la passkey ajoutée, qui paiera l'ajout.
+        if let fee = try await fees.known(for: account) {
+            note.binding = try fee.sign(note: note.bound)
+            try session.savePasskeyToAdd(note)
+        } else {
+            let prf = try await fees.prf(of: registration.credentialID, created: registration.prfOutput)
+            note.paysFees = true
+            note.binding = try fees.derive(prf: prf).sign(note: note.bound)
+            // La note d'abord : un compte de frais gardé sans elle serait financé sans que rien ne rappelle d'ajouter sa passkey.
+            try session.savePasskeyToAdd(note)
+            _ = try fees.remember(prf: prf, credential: registration.credentialID, for: account)
+        }
+        created = nil
+        return note.signer
+    }
+
+    /// Revue de sécurité (variante de H4-c) : le fichier du portefeuille, qu'une sauvegarde restaure, ne décide pas quelle
+    /// clé devient signataire. Une note que le compte de frais de ce téléphone n'a pas signée est oubliée. Sur un téléphone
+    /// restauré, qui n'a pas sa graine, la passkey notée la redonne (Face ID) si c'est d'elle que vient le compte de frais ;
+    /// il n'est gardé que s'il a bien signé la note. La feuille refermée la laisse, comme pour une naissance.
+    private func isSigned(_ note: PasskeyToAdd, _ fees: FeeAccounts) async throws -> Bool {
+        if let fee = try await fees.known(for: account) { return fee.signed(note: note.bound, note.binding) }
+        guard note.paysFees == true else { return false }
+        let prf = try await fees.prf(of: note.credentialID)
+        guard try fees.derive(prf: prf).signed(note: note.bound, note.binding) else { return false }
+        _ = try fees.remember(prf: prf, credential: note.credentialID, for: account)
+        return true
+    }
+
+    private func createPasskey(_ fees: FeeAccounts, hasPasskeys: Bool) async throws -> PasskeyAttestation.Registration {
         // Une passkey listée, présente ici, déverrouille peut-être un compte de frais déjà financé : elle d'abord. Sans
         // elle (ailleurs, sans PRF, ou refusée), la passkey ajoutée en déverrouille un.
-        let fees = FeeAccounts(config: session.config, authenticator: authenticator)
-        if !listed.isEmpty, fees.knownAddress(for: account) == nil, !FeeAccounts.unlockFailed.contains(account) {
+        if hasPasskeys, fees.knownAddress(for: account) == nil, !FeeAccounts.unlockFailed.contains(account) {
             _ = try? await fees.payer(for: account)
         }
         // Un sel neuf par passkey : le même identifiant remplacerait la passkey précédente sur cet authentificateur.
@@ -382,27 +402,7 @@ final class PasskeyChangeModel {
         guard registration.relyingPartyIDHash == PasskeyWebAuthn.relyingPartyIDHash() else {
             throw PasskeyError.invalid("the new passkey belongs to a different site")
         }
-        var note = PasskeyToAdd(account: account, credentialID: registration.credentialID, publicKey: registration.publicKey)
-        try session.savePasskeyToAdd(note)
-        try await feeAccount(of: &note, prf: registration.prfOutput)
-        return note.signer
-    }
-
-    /// Un Main sans compte de frais sur ce téléphone (rien que des cartes, ou des passkeys d'ailleurs ou sans PRF) le
-    /// gagne ici : celui de la passkey ajoutée, qui paiera l'ajout. Notée avant : une reprise redemande la sortie PRF à la
-    /// même passkey, jamais à une seconde. Un compte de frais déjà connu reste celui qui paie.
-    private func feeAccount(of note: inout PasskeyToAdd, prf: Data?) async throws {
-        let fees = FeeAccounts(config: session.config, authenticator: authenticator)
-        guard fees.knownAddress(for: account) == nil else { return }
-        var prf = prf
-        if prf == nil {
-            prf = try await authenticator.assertion(
-                challenge: SorobanAuth.randomBytes(count: 32), allowedCredentialIDs: [note.credentialID], prf: FeeKey.prfInput
-            ).prfOutput
-        }
-        _ = try fees.remember(prf: prf, credential: note.credentialID, for: account)
-        note.paysFees = true
-        try session.savePasskeyToAdd(note)
+        return registration
     }
 
     /// Attend les XLM du compte de frais, puis reprend l'ajout. Annulée quand la vue se ferme.

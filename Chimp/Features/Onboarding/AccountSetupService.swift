@@ -48,12 +48,13 @@ protocol AccountRehearsing {
 /// Implémenté par `ChainAccountSetupService` et `MockAccountSetupService`.
 protocol AccountSetupService {
     /// Dernier ledger, adresse du compte, entrée `set_owner` déclarée, défi.
-    func prepare(card: ChipKeyInfo, pocket: String, accountSalt: Data, fees: CardBirthFees?) async throws -> AccountSetupPlan
+    func prepare(card: ChipKeyInfo, pocket: String, fees: CardBirthFees?) async throws -> AccountSetupPlan
 }
 
-/// Ce qu'une naissance avec carte reçoit de sa passkey : la passkey, au constructeur avec la carte, et son compte de
-/// frais, financé, qui déploie le compte (l'adresse en dépend) et paie chaque envoi.
+/// Ce qu'une naissance avec carte reçoit de sa passkey : le sel du compte, la passkey, au constructeur avec la carte, et
+/// son compte de frais, financé, qui déploie le compte et paie chaque envoi. L'adresse dépend du sel et de lui.
 struct CardBirthFees {
+    let salt: Data
     let passkey: PasskeySigner
     let fee: FeeAccount
 }
@@ -72,17 +73,19 @@ enum AccountSetupError: Error, Equatable, LocalizedError {
 struct ChainAccountSetupService: AccountSetupService {
     let config: ChimpNetworkConfig
 
-    func prepare(card: ChipKeyInfo, pocket: String, accountSalt: Data, fees: CardBirthFees?) async throws -> AccountSetupPlan {
+    func prepare(card: ChipKeyInfo, pocket: String, fees: CardBirthFees?) async throws -> AccountSetupPlan {
         let client = SorobanClient(config: config)
+        // La répétition à blanc n'a ni passkey ni compte de frais : un sel quelconque, rien ne naît.
+        let salt = fees?.salt ?? SorobanAuth.randomBytes(count: 32)
         let account = try ChimpAccountClient(client: client, config: config)
-            .predictedAddress(salt: accountSalt, deployer: fees?.fee.address ?? config.legacyDeployer)
+            .predictedAddress(salt: salt, deployer: fees?.fee.address ?? config.legacyDeployer)
         let ledger = try await client.latestLedger()
         let setOwner = try PocketClient.declareSetOwner(
             pocket: pocket, newOwner: account, passphrase: config.passphrase,
             currentLedger: ledger, nonce: SorobanAuth.randomNonce()
         )
         return AccountSetupPlan(
-            card: card, pocket: pocket, accountSalt: accountSalt,
+            card: card, pocket: pocket, accountSalt: salt,
             account: account, fees: fees, challenge: CardPossession.challenge(), setOwner: setOwner
         )
     }
@@ -151,17 +154,18 @@ final class MockAccountSetupService: AccountSetupService {
         self.delay = delay
     }
 
-    func prepare(card: ChipKeyInfo, pocket: String, accountSalt: Data, fees: CardBirthFees?) async throws -> AccountSetupPlan {
+    func prepare(card: ChipKeyInfo, pocket: String, fees: CardBirthFees?) async throws -> AccountSetupPlan {
         prepareCount += 1
         try await Task.sleep(for: delay)
+        let salt = fees?.salt ?? SorobanAuth.randomBytes(count: 32)
         let account = try ChimpAccountClient.predictedAddress(
-            deployer: fees?.fee.address ?? ChimpNetworkConfig.testnet.legacyDeployer, salt: accountSalt, network: .testnet
+            deployer: fees?.fee.address ?? ChimpNetworkConfig.testnet.legacyDeployer, salt: salt, network: .testnet
         )
         let setOwner = try PocketClient.declareSetOwner(
             pocket: pocket, newOwner: account, passphrase: ChimpNetworkConfig.testnet.passphrase, currentLedger: 1_000, nonce: 42
         )
         let plan = AccountSetupPlan(
-            card: card, pocket: pocket, accountSalt: accountSalt,
+            card: card, pocket: pocket, accountSalt: salt,
             account: account, fees: fees, challenge: Data(repeating: 0x5A, count: 32), setOwner: setOwner
         )
         lastPlan = plan

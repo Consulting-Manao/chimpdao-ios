@@ -156,7 +156,7 @@ struct RealOnboardingTests {
     func realTapSetsPIN() async throws {
         let signer = RecordingSigner()
         let service = MockAccountSetupService(delay: .zero)
-        let model = try ceremony(signer: signer, service: service)
+        let model = ceremony(signer: signer, service: service)
         await model.pinEnter("1234", "1234")
         model.openTapSheet(.real)
         #expect(await model.scan() == .signed)
@@ -178,7 +178,7 @@ struct RealOnboardingTests {
     func savedOnlyAfterConfirmation() async throws {
         let store = InMemoryLocalWalletStore()
         let session = AppSession(store: store, config: .testnet)
-        let model = try ceremony(signer: RecordingSigner(), session: session)
+        let model = ceremony(signer: RecordingSigner(), session: session)
         model.firstName = "Barth"
         model.cardName = "Jungle"
         model.cardColor = .leaf
@@ -207,7 +207,7 @@ struct RealOnboardingTests {
         let chain = FakeAccountChain()
         chain.linkError = FeeAccountError.notFunded("GCCEZQBG5KTHWXPU3FJWHWISNIUHENXKXZKY4QMVA4BL3ZRLGIBPLRFY")
         let signer = RecordingSigner()
-        let model = try ceremony(signer: signer, session: session, chain: chain)
+        let model = ceremony(signer: signer, session: session, chain: chain)
         await model.pinEnter("1234", "1234")
         model.openTapSheet(.real)
         #expect(await model.scan() == .signed)
@@ -229,7 +229,7 @@ struct RealOnboardingTests {
         // Le plan factice signe jusqu'au ledger 1120 : à 1110, il reste moins de 20 ledgers.
         chain.ledger = 1_110
         let signer = RecordingSigner()
-        let model = try ceremony(signer: signer, chain: chain)
+        let model = ceremony(signer: signer, chain: chain)
         await model.pinEnter("1234", "1234")
         model.openTapSheet(.real)
         #expect(await model.scan() == .signed)
@@ -251,7 +251,7 @@ struct RealOnboardingTests {
     func pinSetButSigningFailed() async throws {
         let signer = RecordingSigner()
         signer.setPINError = PINSetButSigningFailed(puk: Data([0xAA, 0xBB, 0xCC, 0xDD, 0x11, 0x22, 0x33, 0x44]), underlying: .transport("lost"))
-        let model = try ceremony(signer: signer)
+        let model = ceremony(signer: signer)
         await model.pinEnter("1234", "1234")
         model.openTapSheet(.real)
         #expect(await model.scan() == .pinSetOnly)
@@ -269,7 +269,7 @@ struct RealOnboardingTests {
     @Test("Une carte avec PIN demande le sien (vérifié, jamais redéfini) ; une DUOX n'en a pas : ni PIN ni SET PIN, un tap")
     func existingPINAndDuox() async throws {
         let withPIN = RecordingSigner()
-        let existing = try ceremony(choice(pinActive: true), signer: withPIN)
+        let existing = ceremony(choice(pinActive: true), signer: withPIN)
         existing.pinCompleted("5678")
         #expect(await existing.scan() == .signed)
         #expect(withPIN.newPINs.isEmpty)
@@ -277,7 +277,7 @@ struct RealOnboardingTests {
         #expect(existing.unlockCode == nil)
 
         let signer = RecordingSigner()
-        let duox = try ceremony(choice(.duox), signer: signer)
+        let duox = ceremony(choice(.duox), signer: signer)
         duox.openTapSheet(.real)
         #expect(await duox.scan() == .signed)
         #expect(signer.newPINs.isEmpty)
@@ -288,7 +288,7 @@ struct RealOnboardingTests {
     @Test("Un tap qui échoue est dit à l'écran, jamais avalé : annulé (retour à l'attente, sans message), mauvaise carte, mauvais PIN, PIN bloqué, carte bougée, réseau en panne avant le tap")
     func tapFailures() async throws {
         func failedTap(_ error: ChipError, pinActive: Bool = false) async throws -> AccountSetupModel {
-            let model = try ceremony(choice(pinActive: pinActive), signer: RecordingSigner(error: error))
+            let model = ceremony(choice(pinActive: pinActive), signer: RecordingSigner(error: error))
             if pinActive { model.pinCompleted("0000") } else { await model.pinEnter("1234", "1234") }
             #expect(await model.scan() != .signed)
             return model
@@ -312,7 +312,7 @@ struct RealOnboardingTests {
         #expect(moved.tapProblem?.technicalDetails.contains("Tag connection lost") == true)
 
         let signer = RecordingSigner()
-        let offline = try ceremony(signer: signer, service: FailingPrepareService())
+        let offline = ceremony(signer: signer, service: FailingPrepareService())
         await offline.pinEnter("1234", "1234")
         #expect(await offline.scan() != .signed)
         #expect(signer.calls.isEmpty, "La carte n'est jamais sollicitée")
@@ -321,7 +321,7 @@ struct RealOnboardingTests {
 
     @Test("Saisies de la cérémonie : prénom et nom de carte bornés ; PIN à choisir, à saisir ou absent selon la carte, 4 chiffres seulement, deux saisies différentes = on recommence")
     func ceremonyInputs() throws {
-        let model = try ceremony(signer: RecordingSigner())
+        let model = ceremony(signer: RecordingSigner())
         model.firstName = "   "
         #expect(!model.canContinueFromName)
         model.firstName = " Léo "
@@ -338,8 +338,8 @@ struct RealOnboardingTests {
 
         #expect(model.pinMode == .choose)
         #expect(!model.canFinish)
-        #expect(try ceremony(choice(pinActive: true), signer: RecordingSigner()).pinMode == .existing)
-        let duox = try ceremony(choice(.duox), signer: RecordingSigner())
+        #expect(ceremony(choice(pinActive: true), signer: RecordingSigner()).pinMode == .existing)
+        let duox = ceremony(choice(.duox), signer: RecordingSigner())
         #expect(duox.pinMode == .none)
         #expect(duox.canFinish)
 
@@ -362,19 +362,6 @@ struct RealOnboardingTests {
         #expect(!model.canFinish)
     }
 
-    @Test("Sel du compte : tiré au hasard pour toute carte, neuve ou orpheline, jamais dérivé de la carte (c'est le user.id de la passkey qui naît avec elle)")
-    func accountSaltIsRandom() async throws {
-        let signer = RecordingSigner()
-        let service = MockAccountSetupService(delay: .zero)
-        for (kind, byte) in [(CardChoice.Kind.fresh, UInt8(0x77)), (.orphan(lastKnown: Fixture.otherAccount), 0x78), (.orphan(lastKnown: nil), 0x79)] {
-            let random = Data(repeating: byte, count: 32)
-            let model = try ceremony(choice(kind: kind), signer: signer, service: service, randomSalt: { random })
-            await model.pinEnter("1234", "1234")
-            #expect(await model.scan() == .signed)
-            #expect(service.lastPlan?.accountSalt == random)
-        }
-    }
-
     #if CHIMP_ADMIN
     @Test("Répétition à blanc, de A3 à A7 : un seul tap lancé tout seul, SET PIN jamais envoyé, ni création ni enregistrement, retour à A1")
     func rehearsalSendsAndSavesNothing() async throws {
@@ -384,7 +371,7 @@ struct RealOnboardingTests {
         let chain = FakeAccountChain()
         let card = FakeInfineon(key: k1Key, pin: nil)
         let onboarding = makeOnboardingModel(session: session, makeSetup: {
-            try self.ceremony($0, signer: TransportSigner(card: card), service: service, chain: chain)
+            self.ceremony($0, signer: TransportSigner(card: card), service: service, chain: chain)
         })
         onboarding.path = [.reading]
         await onboarding.scan()
@@ -444,21 +431,16 @@ struct RealOnboardingTests {
         signer: ChipSigner,
         service: AccountSetupService = MockAccountSetupService(delay: .zero),
         session: AppSession? = nil,
-        chain: AccountCreationChain = FakeAccountChain(),
-        randomSalt: (() throws -> Data)? = nil
-    ) throws -> AccountSetupModel {
+        chain: AccountCreationChain = FakeAccountChain()
+    ) -> AccountSetupModel {
         let choice = choice ?? self.choice()
-        let randomSalt = randomSalt ?? { SorobanAuth.randomBytes(count: 32) }
         #if CHIMP_ADMIN
-        return try AccountSetupModel(
+        return AccountSetupModel(
             choice: choice, service: service, creator: AccountCreator(chain: chain), signer: signer, session: session,
-            rehearsal: service as? AccountRehearsing, randomSalt: randomSalt
+            rehearsal: service as? AccountRehearsing
         )
         #else
-        return try AccountSetupModel(
-            choice: choice, service: service, creator: AccountCreator(chain: chain), signer: signer, session: session,
-            randomSalt: randomSalt
-        )
+        return AccountSetupModel(choice: choice, service: service, creator: AccountCreator(chain: chain), signer: signer, session: session)
         #endif
     }
 
@@ -534,7 +516,7 @@ final class FakeAccountChain: AccountCreationChain {
 
 /// Service dont la préparation échoue (réseau).
 private struct FailingPrepareService: AccountSetupService {
-    func prepare(card: ChipKeyInfo, pocket: String, accountSalt: Data, fees: CardBirthFees?) async throws -> AccountSetupPlan {
+    func prepare(card: ChipKeyInfo, pocket: String, fees: CardBirthFees?) async throws -> AccountSetupPlan {
         throw StellarError.rpc("The request timed out.")
     }
 }

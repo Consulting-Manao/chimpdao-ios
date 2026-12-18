@@ -21,20 +21,16 @@ struct PasskeyBirthNote: Codable, Equatable, Sendable {
     /// Le compte de frais dérivé de cette passkey, qui déploie le compte : l'adresse en dépend. Une reprise qui
     /// dériverait un autre compte de frais déploierait **ailleurs** ; elle est refusée.
     var feePayer: String
-    /// La signature SEP-53 de `bound` par le compte de frais. Revue de sécurité H4-c : la note vit dans le fichier du
-    /// portefeuille, qu'une sauvegarde restaure ; sans elle, une clé publique remplacée naîtrait signataire du compte.
-    /// `nil` dans une note écrite avant elle, qui ne se reprend pas.
+    /// La signature de `bound` par le compte de frais (`FeeAccount.sign(note:)`). `nil` dans une note écrite avant elle,
+    /// qui ne se reprend pas.
     var binding: Data?
 
     var signer: PasskeySigner {
         PasskeySigner(publicKey: publicKey, credentialID: credentialID, relyingPartyIDHash: PasskeyWebAuthn.relyingPartyIDHash())
     }
 
-    /// Ce que signe le compte de frais : le sel, le credential id et la clé publique, chacun précédé de sa longueur pour
-    /// qu'aucun octet ne passe d'un champ à l'autre. L'adresse et le compte de frais en découlent (`checkResumable`).
-    var bound: [UInt8] {
-        [salt, credentialID, publicKey].flatMap { withUnsafeBytes(of: UInt32($0.count).bigEndian, Array.init) + $0 }
-    }
+    /// Ce que signe le compte de frais. L'adresse et le compte de frais en découlent (`checkResumable`).
+    var bound: [Data] { [salt, credentialID, publicKey] }
 }
 
 /// Pourquoi une naissance a été refusée.
@@ -99,7 +95,7 @@ struct PasskeyAccountBirthResult: Equatable, Sendable {
 /// des jours : une reprise y retombe sans nouvelle passkey, et le déploiement est idempotent sur le sel.
 ///
 /// Une naissance avec carte (`OnboardingModel`, la carte tapée d'abord) prend le même chemin jusqu'au compte de frais
-/// financé (`feePasskey`, `waitForFunds`), avec le sel de la carte ; son déploiement est celui de `AccountCreator`.
+/// financé (`cardBirthFees`) ; son déploiement, avec le même sel, est celui de `AccountCreator`.
 @MainActor
 struct PasskeyAccountBirth {
     let accounts: ChimpAccountClient
@@ -125,49 +121,48 @@ struct PasskeyAccountBirth {
         let wasmHash = try Self.birthWasmHash(
             chain: try await FleetClient.readFleet(fleetReader).account, published: config.contracts.accountCode
         )
-        let (note, fee, resumed) = try await feePasskey(salt: nil)
+        let (note, fee, resumed) = try await feePasskey()
         try await waitForFunds(fee)
         return try await finish(note, fee: fee, wasmHash: wasmHash, resumed: resumed)
     }
 
-    /// Naissance avec carte : la passkey et son compte de frais financé, pour le sel de la carte. Le code est vérifié
-    /// d'abord, comme dans `run()` : refusé au seul déploiement, il le serait après la passkey, le financement et le tap.
-    func cardBirthFees(salt: Data) async throws -> CardBirthFees {
+    /// Naissance avec carte : la passkey, son sel et son compte de frais financé. Le code est vérifié d'abord, comme dans
+    /// `run()` : refusé au seul déploiement, il le serait après la passkey, le financement et le tap.
+    func cardBirthFees() async throws -> CardBirthFees {
         _ = try Self.birthWasmHash(chain: try await FleetClient.readFleet(fleetReader).account, published: config.contracts.accountCode)
-        let (note, fee, _) = try await feePasskey(salt: salt)
+        let (note, fee, _) = try await feePasskey()
         try await waitForFunds(fee)
-        return CardBirthFees(passkey: note.signer, fee: fee)
+        return CardBirthFees(salt: note.salt, passkey: note.signer, fee: fee)
     }
 
     // MARK: La passkey et son compte de frais
 
-    /// La passkey d'une naissance et son compte de frais : celle de la note s'il y en a une (pour une carte, avec le
-    /// même sel), sinon une nouvelle, avec `salt` (la carte) ou un sel tiré au hasard.
-    func feePasskey(salt: Data?) async throws -> (note: PasskeyBirthNote, fee: FeeAccount, resumed: Bool) {
-        if let note = try readNote(), salt == nil || note.salt == salt {
-            return (note, try await resume(note), true)
-        }
+    /// La passkey d'une naissance et son compte de frais : celle de la note s'il y en a une, sinon une nouvelle.
+    ///
+    /// Un sel neuf par passkey, jamais dérivé de la carte ni repris d'une note oubliée : c'est son `user.id`, et une
+    /// seconde passkey au même `user.id` remplacerait la première sur l'authentificateur. L'argent de son compte de frais,
+    /// peut-être déjà financé, deviendrait inaccessible.
+    func feePasskey() async throws -> (note: PasskeyBirthNote, fee: FeeAccount, resumed: Bool) {
+        if let note = try readNote() { return (note, try await resume(note), true) }
         onStep(.passkey)
-        let salt = salt ?? SorobanAuth.randomBytes(count: 32)
+        let salt = SorobanAuth.randomBytes(count: 32)
         let registration = try await authenticator.createPasskey(userHandle: salt, displayName: Self.displayName)
         guard registration.relyingPartyIDHash == PasskeyWebAuthn.relyingPartyIDHash() else {
             throw PasskeyError.invalid("the new passkey belongs to a different site")
         }
-        // Certains authentificateurs ne rendent la sortie PRF qu'à une assertion (Ghostsig fait de même).
-        let prf: Data
-        if let output = registration.prfOutput { prf = output } else { prf = try await prfOutput(credentialID: registration.credentialID) }
-        let seed = FeeKey.seed(prf: prf)
-        let keyPair = try FeeKey.keyPair(seed: seed)
-        let account = try accounts.predictedAddress(salt: salt, deployer: keyPair.accountId)
-        try FeeKeyVault.shared.save(seed: seed, credential: registration.credentialID, for: account)
+        let fees = FeeAccounts(config: config, authenticator: authenticator)
+        let prf = try await fees.prf(of: registration.credentialID, created: registration.prfOutput)
+        let fee = try fees.derive(prf: prf)
+        let account = try accounts.predictedAddress(salt: salt, deployer: fee.address)
+        _ = try fees.remember(prf: prf, credential: registration.credentialID, for: account)
         var note = PasskeyBirthNote(
             salt: salt, account: account, credentialID: registration.credentialID,
-            publicKey: registration.publicKey, feePayer: keyPair.accountId
+            publicKey: registration.publicKey, feePayer: fee.address
         )
-        note.binding = Data(try keyPair.signMessage(note.bound))
+        note.binding = try fee.sign(note: note.bound)
         // Écrite **avant** tout envoi : à partir d'ici, une coupure ne perd plus rien.
         try writeNote(note)
-        return (note, FeeAccount(keyPair: keyPair, network: config.network), false)
+        return (note, fee, false)
     }
 
     /// Reprise : pas de nouvelle passkey. Le compte de frais vient de ce téléphone (Face ID s'il est scellé et pas encore
@@ -181,23 +176,15 @@ struct PasskeyAccountBirth {
         let fees = FeeAccounts(config: config, authenticator: authenticator)
         do {
             var fee = try await fees.known(for: note.account)
-            if fee == nil { fee = try fees.remember(prf: try await prfOutput(credentialID: note.credentialID), credential: note.credentialID, for: note.account) }
+            if fee == nil { fee = try fees.remember(prf: try await fees.prf(of: note.credentialID), credential: note.credentialID, for: note.account) }
             guard let fee else { throw FeeAccountError.noPRF }
             try Self.checkResumable(note, feePayer: fee.address, predicted: try accounts.predictedAddress(salt: note.salt, deployer: fee.address))
-            guard let binding = note.binding, (try? fee.keyPair.verifyMessage(note.bound, signature: [UInt8](binding))) == true else {
-                throw PasskeyBirthError.noteNotSigned
-            }
+            guard fee.signed(note: note.bound, note.binding) else { throw PasskeyBirthError.noteNotSigned }
             return fee
         } catch let error where error is PasskeyBirthError || error as? FeeAccountError == .noPRF {
             try writeNote(nil)
             throw error
         }
-    }
-
-    private func prfOutput(credentialID: Data) async throws -> Data {
-        let assertion = try await authenticator.assertion(challenge: SorobanAuth.randomBytes(count: 32), allowedCredentialIDs: [credentialID], prf: FeeKey.prfInput)
-        guard let prf = assertion.prfOutput else { throw FeeAccountError.noPRF }
-        return prf
     }
 
     /// La décision pure de la reprise, sans réseau : la passkey redonne-t-elle le compte de frais et l'adresse de la

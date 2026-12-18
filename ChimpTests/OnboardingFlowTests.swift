@@ -267,7 +267,7 @@ func makeOnboardingModel(
         session: session, reader: MockChipReader(scenario: reader, delay: .zero), service: service,
         signer: MockChipSigner(delay: .zero), joinService: joinService,
         makeSetup: makeSetup ?? {
-            try AccountSetupModel(
+            AccountSetupModel(
                 choice: $0, service: MockAccountSetupService(delay: .zero),
                 creator: AccountCreator(chain: MockAccountCreationChain(delay: .zero)), signer: MockChipSigner(delay: .zero), session: nil
             )

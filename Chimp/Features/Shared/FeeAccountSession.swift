@@ -34,13 +34,13 @@ extension PasskeyAccountBirth {
         )
     }
 
-    /// Pour une naissance avec carte : la passkey et son compte de frais, financé, pour le sel de la carte.
+    /// Pour une naissance avec carte : la passkey, son sel et son compte de frais, financé.
     @MainActor
     static func cardFees(session: AppSession) -> AccountSetupModel.FeeSetup {
-        { salt, onFunding in
+        { onFunding in
             var birth = live(session: session, authenticator: SystemPasskeyAuthenticator())
             birth.onFunding = onFunding
-            return try await birth.cardBirthFees(salt: salt)
+            return try await birth.cardBirthFees()
         }
     }
 }

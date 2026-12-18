@@ -63,7 +63,7 @@ struct OnboardingCatalogPage: View {
                             signer: MockChipSigner(outcome: pinScenario.outcome),
                             joinService: MockAddCardService(scenario: joinScenario),
                             makeSetup: { choice in
-                                try AccountSetupModel(
+                                AccountSetupModel(
                                     choice: choice, service: MockAccountSetupService(scenario: setupScenario),
                                     creator: AccountCreator(chain: MockAccountCreationChain(scenario: creationScenario)),
                                     signer: MockChipSigner(), session: session,

@@ -131,9 +131,10 @@ struct PasskeyAccountBirthTests {
     /// restaurée ailleurs). Revue de sécurité H4-c : la note vit dans le fichier du portefeuille, qu'une sauvegarde
     /// restaure ; une clé que son compte de frais n'a pas signée ne naît jamais signataire. Une note qui ne se reprendra
     /// pas (clé non signée, passkey sans sortie PRF) ne bloque pas la création pour toujours : elle est oubliée, et l'essai
-    /// suivant crée une nouvelle passkey, comme l'erreur le dit.
+    /// suivant crée une nouvelle passkey, comme l'erreur le dit. Sous un autre `user.id` : au même, elle remplacerait la
+    /// première, et les XLM de son compte de frais ne se rendraient plus par elle.
     @MainActor
-    @Test("Une note se reprend intacte (trousseau ou passkey seule) ; une clé remplacée, une note non signée ou une passkey sans sortie PRF : oubliée, et l'essai suivant crée une nouvelle passkey")
+    @Test("Une note se reprend intacte (trousseau ou passkey seule) ; une clé remplacée, une note non signée ou une passkey sans sortie PRF : oubliée, et l'essai suivant crée une nouvelle passkey sans remplacer la première")
     func aNoteResumesOnlyAsItsFeeAccountSignedIt() async throws {
         let config = ChimpNetworkConfig.testnet
         let client = SorobanClient(config: config)
@@ -154,11 +155,11 @@ struct PasskeyAccountBirthTests {
             authenticator: authenticator, fleetReader: ChainFleetReader(client),
             readNote: { stored }, writeNote: { stored = $0 }
         )
-        let (note, fee, _) = try await birth.feePasskey(salt: nil)
+        let (note, fee, _) = try await birth.feePasskey()
         defer { FeeKeyVault.shared.forget(note.account) }
-        #expect(try await birth.feePasskey(salt: nil).resumed)
+        #expect(try await birth.feePasskey().resumed)
         FeeKeyVault.shared.forget(note.account)
-        let (_, again, resumed) = try await birth.feePasskey(salt: nil)
+        let (_, again, resumed) = try await birth.feePasskey()
         #expect(resumed && again.address == fee.address && authenticator.createdCount == 1)
 
         // La clé d'un autre, par l'une et l'autre voie (la seconde garde la graine au trousseau), puis une note d'avant la
@@ -170,7 +171,7 @@ struct PasskeyAccountBirthTests {
         for (written, keychain) in [(altered, true), (altered, false), (unsigned, true)] {
             if !keychain { FeeKeyVault.shared.forget(note.account) }
             stored = written
-            await #expect(throws: PasskeyBirthError.noteNotSigned) { try await birth.feePasskey(salt: nil) }
+            await #expect(throws: PasskeyBirthError.noteNotSigned) { try await birth.feePasskey() }
             #expect(stored == nil)
         }
 
@@ -179,11 +180,12 @@ struct PasskeyAccountBirthTests {
         authenticator.assertionResult = .success(PasskeyAssertion(
             credentialID: PasskeyCoreTests.credentialID, authenticatorData: Data(), clientDataJSON: Data(), signature: Data(), userHandle: nil
         ))
-        await #expect(throws: FeeAccountError.noPRF) { try await birth.feePasskey(salt: nil) }
+        await #expect(throws: FeeAccountError.noPRF) { try await birth.feePasskey() }
         #expect(stored == nil)
-        let (fresh, _, created) = try await birth.feePasskey(salt: nil)
+        let (fresh, _, created) = try await birth.feePasskey()
         defer { FeeKeyVault.shared.forget(fresh.account) }
         #expect(!created && authenticator.createdCount == 2 && stored == fresh)
+        #expect(authenticator.lastUserHandle == fresh.salt && fresh.salt != note.salt)
     }
 
     /// Une naissance avec carte vérifie le code avant la passkey : quand la chaîne nomme une autre tête que celle livrée
@@ -207,7 +209,7 @@ struct PasskeyAccountBirthTests {
             readNote: { stored }, writeNote: { stored = $0 }
         )
         await #expect(throws: PasskeyBirthError.wasmNotRecognised(config.contracts.accountCode.head)) {
-            try await birth.cardBirthFees(salt: SorobanAuth.randomBytes(count: 32))
+            try await birth.cardBirthFees()
         }
         #expect(authenticator.createdCount == 0 && stored == nil)
     }

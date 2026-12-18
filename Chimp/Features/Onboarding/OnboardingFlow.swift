@@ -160,7 +160,7 @@ extension OnboardingModel {
                 session: session, reader: MockChipReader(scenario: .infineon), service: MockOnboardingService(scenario: .fresh),
                 signer: MockChipSigner(), joinService: MockAddCardService(), mode: mode,
                 makeSetup: { choice in
-                    try AccountSetupModel(
+                    AccountSetupModel(
                         choice: choice, service: MockAccountSetupService(), creator: AccountCreator(chain: MockAccountCreationChain()),
                         signer: MockChipSigner(), session: session, rehearsal: MockAccountSetupService()
                     )
@@ -171,21 +171,21 @@ extension OnboardingModel {
         return OnboardingModel(
             session: session, reader: NFCChipReader(), service: ChainOnboardingService(config: session.config),
             signer: NFCChipSigner(), joinService: ChainAddCardService(config: session.config), oracle: ReflectorPriceOracle.shared, mode: mode,
-            makeSetup: { choice in try Self.liveSetup(choice: choice, session: session) }
+            makeSetup: { choice in Self.liveSetup(choice: choice, session: session) }
         )
     }
 
     /// Cérémonie réelle : NFC, réseau de la session, passkey et compte de frais. En Debug et Admin, la répétition à blanc est proposée en plus.
-    private static func liveSetup(choice: CardChoice, session: AppSession) throws -> AccountSetupModel {
+    private static func liveSetup(choice: CardChoice, session: AppSession) -> AccountSetupModel {
         let service = ChainAccountSetupService(config: session.config)
         let creator = AccountCreator(chain: ChainAccountCreation(config: session.config))
         let fees = PasskeyAccountBirth.cardFees(session: session)
         #if CHIMP_ADMIN
-        return try AccountSetupModel(
+        return AccountSetupModel(
             choice: choice, service: service, creator: creator, signer: NFCChipSigner(), session: session, rehearsal: service, feeSetup: fees
         )
         #else
-        return try AccountSetupModel(choice: choice, service: service, creator: creator, signer: NFCChipSigner(), session: session, feeSetup: fees)
+        return AccountSetupModel(choice: choice, service: service, creator: creator, signer: NFCChipSigner(), session: session, feeSetup: fees)
         #endif
     }
 }

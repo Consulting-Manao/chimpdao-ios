@@ -77,9 +77,9 @@ final class AccountSetupModel {
         #endif
     }
 
-    /// La passkey qui naît avec la carte et son compte de frais financé, pour ce sel ; l'adresse à financer est passée
-    /// dès qu'elle est connue. `PasskeyAccountBirth.feePasskey` puis `waitForFunds` dans l'app.
-    typealias FeeSetup = @MainActor (_ salt: Data, _ onFunding: @escaping @MainActor (String) -> Void) async throws -> CardBirthFees
+    /// La passkey qui naît avec la carte, son sel et son compte de frais financé ; l'adresse à financer est passée dès
+    /// qu'elle est connue. `PasskeyAccountBirth.cardBirthFees` dans l'app.
+    typealias FeeSetup = @MainActor (_ onFunding: @escaping @MainActor (String) -> Void) async throws -> CardBirthFees
 
     enum Phase: Equatable {
         case editing
@@ -161,7 +161,6 @@ final class AccountSetupModel {
     private let session: AppSession?
     /// Le réseau où le compte sera créé (`nil` dans le catalogue, sans session).
     var network: StellarNetwork? { session?.network }
-    private let accountSalt: Data
     private let feeSetup: FeeSetup?
     private var fees: CardBirthFees?
     private var plan: AccountSetupPlan?
@@ -172,28 +171,21 @@ final class AccountSetupModel {
     private var rehearsal: AccountRehearsing?
     #endif
 
-    /// `randomSalt` : sel d'une carte orpheline dont l'ancien compte est inconnu (`freshSalt` du terminal), tiré une
-    /// seule fois pour toute la cérémonie. `session` : où enregistrer le compte une fois confirmé (`nil` dans le catalogue).
+    /// `session` : où enregistrer le compte une fois confirmé (`nil` dans le catalogue).
     init(
         choice: CardChoice,
         service: AccountSetupService,
         creator: AccountCreator,
         signer: ChipSigner,
         session: AppSession?,
-        feeSetup: FeeSetup? = nil,
-        randomSalt: () throws -> Data = { SorobanAuth.randomBytes(count: 32) }
-    ) throws {
+        feeSetup: FeeSetup? = nil
+    ) {
         self.choice = choice
         self.feeSetup = feeSetup
         self.service = service
         self.creator = creator
         self.signer = signer
         self.session = session
-        // Le sel est aussi le `user.id` de la passkey qui naît avec la carte. Une naissance laissée en route (sa passkey et
-        // son compte de frais, peut-être déjà financé) reprend avec le sien ; sinon il est tiré au hasard, jamais dérivé de
-        // la carte : une seconde passkey au même `user.id` remplacerait la première sur l'authentificateur, et l'argent de
-        // son compte de frais deviendrait inaccessible.
-        accountSalt = try session?.passkeyBirthNote?.salt ?? randomSalt()
         let mode: PINMode = switch choice.card.kind {
         case .duox: .none
         case .infineon2Go: choice.card.pinActive ? .existing : .choose
@@ -211,12 +203,9 @@ final class AccountSetupModel {
         signer: ChipSigner,
         session: AppSession?,
         rehearsal: AccountRehearsing?,
-        feeSetup: FeeSetup? = nil,
-        randomSalt: () throws -> Data = { SorobanAuth.randomBytes(count: 32) }
-    ) throws {
-        try self.init(
-            choice: choice, service: service, creator: creator, signer: signer, session: session, feeSetup: feeSetup, randomSalt: randomSalt
-        )
+        feeSetup: FeeSetup? = nil
+    ) {
+        self.init(choice: choice, service: service, creator: creator, signer: signer, session: session, feeSetup: feeSetup)
         self.rehearsal = rehearsal
     }
 
@@ -327,7 +316,7 @@ final class AccountSetupModel {
         phase = .feeAccount(nil)
         tapProblem = nil
         do {
-            fees = try await feeSetup(accountSalt) { [weak self] address in self?.phase = .feeAccount(address) }
+            fees = try await feeSetup { [weak self] address in self?.phase = .feeAccount(address) }
             phase = .editing
             return true
         } catch where Task.isCancelled {
@@ -375,7 +364,7 @@ final class AccountSetupModel {
         phase = .preparing
         let plan: AccountSetupPlan
         do {
-            plan = try await service.prepare(card: choice.card, pocket: pocket, accountSalt: accountSalt, fees: fees)
+            plan = try await service.prepare(card: choice.card, pocket: pocket, fees: fees)
         } catch {
             failTap(OnboardingProblem(kind: .couldntCheck, technicalDetails: error.technicalDetails))
             return .failed

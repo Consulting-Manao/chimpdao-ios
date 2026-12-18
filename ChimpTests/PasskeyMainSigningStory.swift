@@ -196,8 +196,11 @@ struct PasskeyMainSigningStory {
         let started = AppSession(store: InMemoryLocalWalletStore(), config: config)
         var birth = PasskeyAccountBirth.live(session: started, authenticator: authenticator)
         birth.fundingPoll = .seconds(1)
-        let (note, fee, _) = try await birth.feePasskey(salt: nil)
-        try await birth.waitForFunds(fee)
+        // Commencée avec une carte : le compte vers lequel elle pointerait est celui que la note annonce.
+        let (born, pocket) = (try await birth.cardBirthFees(), config.contracts.collection)
+        let (note, fee) = (try #require(started.passkeyBirthNote), born.fee)
+        let card = ChipKeyInfo(kind: .infineon2Go, publicKey: Fixture.infineonKey, pinActive: true)
+        #expect(try await ChainAccountSetupService(config: config).prepare(card: card, pocket: pocket, fees: born).account == note.account)
 
         // Le téléphone qui a commencé garde sa note : il finit la création, rien n'est rendu.
         let here = PasskeyOnboardingModel(session: started, authenticator: authenticator)
@@ -240,7 +243,7 @@ struct PasskeyMainSigningStory {
         let client = SorobanClient(config: config)
         let authenticator = SoftwarePasskeys()
         let birth = PasskeyAccountBirth.live(session: AppSession(store: InMemoryLocalWalletStore(), config: config), authenticator: authenticator)
-        let (note, fee, _) = try await birth.feePasskey(salt: nil)
+        let (note, fee, _) = try await birth.feePasskey()
         defer { FeeKeyVault.shared.forget(note.account) }
         try await TestnetFees.friendbot(fee.address)
         let signIn = PasskeySignIn(
@@ -290,7 +293,7 @@ struct PasskeyMainSigningStory {
         // Le compte de frais d'une passkey qui n'ouvre aucun compte (création jamais finie, note perdue).
         let authenticator = SoftwarePasskeys()
         let born = PasskeyAccountBirth.live(session: AppSession(store: InMemoryLocalWalletStore(), config: config), authenticator: authenticator)
-        let (stuck, tiny, _) = try await born.feePasskey(salt: nil)
+        let (stuck, tiny, _) = try await born.feePasskey()
         defer { FeeKeyVault.shared.forget(stuck.account) }
         // Au stroop près : une fusion déclare `classicOperationFee` par opération.
         let fee = Int64(FeeAccount.classicOperationFee)

@@ -183,6 +183,22 @@ nonisolated struct FeeAccount: Sendable {
         try signed.sign(keyPair: keyPair, network: network)
         return signed
     }
+
+    /// Signe (SEP-53) une note qui nomme une passkey, naissance ou ajout. Revue de sécurité H4-c : la note vit dans le
+    /// fichier du portefeuille, qu'une sauvegarde restaure ; sans signature, une clé publique remplacée deviendrait
+    /// signataire du compte.
+    func sign(note fields: [Data]) throws -> Data { Data(try keyPair.signMessage(Self.bytes(of: fields))) }
+
+    /// Ce compte de frais a-t-il signé ces champs ?
+    func signed(note fields: [Data], _ signature: Data?) -> Bool {
+        guard let signature else { return false }
+        return (try? keyPair.verifyMessage(Self.bytes(of: fields), signature: [UInt8](signature))) == true
+    }
+
+    /// Chaque champ précédé de sa longueur : aucun octet ne passe d'un champ à l'autre.
+    private static func bytes(of fields: [Data]) -> [UInt8] {
+        fields.flatMap { withUnsafeBytes(of: UInt32($0.count).bigEndian, Array.init) + $0 }
+    }
 }
 
 /// Le compte de frais vu de la chaîne : son solde, sa réserve, et depuis quand il n'a pas bougé.
@@ -279,6 +295,18 @@ struct FeeAccounts {
         let seed = FeeKey.seed(prf: prf)
         try FeeKeyVault.shared.save(seed: seed, credential: credential, for: main)
         return try FeeAccount(seed: seed, network: config.network)
+    }
+
+    /// La sortie PRF de cette passkey-là : celle de sa création, sinon demandée à elle (Face ID). Certains authentificateurs
+    /// ne la rendent qu'à une assertion (Ghostsig fait de même), et un téléphone restauré n'a plus sa graine.
+    @MainActor
+    func prf(of credential: Data, created: Data? = nil) async throws -> Data {
+        if let created { return created }
+        let assertion = try await authenticator.assertion(
+            challenge: SorobanAuth.randomBytes(count: 32), allowedCredentialIDs: [credential], prf: FeeKey.prfInput
+        )
+        guard let prf = assertion.prfOutput else { throw FeeAccountError.noPRF }
+        return prf
     }
 
     /// Le compte de frais d'une sortie PRF, sans le garder.
