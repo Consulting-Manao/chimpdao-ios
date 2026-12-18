@@ -159,6 +159,9 @@ struct DeclaredAuthorization {
     let expirationLedger: UInt32
     /// `sha256` du préimage : les 32 octets que la puce signe.
     let digest: Data
+    /// L'heure du téléphone quand `preparedAtLedger` était le dernier ledger : l'expiration ne peut pas passer avant que
+    /// ses ledgers aient fermé, au plus vite (`PaymentClient.check`).
+    let preparedAt = Date.now
 
     /// `preSignedAuthEntry` sans la signature : l'appel, qui l'autorise, et l'expiration (ledger actuel + 120).
     init(

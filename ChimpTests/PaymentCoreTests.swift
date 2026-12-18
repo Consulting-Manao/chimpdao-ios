@@ -200,6 +200,11 @@ struct PaymentCoreTests {
         expired.envelopes = ["bb": try envelope(nonce: 7)]
         #expect(try await PaymentClient.check(trace(hash: nil, maxTime: nil), ledger: expired) == .nothingSent)
         #expect(expired.scannedRange == 1000...1120)
+        // Revue de sécurité X-6470312e3e : le même RPC, juste après la signature (préparée à 5000 sur le téléphone), n'obtient
+        // pas « rien n'est parti » : 120 ledgers ne ferment pas en moins de 120 × 4 s, quoi qu'il annonce.
+        #expect(try await PaymentClient.check(trace(hash: nil, maxTime: nil), ledger: expired, now: Date(timeIntervalSince1970: 5479))
+            == .waiting(untilLedger: 1120, estimatedEnd: Date(timeIntervalSince1970: 5480)))
+        #expect(try await PaymentClient.check(trace(hash: nil, maxTime: nil), ledger: expired, now: Date(timeIntervalSince1970: 5480)) == .nothingSent)
 
         // Après l'expiration, elle a servi dans une autre transaction : envoyé, par celle-là.
         let replayed = FakeLedger(latest: (1121, 6000))
@@ -279,7 +284,8 @@ struct PaymentCoreTests {
         let stamped = try! entry(Self.stampedV2)
         return PreparedPayment(
             authorizer: .account(account), token: xlmSAC, destination: admin, units: 10_000_000,
-            entry: stamped, digest: try! SorobanAuth.payloadHash(stamped, passphrase: passphrase, expirationLedger: 1120), expirationLedger: 1120, preparedAtLedger: 1000, approvers: Approvers(cards: [k1Key, r1Key])
+            entry: stamped, digest: try! SorobanAuth.payloadHash(stamped, passphrase: passphrase, expirationLedger: 1120), expirationLedger: 1120, preparedAtLedger: 1000,
+            preparedAt: Date(timeIntervalSince1970: 5000), approvers: Approvers(cards: [k1Key, r1Key])
         )
     }
 

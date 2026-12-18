@@ -56,7 +56,7 @@ struct PaymentClient {
         return PreparedPayment(
             authorizer: authorizer, token: token, destination: destination, units: units,
             entry: declared.entry, digest: declared.digest, expirationLedger: declared.expirationLedger,
-            preparedAtLedger: declared.preparedAtLedger, approvers: try await approvers
+            preparedAtLedger: declared.preparedAtLedger, preparedAt: declared.preparedAt, approvers: try await approvers
         )
     }
 
@@ -149,7 +149,7 @@ struct PaymentClient {
         try await Self.check(trace, ledger: client)
     }
 
-    static func check(_ trace: PaymentTrace, ledger: some PaymentLedger) async throws -> PaymentCheck {
+    static func check(_ trace: PaymentTrace, ledger: some PaymentLedger, now: Date = .now) async throws -> PaymentCheck {
         let latest: (sequence: UInt32, closeTime: UInt64)
         if let hash = trace.transactionHash {
             let lookup = try await ledger.lookUpTransaction(hash)
@@ -181,6 +181,13 @@ struct PaymentClient {
                 return .undetermined("transaction \(hash) is not readable")
             }
             if try self.envelope(envelope, contains: trace.nonce, from: trace.from) { return .sent(hash: hash) }
+        }
+        // Revue de sécurité X-6470312e3e : l'expiration et l'historique viennent du RPC. Tant que l'horloge du téléphone dit
+        // que ses ledgers n'ont pas pu fermer, même au plus vite, rien n'est conclu : un RPC qui garde l'autorisation ne fait
+        // pas signer une seconde fois.
+        if let preparedAt = trace.preparedAt {
+            let earliest = preparedAt + (Double(trace.expirationLedger) - Double(trace.preparedAtLedger)) * LedgerClock.minimumLedgerSeconds
+            if now < earliest { return .waiting(untilLedger: trace.expirationLedger, estimatedEnd: earliest) }
         }
         return .nothingSent
     }
@@ -253,18 +260,18 @@ struct PreparedPayment {
     let expirationLedger: UInt32
     /// Ledger connu à la préparation : l'autorisation n'a pas pu servir avant.
     let preparedAtLedger: UInt32
+    let preparedAt: Date
     /// Qui peut approuver : les cartes et passkeys du Main, ou la carte de la Pocket. Les cartes sont vérifiées **avant**
     /// tout PIN.
     let approvers: Approvers
 
     var from: String { authorizer.address }
 
-
     var trace: PaymentTrace {
         let nonce = (try? SorobanAuth.addressCredentials(entry))?.nonce ?? 0
         return PaymentTrace(
             token: token, from: from, destination: destination, units: units, nonce: nonce,
-            preparedAtLedger: preparedAtLedger, expirationLedger: expirationLedger
+            preparedAtLedger: preparedAtLedger, expirationLedger: expirationLedger, preparedAt: preparedAt
         )
     }
 }
@@ -291,6 +298,8 @@ struct PaymentTrace: Equatable, Sendable, Codable {
     let preparedAtLedger: UInt32
     /// Dernier ledger où l'autorisation signée peut encore être utilisée.
     let expirationLedger: UInt32
+    /// L'heure du téléphone au ledger de la préparation. Optionnelle : une trace gardée avant reste lisible.
+    var preparedAt: Date? = nil
     /// Hash de notre transaction, si elle a peut-être été envoyée.
     var transactionHash: String?
     /// Limite de temps de notre transaction (secondes depuis 1970) : au-delà, elle ne peut plus être incluse.
