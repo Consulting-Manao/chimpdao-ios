@@ -232,6 +232,37 @@ struct PasskeyMainSigningStory {
         #expect(FeeKeyStore.item(note.account) == nil, "the seed of a merged fee account is forgotten")
     }
 
+    /// Revue de sécurité H4-b : un compte archivé manque à la chaîne comme un compte jamais né. Le compte de frais tranche :
+    /// tant qu'il n'a rien envoyé, le compte n'est pas né et sa fermeture est proposée ; dès qu'il a payé, plus jamais.
+    @Test("Connexion par passkey à un compte que la chaîne ne montre pas : sa fermeture est proposée tant que son compte de frais n'a rien envoyé ; après une transaction, rien n'est ouvert ni proposé")
+    func aFeeAccountThatHasPaidIsNeverOfferedForClosing() async throws {
+        let config = ChimpNetworkConfig.testnet
+        let client = SorobanClient(config: config)
+        let authenticator = SoftwarePasskeys()
+        let birth = PasskeyAccountBirth.live(session: AppSession(store: InMemoryLocalWalletStore(), config: config), authenticator: authenticator)
+        let (note, fee, _) = try await birth.feePasskey(salt: nil)
+        defer { FeeKeyVault.shared.forget(note.account) }
+        try await TestnetFees.friendbot(fee.address)
+        let signIn = PasskeySignIn(
+            accounts: ChimpAccountClient(client: client, config: config), client: client, config: config, authenticator: authenticator
+        )
+        guard case .strandedFees(let account, _, _, let opened) = try await signIn.run() else { Issue.record("closing not offered"); return }
+        #expect(account == note.account)
+
+        // Une transaction du compte de frais, comme celle qui déploie le compte ou paie pour lui.
+        let funder = try await TestnetFees.account()
+        let payment = try Transaction(
+            sourceAccount: try await client.source(paidBy: fee),
+            operations: [try PaymentOperation(
+                sourceAccountId: nil, destinationAccountId: funder.address, asset: Asset(type: AssetType.ASSET_TYPE_NATIVE)!, amount: 1
+            )],
+            memo: Memo.none, maxOperationFee: FeeAccount.classicOperationFee
+        )
+        _ = try await client.submitAndWait(try fee.sign(payment, network: client.network))
+        _ = try await TestnetFees.state(client, fee.address) { $0?.sequence != opened.sequence }
+        await #expect(throws: PasskeySignInError.accountNotShown(account: note.account)) { try await signIn.run() }
+    }
+
     @Test("Création par passkey : « Not now » arrête l'attente des XLM, et la reprise finit le même compte avec la même passkey")
     func notNowKeepsTheBirth() async throws {
         let config = ChimpNetworkConfig.testnet

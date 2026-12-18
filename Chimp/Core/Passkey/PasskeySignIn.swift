@@ -24,6 +24,9 @@ enum PasskeySignInError: Error, Equatable, LocalizedError {
     case unrecognisedAccount(account: String)
     /// Le code du compte n'a pas pu être lu : rien n'est ouvert, on peut réessayer.
     case accountUnchecked
+    /// La chaîne ne montre pas le compte, mais son compte de frais a déjà payé : le compte est né, et il est peut-être
+    /// archivé. Rien n'est ouvert, et la fermeture du compte de frais n'est pas proposée.
+    case accountNotShown(account: String)
 
     var errorDescription: String? {
         switch self {
@@ -37,6 +40,8 @@ enum PasskeySignInError: Error, Equatable, LocalizedError {
             "This passkey names an account that isn't a ChimpDAO account (\(account)). Nothing was opened."
         case .accountUnchecked:
             "Couldn't check the account this passkey opens. Nothing was opened. Check your connection and try again."
+        case .accountNotShown(let account):
+            "Couldn't read the account this passkey opens (\(account)), though its fee account has already paid on the network. It may be archived after a long time without use. Nothing was opened or moved."
         }
     }
 }
@@ -86,7 +91,8 @@ struct PasskeySignIn {
 
         // 4. La chaîne tranche, et seulement un compte au code ChimpDAO : n'importe quel contrat peut lister cette passkey.
         var listed: [PasskeySigner] = []
-        if try await client.isDeployed(account) {
+        let deployed = try await client.isDeployed(account)
+        if deployed {
             switch await ChainCardResolver.runsChimpAccountCode(account, client: client, factory: config.contracts.factory) {
             case true?: listed = try await accounts.passkeys(account: account, source: try config.readAccount())
             case false?: throw PasskeySignInError.unrecognisedAccount(account: account)
@@ -96,6 +102,10 @@ struct PasskeySignIn {
         guard let signer = listed.first(where: { $0.credentialID == assertion.credentialID }) else {
             // Même s'il ne tient que sa réserve : l'écran dit alors comment la débloquer, au lieu d'un « pas sur ce compte ».
             if let fee, let state = try await client.feeAccountState(fee.address) {
+                // Revue de sécurité H4-b : la chaîne ne distingue pas un compte jamais déployé d'un compte archivé. Un compte
+                // de frais naît avec la séquence `ledger << 32` et ses bits bas comptent ses transactions : s'il en a envoyé
+                // une, il a déployé ce compte ou payé pour lui. Sa fermeture n'est proposée que s'il n'a jamais rien envoyé.
+                guard deployed || state.sequence & 0xFFFF_FFFF == 0 else { throw PasskeySignInError.accountNotShown(account: account) }
                 return .strandedFees(account: account, credential: assertion.credentialID, fee: fee, state: state)
             }
             throw PasskeySignInError.notOnThatAccount(account: account)
