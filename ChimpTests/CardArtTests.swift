@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import UIKit
 import SwiftUI
 import Testing
@@ -9,7 +10,7 @@ import Testing
 struct CardArtTests {
     // MARK: Adresses
 
-    @Test("Adresses : ipfs:// et toute autre passerelle passent par Filebase (ipfs.io ne sert plus les fichiers) ; une adresse qui n'est pas IPFS est gardée")
+    @Test("Adresses : ipfs:// et toute autre passerelle passent par Filebase (ipfs.io ne sert plus les fichiers) ; toute autre adresse est refusée")
     func addresses() {
         let table: [(input: String, expected: String)] = [
             ("ipfs://bafyabc", "https://ipfs.filebase.io/ipfs/bafyabc"),
@@ -17,11 +18,49 @@ struct CardArtTests {
             ("https://ipfs.io/ipfs/bafybeihfqx4pstq4au6ueuzj4ns2ovmw237zfh2z2qvz6rxssdjzlnpcna/7",
              "https://ipfs.filebase.io/ipfs/bafybeihfqx4pstq4au6ueuzj4ns2ovmw237zfh2z2qvz6rxssdjzlnpcna/7"),
             ("http://dweb.link/ipfs/bafy/3", "https://ipfs.filebase.io/ipfs/bafy/3"),
-            ("https://nft.chimpdao.xyz/card/7", "https://nft.chimpdao.xyz/card/7"),
         ]
         for row in table {
             #expect(CardArtGateway.httpURL(row.input)?.absoluteString == row.expected, "\(row.input)")
         }
+        // Revue de sécurité F-f1b2285211 : une adresse hors de la passerelle apprendrait qui ouvre son wallet, et quand.
+        for elsewhere in ["https://nft.chimpdao.xyz/card/7", "http://tracker.example/card.png", "https://ipfs.filebase.io/ipns/chimp"] {
+            #expect(CardArtGateway.httpURL(elsewhere) == nil, "\(elsewhere)")
+        }
+    }
+
+    // MARK: Tailles
+
+    /// Revue de sécurité F-5a8ab58907 : la passerelle ou l'auteur des métadonnées pourrait servir un dessin démesuré, et
+    /// le Wallet le décoderait à chaque lancement.
+    @Test("Un dessin se décode à la taille de l'écran ; un dessin qui annonce plus de pixels qu'une carte n'en a jamais est refusé sans être décodé")
+    func sizes() async throws {
+        let card = try #require(drawing(background: .brown, subject: .black).pngData())
+        let face = try #require(try await CardArtGateway.face(from: card))
+        #expect(max(face.image.size.width, face.image.size.height) <= Double(CardArtGateway.decodedSide))
+        #expect(CardArtGateway.isCardShaped(width: face.image.size.width, height: face.image.size.height))
+
+        // 8 000 × 5 064 pixels d'un bit : quelques kilo-octets de PNG, 40 millions de pixels.
+        let (width, height) = (8_000, 5_064)
+        let bits = CGDataProvider(data: Data(count: width / 8 * height) as CFData)
+        let huge = try #require(bits.flatMap {
+            CGImage(width: width, height: height, bitsPerComponent: 1, bitsPerPixel: 1, bytesPerRow: width / 8,
+                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGBitmapInfo(), provider: $0, decode: nil,
+                    shouldInterpolate: false, intent: .defaultIntent)
+        })
+        let png = NSMutableData()
+        let destination = try #require(CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, huge, nil)
+        #expect(CGImageDestinationFinalize(destination) && png.length < CardArtGateway.maximumBytes)
+        await #expect(throws: CardArtError.tooLarge) { try await CardArtGateway.face(from: png as Data) }
+    }
+
+    @Test("Une passerelle qui envoie sans fin : la lecture s'arrête à la limite")
+    func theGatewayCannotSendMore() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [EndlessGateway.self]
+        var fetcher = FilebaseFetcher()
+        fetcher.session = URLSession(configuration: configuration)
+        await #expect(throws: CardArtError.tooLarge) { try await fetcher.data(from: try #require(URL(string: CardArtGateway.gateway + "bafy"))) }
     }
 
     // MARK: Métadonnées
@@ -181,4 +220,20 @@ struct CardArtTests {
             return art[publicKey.hex]
         }
     }
+}
+
+/// Une passerelle qui envoie, sans annoncer de taille, un Mo après l'autre jusqu'à dépasser la limite.
+private nonisolated final class EndlessGateway: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard let url = request.url, let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        let megabyte = Data(count: 1 << 20)
+        for _ in 0...(CardArtGateway.maximumBytes / megabyte.count) { client?.urlProtocol(self, didLoad: megabyte) }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }

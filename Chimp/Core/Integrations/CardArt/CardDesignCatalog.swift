@@ -93,7 +93,7 @@ enum CardDesignCatalog {
             var image: UIImage?
             if let drawing = metadata.image, let url = CardArtGateway.httpURL(drawing),
                let data = try? await fetcher.data(from: url) {
-                image = UIImage(data: data)
+                image = try? CardArtGateway.image(from: data)
             }
             designs.append(CardDesign(
                 uri: uri,

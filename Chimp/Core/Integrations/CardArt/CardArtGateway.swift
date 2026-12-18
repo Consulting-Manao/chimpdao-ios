@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import UIKit
 
 /// Le dessin imprimé d'une carte, lu depuis son NFT. Portage de `src/services/ipfs.ts` et `src/services/cards.ts` du
@@ -27,10 +28,17 @@ nonisolated enum CardArtGateway {
     /// service worker gateway only »), et les anciennes métadonnées nomment leurs fichiers par cette adresse-là.
     static let gateway = "https://ipfs.filebase.io/ipfs/"
 
+    /// Revue de sécurité F-5a8ab58907 : la passerelle et l'auteur des métadonnées ne sont crus pour rien, pas même la
+    /// taille. Un dessin de carte imprimé pèse quelques Mo et quelques millions de pixels ; au-delà, il n'est pas lu.
+    static let maximumBytes = 10_000_000
+    static let maximumPixels = 25_000_000
+    /// Le plus grand côté décodé : la largeur de l'écran du plus grand iPhone, en pixels.
+    static let decodedSide = 430 * 3
+
     /// Toute adresse vers une URL Filebase (`toHttpUrl`) :
     /// - `ipfs://<chemin>` devient une URL Filebase ;
     /// - toute `http(s)://<hôte>/ipfs/<chemin>` est ramenée sur Filebase ;
-    /// - le reste est rendu tel quel (et refusé si ce n'est pas une URL).
+    /// - le reste est refusé : rien n'est lu ailleurs que sur la passerelle, en https (revue de sécurité F-f1b2285211).
     static func httpURL(_ uri: String) -> URL? {
         let trimmed = uri.trimmingCharacters(in: .whitespacesAndNewlines)
         if let path = trimmed.components(separatedBy: "ipfs://").last, trimmed.hasPrefix("ipfs://") {
@@ -39,7 +47,7 @@ nonisolated enum CardArtGateway {
         if let range = trimmed.range(of: #"^https?://[^/]+/ipfs/"#, options: .regularExpression) {
             return URL(string: gateway + String(trimmed[range.upperBound...]))
         }
-        return URL(string: trimmed)
+        return nil
     }
 
     /// Décode les métadonnées d'un NFT. Tolérant : un champ absent n'est pas une erreur, le dessin s'affichera ou non.
@@ -115,13 +123,29 @@ nonisolated enum CardArtGateway {
         return pixels
     }
 
+    /// Le dessin décodé tout de suite, au plus à `decodedSide` pixels de côté. Ses dimensions sont lues avant : un dessin
+    /// qui annonce plus de `maximumPixels` n'est jamais décodé.
+    static func image(from data: Data) throws -> UIImage {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int else {
+            throw CardArtError.notAnImage
+        }
+        guard width * height <= maximumPixels else { throw CardArtError.tooLarge }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: decodedSide,
+        ]
+        guard let decoded = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { throw CardArtError.notAnImage }
+        return UIImage(cgImage: decoded)
+    }
+
     /// La face d'une carte : le dessin décodé, s'il a les proportions d'une carte, et sa couleur de fond. Hors de l'acteur
-    /// principal : une image pleine taille se décode en plusieurs millisecondes, et décodée ici, elle s'affiche ensuite
-    /// sans l'être à nouveau. `nil` pour un dessin qui n'a pas la forme d'une carte.
+    /// principal : décodée ici, l'image s'affiche ensuite sans l'être à nouveau. `nil` pour un dessin qui n'a pas la
+    /// forme d'une carte.
     @concurrent static func face(from data: Data) async throws -> (image: UIImage, background: UIColor?)? {
-        guard let drawing = UIImage(data: data) else { throw CardArtError.notAnImage }
-        guard isCardShaped(width: drawing.size.width, height: drawing.size.height) else { return nil }
-        let image = await drawing.byPreparingForDisplay() ?? drawing
+        let image = try image(from: data)
+        guard isCardShaped(width: image.size.width, height: image.size.height) else { return nil }
         return (image, backgroundColor(of: image))
     }
 
@@ -138,6 +162,8 @@ nonisolated enum CardArtGateway {
 enum CardArtError: Error, Equatable, LocalizedError {
     case malformedMetadata
     case notAnImage
+    /// Plus d'octets ou de pixels qu'un dessin de carte n'en a jamais.
+    case tooLarge
     /// L'adresse rendue par le contrat n'est pas une URL exploitable.
     case malformedURI(String)
 
@@ -145,6 +171,7 @@ enum CardArtError: Error, Equatable, LocalizedError {
         switch self {
         case .malformedMetadata: "This card's design couldn't be read."
         case .notAnImage: "This card's design isn't an image."
+        case .tooLarge: "This card's design is too large to show."
         case .malformedURI(let uri): "This card's design is at an address I can't open (\(uri))."
         }
     }
@@ -156,19 +183,23 @@ protocol CardArtFetching: Sendable {
 }
 
 /// Lecture par le réseau, sans en-tête ni identifiant : la passerelle ne reçoit que l'adresse publique du fichier, et les
-/// cartes d'un même dessin demandent le même (rien n'identifie une carte).
-struct FilebaseFetcher: CardArtFetching {
+/// cartes d'un même dessin demandent le même (rien n'identifie une carte). Lu hors de l'acteur principal, et jamais plus
+/// de `CardArtGateway.maximumBytes`.
+nonisolated struct FilebaseFetcher: CardArtFetching {
     var session: URLSession = .shared
     var timeout: TimeInterval = 20
 
-    nonisolated init() {}
-
-    func data(from url: URL) async throws -> Data {
+    @concurrent func data(from url: URL) async throws -> Data {
         var request = URLRequest(url: url)
         request.timeoutInterval = timeout
-        let (data, response) = try await session.data(for: request)
+        let (bytes, response) = try await session.bytes(for: request)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw StellarError.rpc("\(url.host ?? "gateway") answered \(http.statusCode)")
+        }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < CardArtGateway.maximumBytes else { throw CardArtError.tooLarge }
+            data.append(byte)
         }
         return data
     }
