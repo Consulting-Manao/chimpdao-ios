@@ -27,10 +27,10 @@ struct ChimpApp: App {
     }
 
     /// Réglage « Sounds » (I2), lu à chaque son, et le verrou de cette session.
-    private static func lock(for session: AppSession, unlocked: Bool = false) -> AppLock {
+    private static func lock(for session: AppSession, following previous: AppLock? = nil) -> AppLock {
         let preferences = session.preferences
         ChimpSoundPlayer.shared.isEnabled = { preferences.soundsEnabled }
-        return AppLock(session: session, alwaysLocked: isAdminApp, vault: isRunningTests ? FeeKeyVault() : .shared, unlocked: unlocked)
+        return AppLock(session: session, alwaysLocked: isAdminApp, vault: isRunningTests ? FeeKeyVault() : .shared, following: previous)
     }
 
     /// Reconstruit la session sur un autre réseau (Réglages › Network). Chaque réseau a ses
@@ -38,14 +38,14 @@ struct ChimpApp: App {
     private func switchNetwork(to network: StellarNetwork) {
         guard ChimpNetworkChoice.current != network else { return }
         ChimpNetworkChoice.current = network
-        // L'app ouverte le reste : la personne vient de choisir le réseau dans Settings.
-        reload(unlocked: !lock.isLocked)
+        // La personne vient de choisir le réseau dans Settings : l'app ouverte le reste si son propriétaire y a été vérifié.
+        reload(following: lock)
     }
 
     /// Relit le wallet du réseau choisi : une session neuve, et son verrou.
-    private func reload(unlocked: Bool = false, isAutomaticRetry: Bool = false) {
+    private func reload(following previous: AppLock? = nil, isAutomaticRetry: Bool = false) {
         session = AppSession.live(config: ChimpNetworkConfig.forThisBuild(), isAutomaticRetry: isAutomaticRetry)
-        lock = Self.lock(for: session, unlocked: unlocked)
+        lock = Self.lock(for: session, following: previous)
     }
 
     var body: some Scene {

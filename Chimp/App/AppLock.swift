@@ -113,21 +113,28 @@ final class AppLock {
     private var lockedAccount: String?
     /// Dernier échec technique (texte pour « Technical details »).
     private(set) var lastFailure: String?
+    /// Le propriétaire de l'iPhone a donné Face ID ou son code depuis le dernier passage en arrière-plan, ici ou dans la
+    /// session que celle-ci remplace (changement de réseau). « Pas verrouillée » ne le prouve pas : sans compte ouvert, rien
+    /// n'a été demandé (revue de sécurité F-dc1bd94e66).
+    private(set) var ownerVerified: Bool
 
     /// Chimp Admin (`CHIMP_ADMIN_APP`, décision de Barth du 2026-10-20) : verrouillée à **chaque ouverture**, avec ou
     /// sans compte (la clé admin testnet est dans le trousseau de ce téléphone).
     let alwaysLocked: Bool
 
-    /// `unlocked` : un nouveau verrou pour une session déjà ouverte (changement de réseau), sans redemander Face ID.
+    /// `previous` : le verrou de la session que celle-ci remplace (changement de réseau). L'app ouverte le reste, sans
+    /// redemander Face ID, seulement si son propriétaire y a été vérifié.
     init(
         session: AppSession, authenticator: DeviceAuthenticator = LocalDeviceAuthenticator(), alwaysLocked: Bool = false,
-        vault: FeeKeyVault = .shared, unlocked: Bool = false
+        vault: FeeKeyVault = .shared, following previous: AppLock? = nil
     ) {
         self.session = session
         self.authenticator = authenticator
         self.alwaysLocked = alwaysLocked
         self.vault = vault
-        let locked = !unlocked && (alwaysLocked || session.wallet.account != nil)
+        let verified = previous?.ownerVerified ?? false
+        ownerVerified = verified
+        let locked = !verified && (alwaysLocked || session.wallet.account != nil)
         isLocked = locked
         promptsWhenActive = locked
         lockedAccount = session.wallet.account?.address
@@ -148,6 +155,7 @@ final class AppLock {
     /// L'app passe en arrière-plan : les graines ouvertes sont oubliées, et l'app se verrouille (l'aperçu du sélecteur
     /// d'apps ne montre plus les soldes).
     func didEnterBackground() {
+        ownerVerified = false
         vault.close(locked: isEnabled)
         guard isEnabled else { return }
         isLocked = true
@@ -184,7 +192,7 @@ final class AppLock {
         await open { await self.authenticator.authenticateWithPasscode(reason: Self.reason, context: $0) }
     }
 
-    private func open(_ authenticate: (LAContext) async -> DeviceAuthenticationResult) async {
+    private func open(_ ask: (LAContext) async -> DeviceAuthenticationResult) async {
         guard isLocked, !isAuthenticating else { return }
         guard isEnabled else {
             isLocked = false
@@ -193,10 +201,7 @@ final class AppLock {
         }
         // Sans code sur l'iPhone, l'écran de verrouillage demande d'en mettre un.
         guard authenticator.kind() != .unavailable else { return }
-        isAuthenticating = true
-        let context = LAContext()
-        let result = await authenticate(context)
-        isAuthenticating = false
+        let (result, context) = await authenticate(ask)
         switch result {
         case .success:
             lastFailure = nil
@@ -207,5 +212,28 @@ final class AppLock {
         case .failed(let detail):
             lastFailure = detail
         }
+    }
+
+    /// Face ID (avec repli sur le code), même sans compte ouvert : un compte qui s'ouvrirait sans tap de carte ne se montre
+    /// qu'au propriétaire de l'iPhone (`CrossNetworkSignIn`). Demandé une fois jusqu'au prochain arrière-plan ; sans code
+    /// sur l'iPhone, jamais vrai.
+    func verifyOwner() async -> Bool {
+        guard !ownerVerified else { return true }
+        guard !isAuthenticating, authenticator.kind() != .unavailable else { return false }
+        let (result, context) = await authenticate { await self.authenticator.authenticate(reason: Self.reason, context: $0) }
+        guard result == .success else { return false }
+        await vault.open(context: context)
+        return true
+    }
+
+    /// Face ID ou le code, demandé maintenant : la seule façon dont le propriétaire devient vérifié. Le contexte réussi ouvre
+    /// ensuite les graines ; l'appelant change son état avant, pour qu'un arrière-plan pendant l'ouverture ait le dernier mot.
+    private func authenticate(_ ask: (LAContext) async -> DeviceAuthenticationResult) async -> (DeviceAuthenticationResult, LAContext) {
+        isAuthenticating = true
+        let context = LAContext()
+        let result = await ask(context)
+        isAuthenticating = false
+        if result == .success { ownerVerified = true }
+        return (result, context)
     }
 }

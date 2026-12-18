@@ -4,6 +4,8 @@ import SwiftUI
 /// Parcours d'onboarding : A1 (racine), visite, A2, A3, H3. S'affiche tant qu'aucun compte n'est ouvert sur ce téléphone.
 struct OnboardingFlow: View {
     @State var model: OnboardingModel
+    /// Absent du catalogue : rien ne s'y ouvre d'un autre réseau.
+    @Environment(AppLock.self) private var lock: AppLock?
     #if DESIGN_CATALOG
     @State private var isShowingCatalog = false
     #endif
@@ -17,7 +19,7 @@ struct OnboardingFlow: View {
                 .toolbar(.hidden, for: .navigationBar)
                 .swipesBack()
                 .task { await model.refreshPasskeyAvailability() }
-                .task { await model.findAccountFromKnownCards() }
+                .task { [lock] in await model.findAccountFromKnownCards(verifyOwner: { await lock?.verifyOwner() ?? false }) }
                 .navigationDestination(for: OnboardingRoute.self) { route in
                     destination(route)
                         .toolbar(.hidden, for: .navigationBar)

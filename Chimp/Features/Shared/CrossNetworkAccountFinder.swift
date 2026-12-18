@@ -40,10 +40,14 @@ enum CrossNetworkAccountFinder {
 
 /// Ce que la recherche a conclu, pour que l'écran le **dise** au lieu de laisser deviner.
 enum CrossNetworkOutcome: Equatable {
-    /// Ce téléphone ne connaît aucune carte d'un autre réseau : accueil normal.
+    /// Ce téléphone ne connaît aucune carte d'un autre réseau, ou leurs comptes d'ici en ont été déconnectés : accueil normal.
     case nothingKnown
     /// Le compte a été retrouvé et ouvert.
     case opened(account: String)
+    /// Le compte d'une carte est ici, mais rien ne l'a ouvert : sans tap, seul le propriétaire de l'iPhone (Face ID ou son
+    /// code) peut l'ouvrir, et il ne l'a pas fait (annulé, refusé, iPhone sans code), ou le wallet n'a pas pu s'écrire. La
+    /// carte l'ouvre d'un tap.
+    case found(account: String, card: SavedCard)
     /// Les cartes connues existent, mais aucune n'a encore de compte **ici**. C'est le cas courant
     /// d'un premier passage sur un réseau : il n'y a rien à retrouver, il y a un compte à créer.
     case noAccountYet(cards: [SavedCard])
@@ -58,6 +62,9 @@ enum CrossNetworkOutcome: Equatable {
 struct CrossNetworkSignIn {
     let session: AppSession
     let resolver: any CardResolving
+    /// Face ID ou le code de l'iPhone (`AppLock.verifyOwner`) : vrai si le propriétaire est vérifié. Demandé seulement quand
+    /// un compte s'ouvrirait.
+    let verifyOwner: @MainActor () async -> Bool
     /// Injecté dans les tests ; en vrai, les fichiers des autres réseaux.
     var otherWallets: @MainActor (StellarNetwork) -> [LocalWallet] = CrossNetworkAccountFinder.otherNetworkWallets
 
@@ -79,6 +86,8 @@ struct CrossNetworkSignIn {
         let known = cards.filter { seen.insert($0.publicKey).inserted }
         guard !known.isEmpty else { return .nothingKnown }
 
+        // Un compte que la personne a déconnecté de ce téléphone, sur ce réseau, ne se rouvre pas de lui-même (X-6040a350fb).
+        let disconnected = Set((session.wallet.disconnectedAccounts ?? []).map(\.address))
         var found: [(account: String, card: SavedCard)] = []
         for card in known {
             guard let bytes = Data(hex: card.publicKey), let key = try? ChipPublicKey(bytes) else { continue }
@@ -89,18 +98,28 @@ struct CrossNetworkSignIn {
             found.append((account, card))
         }
 
-        let accounts = Set(found.map(\.account))
+        let accounts = Set(found.map(\.account)).subtracting(disconnected)
         switch accounts.count {
+        case 0 where !found.isEmpty:
+            return .nothingKnown
         case 0:
             return .noAccountYet(cards: known)
         case 1:
-            guard let account = accounts.first else { return .noAccountYet(cards: known) }
-            // La carte garde le nom et la couleur qu'elle avait sur l'autre réseau : c'est le même
-            // objet dans la main de la personne. Les autres cartes du compte viendront de la chaîne.
-            try? session.signIn(account: account, card: found[0].card)
+            guard let account = accounts.first, let card = found.first(where: { $0.account == account })?.card else {
+                return .noAccountYet(cards: known)
+            }
+            // Les lectures prennent du temps : un compte ouvert entre-temps (un tap) n'est jamais remplacé. Puis, sans tap,
+            // rien ne prouve que la personne qui tient l'iPhone est celle du compte : Face ID ou le code d'abord.
+            guard session.wallet.account == nil else { return .nothingKnown }
+            guard await verifyOwner() else { return .found(account: account, card: card) }
+            // La carte garde son nom, sa couleur et son dessin : c'est le même objet dans la main de la personne. Son
+            // wallet et son numéro sont ceux de l'autre réseau : ils seront lus sur celui-ci (H4-a). Les autres cartes
+            // du compte viendront de la chaîne.
+            let record = SavedCard(publicKey: card.publicKey, chip: card.chip, name: card.name, color: card.color, usesDesign: card.usesDesign)
+            guard (try? session.signIn(account: account, card: record)) != nil else { return .found(account: account, card: card) }
             return .opened(account: account)
         default:
-            return .several(accounts: accounts.sorted(), cards: found.map(\.card))
+            return .several(accounts: accounts.sorted(), cards: found.filter { accounts.contains($0.account) }.map(\.card))
         }
     }
 }

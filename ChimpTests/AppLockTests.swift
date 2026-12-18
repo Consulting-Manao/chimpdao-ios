@@ -64,6 +64,46 @@ struct AppLockTests {
         #expect(!lock.isLocked && face.faceIDRequests == 2)
     }
 
+    // MARK: Changer de réseau
+
+    /// Le propriétaire est vérifié par Face ID ou son code, depuis le dernier arrière-plan : c'est cela seul qu'un changement
+    /// de réseau garde. Une app jamais déverrouillée (pas de compte, donc pas de verrou), même avec un compte ouvert d'un tap
+    /// depuis, arrive verrouillée sur un réseau qui en a un (F-dc1bd94e66). `verifyOwner` demande Face ID même sans compte,
+    /// une fois, et jamais sans code sur l'iPhone.
+    @Test("Changer de réseau garde l'app ouverte seulement si son propriétaire a donné Face ID ou son code depuis le dernier arrière-plan")
+    func aNetworkSwitchKeepsOnlyAVerifiedOwner() async throws {
+        let face = FakeAuthenticator()
+        let vault = FeeKeyVault()
+        let mainnet = { (previous: AppLock) in
+            AppLock(session: AppSession(store: InMemoryLocalWalletStore(self.wallet()), config: .mainnet), authenticator: face, vault: vault, following: previous)
+        }
+        let empty = AppSession(store: InMemoryLocalWalletStore(LocalWallet(tourSeen: true)), config: .testnet)
+        let lock = AppLock(session: empty, authenticator: face, vault: vault)
+        try empty.signIn(account: shop, card: SavedCard(publicKey: "04", chip: "infineon2Go"))
+        await lock.accountDidChange()
+        #expect(!lock.isLocked && !lock.ownerVerified, "Ouverte d'un tap, sans verrou avant : rien n'a prouvé qui tient l'iPhone")
+        #expect(mainnet(lock).isLocked)
+
+        face.results = [.cancelled]
+        let cancelled = await lock.verifyOwner()
+        let verified = await lock.verifyOwner()
+        let again = await lock.verifyOwner()
+        #expect(!cancelled && verified && again && face.faceIDRequests == 2, "Une fois jusqu'au prochain arrière-plan")
+        let next = mainnet(lock)
+        #expect(!next.isLocked && next.ownerVerified, "Vérifié : l'app ouverte le reste, et au retour aussi")
+        #expect(!mainnet(next).isLocked)
+
+        lock.didEnterBackground()
+        #expect(mainnet(lock).isLocked)
+        await lock.didBecomeActive()
+        #expect(!lock.isLocked && !mainnet(lock).isLocked && face.faceIDRequests == 3, "Le Face ID du déverrouillage vérifie aussi")
+
+        lock.didEnterBackground()
+        face.lockKind = .unavailable
+        let withoutPasscode = await lock.verifyOwner()
+        #expect(!withoutPasscode && face.faceIDRequests == 3, "Sans code sur l'iPhone, rien ne prouve qui le tient")
+    }
+
     // MARK: Une session
 
     /// L'histoire d'une session : lancement verrouillé (une demande de graine attend, sans rien montrer), un Face ID ouvre

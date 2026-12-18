@@ -635,15 +635,15 @@ final class OnboardingModel {
     }
 
     /// Arrivée sur un réseau où ce téléphone n'a pas de compte : essayer les cartes qu'il connaît d'un
-    /// autre réseau, et ouvrir le compte de la première qui en a un ici. Silencieux — sans résultat,
-    /// l'accueil normal reste.
+    /// autre réseau, et ouvrir le compte de la première qui en a un ici, une fois le propriétaire de
+    /// l'iPhone vérifié (`verifyOwner`). Silencieux — sans résultat, l'accueil normal reste.
     ///
     /// C'est la réponse au « je veux garder mon compte en changeant de réseau » : l'adresse ne peut pas
     /// être la même (voir ``CrossNetworkAccountFinder``), mais la carte, elle, l'est.
-    func findAccountFromKnownCards() async {
+    func findAccountFromKnownCards(verifyOwner: @escaping @MainActor () async -> Bool) async {
         guard mode == .onboarding, session.wallet.account == nil else { return }
         crossNetwork = await CrossNetworkSignIn(
-            session: session, resolver: ChainCardResolver(config: session.config)
+            session: session, resolver: ChainCardResolver(config: session.config), verifyOwner: verifyOwner
         ).run()
     }
 
@@ -655,6 +655,11 @@ final class OnboardingModel {
         switch crossNetwork {
         case .nothingKnown, .opened:
             return nil
+        case .found(_, let card):
+            return CrossNetworkNote(
+                title: String(localized: "Your account on \(network) is here"),
+                detail: String(localized: "Tap \(Self.name(of: card)) to open it.")
+            )
         case .noAccountYet(let cards):
             return CrossNetworkNote(
                 title: String(localized: "No account on \(network) yet"),
