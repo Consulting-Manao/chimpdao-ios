@@ -93,7 +93,8 @@ struct ActivityArrivalTests {
         #expect(sources[cctp.forwarder]?.protocolName == "Circle CCTP")
         let payer = try #require(rozo.payoutAccounts.first)
         let rows = ActivityRecord.classifyingArrivals(
-            [transfer(from: payer, to: drawer, amount: Decimal(string: "0.1")!), transfer(from: payer, to: Fixture.account)],
+            [transfer(from: payer, to: drawer, amount: Decimal(string: "0.1")!), transfer(from: payer, to: Fixture.account),
+             transfer(from: payer, to: drawer, amount: Decimal(string: "0.01")!)],
             sources: sources, drawers: [drawer]
         )
         #expect(rows[0].event == .bridgeArrival)
@@ -102,5 +103,6 @@ struct ActivityArrivalTests {
         #expect(rows[0].kind(drawers: [drawer]) == .arrived)
         #expect(rows[1].event == .transfer)
         #expect(ActivityViewModel.arrivalLine(rows[0]) == "from Base · via ROZO")
+        #expect(rows[2].kind(drawers: [drawer]) == .dust, "N'importe qui fait livrer presque rien chez un autre")
     }
 }

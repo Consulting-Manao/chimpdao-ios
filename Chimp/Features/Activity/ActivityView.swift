@@ -127,6 +127,8 @@ struct ActivityContent: View {
     private var shownFilter: ActivityViewModel.Filter { filter ?? model.filter }
     /// Textes de chargement et d'état vide tirés au hasard (`ChimpyLines`).
     @State private var seed = ChimpyLines.seed()
+    /// Tickets dont la poussière est dépliée.
+    @State private var openDust: Set<ActivityTicket.ID> = []
 
     var body: some View { content }
 
@@ -182,20 +184,24 @@ struct ActivityContent: View {
             title: ticket.title, date: ticket.date, net: ticket.net, netColor: color(ticket.netTone),
             showsSeal: !ticket.isPending && ticket.vaultProtocols == nil, tilt: tilt
         ) {
-            ForEach(Array(ticket.rows.enumerated()), id: \.element.id) { index, row in
+            rows(ticket.rows)
+            if !ticket.dust.isEmpty {
+                let isOpen = openDust.contains(ticket.id)
                 Button {
-                    if let record = row.record { model.selectedRecord = record } else { onPending() }
+                    openDust.formSymmetricDifference([ticket.id])
                 } label: {
                     ChimpTicketRow(
-                        title: row.title, meta: row.meta, stamp: row.stamp.text, stampColor: row.stamp.color,
-                        stampTilt: index.isMultiple(of: 2) ? -3 : 2.5, amount: row.amount,
-                        amountColor: color(row.tone), secondaryAmount: row.secondaryAmount,
-                        secondaryAmountColor: Color(.chimpStampReceived)
+                        title: ticket.dust.count == 1 ? String(localized: "1 tiny payment") : String(localized: "\(ticket.dust.count) tiny payments"),
+                        meta: isOpen ? String(localized: "Tap to close") : String(localized: "Tap to open"),
+                        stamp: ActivityStamp.tiny.text, stampColor: ActivityStamp.tiny.color,
+                        // Un actif par ligne : la colonne des montants est étroite.
+                        amount: ticket.dustTotal?.replacing(" · ", with: "\n")
                     )
                 }
                 .buttonStyle(ChimpPressableStyle())
                 .accessibilityElement(children: .combine)
-                .accessibilityHint(row.record == nil ? Text("Opens the status") : Text("Opens the receipt"))
+                .accessibilityValue(isOpen ? Text("Shown") : Text("Hidden"))
+                if isOpen { rows(ticket.dust) }
             }
             if let protocols = ticket.vaultProtocols {
                 // I1g : pas de sceau ni de fond vert, la ligne des protocoles et l'avertissement (décision du 2026-10-15).
@@ -210,6 +216,24 @@ struct ActivityContent: View {
                 }
                 .padding(.top, ChimpSpacing.s)
             }
+        }
+    }
+
+    private func rows(_ rows: [ActivityRow]) -> some View {
+        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+            Button {
+                if let record = row.record { model.selectedRecord = record } else { onPending() }
+            } label: {
+                ChimpTicketRow(
+                    title: row.title, meta: row.meta, stamp: row.stamp.text, stampColor: row.stamp.color,
+                    stampTilt: index.isMultiple(of: 2) ? -3 : 2.5, amount: row.amount,
+                    amountColor: color(row.tone), secondaryAmount: row.secondaryAmount,
+                    secondaryAmountColor: Color(.chimpStampReceived)
+                )
+            }
+            .buttonStyle(ChimpPressableStyle())
+            .accessibilityElement(children: .combine)
+            .accessibilityHint(row.record == nil ? Text("Opens the status") : Text("Opens the receipt"))
         }
     }
 
@@ -258,6 +282,7 @@ extension ActivityStamp {
         switch self {
         case .paid: "Paid"
         case .gotIt: "Got it"
+        case .tiny: "Tiny"
         case .moved: "Moved"
         case .newCard: "New card"
         case .pending: "Pending"
@@ -273,7 +298,7 @@ extension ActivityStamp {
         switch self {
         case .paid: Color(.chimpStampPaid)
         case .gotIt: Color(.chimpStampReceived)
-        case .moved: Color(.chimpTicketMuted)
+        case .tiny, .moved: Color(.chimpTicketMuted)
         case .newCard: Color(.chimpStampCard)
         case .pending: Color(.chimpStampPending)
         case .swapped: Color(.chimpTicketMuted)

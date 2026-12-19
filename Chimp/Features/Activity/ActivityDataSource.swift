@@ -167,6 +167,8 @@ final class MockActivityDataSource: ActivityDataSource {
         case pending
         /// Une journée qui mêle XLM et USDC (total par actif).
         case mixedAssets
+        /// Des paiements de presque rien, repliés sous une ligne du ticket.
+        case tinyPayments
         /// Aucun mouvement.
         case empty
         /// Première lecture qui ne se termine pas.
@@ -244,7 +246,7 @@ final class MockActivityDataSource: ActivityDataSource {
         case .empty:
             try await Task.sleep(for: .milliseconds(600))
             return AccountActivity()
-        case .standard, .pending, .mixedAssets:
+        case .standard, .pending, .mixedAssets, .tinyPayments:
             try await Task.sleep(for: .milliseconds(600))
             return AccountActivity(records: records)
         }
@@ -303,6 +305,12 @@ final class MockActivityDataSource: ActivityDataSource {
         if scenario == .mixedAssets {
             rows.append(transfer("t4", Self.main, Self.shop, "XLM", "0.5", at(0, 8, 45)))
             rows.append(transfer("t5", Self.maya, Self.jungle, "XLM", "1757.5", at(0, 8, 10)))
+        }
+        if scenario == .tinyPayments {
+            rows.append(transfer("d1", Self.maya, Self.main, "XLM", "0.0000001", at(0, 10, 15)))
+            rows.append(transfer("d2", Self.shop, Self.main, "USDC", "0.0000001", at(0, 10, 20)))
+            rows.append(transfer("d3", Self.maya, Self.jungle, "XLM", "0.5", at(0, 13, 40)))
+            rows.append(transfer("d4", Self.shop, Self.main, "XLM", "0.0000001", at(3, 9, 5)))
         }
         return rows.sorted { $0.at > $1.at }
     }

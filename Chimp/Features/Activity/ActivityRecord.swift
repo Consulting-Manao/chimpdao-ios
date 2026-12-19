@@ -70,6 +70,17 @@ struct ActivityRecord: Codable, Equatable, Identifiable, Sendable {
     var sourceChain: String? = nil
     var sourceAddress: String? = nil
     var bridgeFee: Decimal? = nil
+    /// Un transfert lu sur la chaîne est parti d'un tiroir du compte : son propre envoi n'est jamais de la poussière.
+    /// Optionnel : les fichiers écrits avant restent lisibles.
+    var isOutgoing: Bool? = nil
+
+    /// Un transfert de presque rien, lu sur la chaîne et venu d'ailleurs (`SendAsset.dustLimit`). N'importe qui peut en
+    /// verser, pour noyer l'historique ou y faire entrer une adresse taillée pour ressembler à celle d'un contact (revue de
+    /// sécurité H6).
+    var isDust: Bool {
+        guard event == .transfer, !isLocal, isOutgoing != true, let amount, let asset = assetCode.flatMap({ SendAsset(code: $0) }) else { return false }
+        return amount < asset.dustLimit
+    }
 
     /// Ce que la ligne représente pour ce compte. `classifyTransfer` du terminal (`lib/chain-history.ts`), sans les
     /// protocoles DeFi (hors V1), plus **Move** : les deux côtés sont des tiroirs du compte.
@@ -94,7 +105,7 @@ struct ActivityRecord: Codable, Equatable, Identifiable, Sendable {
             switch (sent, received) {
             case (true, true): return .moved
             case (true, false): return .sent
-            case (false, true): return .received
+            case (false, true): return isDust ? .dust : .received
             case (false, false): return nil
             }
         }
@@ -142,11 +153,12 @@ extension ActivityRecord {
     }
 
     /// Un transfert relu sur la chaîne, du `CctpForwarder` ou d'un payeur de ROZO vers un tiroir, est une arrivée
-    /// (« ARRIVED ») et non un paiement reçu : on ne « renvoie » pas à un contrat de Circle ni au stock de ROZO.
+    /// (« ARRIVED ») et non un paiement reçu : on ne « renvoie » pas à un contrat de Circle ni au stock de ROZO. De presque
+    /// rien, c'est de la poussière : n'importe qui en fait livrer chez un autre.
     static func classifyingArrivals(_ records: [ActivityRecord], sources: [String: ArrivalSource], drawers: Set<String>) -> [ActivityRecord] {
         guard !sources.isEmpty else { return records }
         return records.map { record in
-            guard record.event == .transfer, !record.isLocal, let source = sources[record.from], drawers.contains(record.to) else { return record }
+            guard record.event == .transfer, !record.isLocal, !record.isDust, let source = sources[record.from], drawers.contains(record.to) else { return record }
             var arrival = record
             arrival.event = .bridgeArrival
             arrival.protocolName = source.protocolName
@@ -248,6 +260,8 @@ extension ActivityRecord {
 
     /// Les transferts relus sur la chaîne entre un tiroir et un vault connu deviennent des dépôts et des retraits : vers le
     /// vault, un dépôt ; depuis le vault, un retrait. Les parts ne sont pas connues (seul le transfert de l'actif est lu).
+    /// Un retrait de presque rien reste de la poussière : `withdraw` de XOXNO paie à l'adresse que son appelant nomme
+    /// (vérifié sur testnet le 2026-12-19).
     static func classifyingVaults(_ records: [ActivityRecord], vaults: [String: VaultLabel], drawers: Set<String>) -> [ActivityRecord] {
         guard !vaults.isEmpty else { return records }
         return records.map { record in
@@ -257,7 +271,7 @@ extension ActivityRecord {
                 classified.event = .vaultDeposit
                 classified.protocolName = label.protocols
                 classified.vaultName = label.name
-            } else if drawers.contains(record.to), let label = vaults[record.from] {
+            } else if drawers.contains(record.to), !record.isDust, let label = vaults[record.from] {
                 classified.event = .vaultWithdraw
                 classified.protocolName = label.protocols
                 classified.vaultName = label.name
@@ -279,6 +293,8 @@ extension ActivityRecord {
 enum ActivityKind: Equatable, Sendable {
     case sent
     case received
+    /// Reçu, mais de presque rien (`ActivityRecord.isDust`) : replié dans le ticket, sans « Copy » ni « Send back ».
+    case dust
     case moved
     case cardAdded
     /// Un actif échangé contre un autre dans le même tiroir.
@@ -319,7 +335,8 @@ struct ActivityLog: Codable, Equatable, Sendable {
     var accounts: [String: AccountActivity] = [:]
 
     /// `mergeRecords` : une seule ligne par identifiant (la nouvelle remplace l'ancienne), les plus récentes d'abord,
-    /// `maximum` au plus.
+    /// `maximum` au plus. La poussière a ses propres `maximum` places : une pluie de dépôts ne fait oublier aucune vraie ligne
+    /// (revue de sécurité H6-a).
     static func merging(_ existing: [ActivityRecord], _ incoming: [ActivityRecord], maximum: Int = ActivityLog.maximum) -> [ActivityRecord] {
         var byID: [String: ActivityRecord] = [:]
         var order: [String] = []
@@ -327,8 +344,9 @@ struct ActivityLog: Codable, Equatable, Sendable {
             if byID[record.id] == nil { order.append(record.id) }
             byID[record.id] = record
         }
-        let merged = order.compactMap { byID[$0] }
-        return Array(merged.sorted { $0.at > $1.at }.prefix(maximum))
+        let merged = order.compactMap { byID[$0] }.sorted { $0.at > $1.at }
+        let kept = merged.filter { !$0.isDust }.prefix(maximum) + merged.filter(\.isDust).prefix(maximum)
+        return kept.sorted { $0.at > $1.at }
     }
 
     /// Ligne écrite par ce téléphone (envoi, Move ou carte ajoutée confirmés) : elle remplace toute ligne de la chaîne
@@ -388,8 +406,10 @@ final class FileActivityStore: ActivityStore {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return ActivityLog() }
         let data = try Data(contentsOf: fileURL)
         do {
-            let log = try FileLocalWalletStore.decoder.decode(ActivityLog.self, from: data)
+            var log = try FileLocalWalletStore.decoder.decode(ActivityLog.self, from: data)
             guard log.version == ActivityLog.currentVersion else { throw CocoaError(.fileReadCorruptFile) }
+            // Les transferts de 0 gardés par une version qui les lisait encore (`ChainActivityHistory.records`).
+            for account in log.accounts.keys { log.accounts[account]?.records.removeAll { $0.amount == 0 } }
             return log
         } catch {
             let aside = fileURL.appendingPathExtension("unreadable")

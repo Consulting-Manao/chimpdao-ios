@@ -30,7 +30,11 @@ struct ActivityVaultTests {
 
     @Test("Relu sur la chaîne : vers le vault, un dépôt ; depuis le vault, un retrait ; ailleurs, inchangé")
     func classification() {
-        let records = [transfer("a", main, vault, 50), transfer("b", vault, jungle, Decimal(string: "10.02")!), transfer("c", main, "CBVFU7RVGHQQM2CXT4RQM6H276GSUZQB65RKTL6HR2GQIE4DYHITJIST", 1)]
+        let records = [
+            transfer("a", main, vault, 50), transfer("b", vault, jungle, Decimal(string: "10.02")!),
+            transfer("c", main, "CBVFU7RVGHQQM2CXT4RQM6H276GSUZQB65RKTL6HR2GQIE4DYHITJIST", 1),
+            transfer("d", vault, jungle, Decimal(string: "0.0000001")!),
+        ]
         let classified = ActivityRecord.classifyingVaults(records, vaults: [vault: label], drawers: addresses)
         #expect(classified[0].event == .vaultDeposit)
         #expect(classified[0].kind(drawers: addresses) == .deposited)
@@ -39,6 +43,8 @@ struct ActivityVaultTests {
         #expect(classified[1].event == .vaultWithdraw)
         #expect(classified[1].kind(drawers: addresses) == .withdrawn)
         #expect(classified[2] == records[2])
+        // Un inconnu se fait « rembourser » presque rien chez un autre : de la poussière, pas un retrait.
+        #expect(classified[3].kind(drawers: addresses) == .dust)
         let local = deposit(50, shares: 1, days: 0)
         #expect(ActivityRecord.classifyingVaults([local], vaults: [vault: label], drawers: addresses) == [local])
     }

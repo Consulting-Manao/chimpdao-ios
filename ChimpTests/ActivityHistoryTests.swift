@@ -26,6 +26,8 @@ struct ActivityHistoryTests {
     static let thousandXLM = "AAAACgAAAAAAAAAAAAAAAlQL5AA="
     /// 25 000 000 unités = 2,5.
     static let twoAndAHalf = "AAAACgAAAAAAAAAAAAAAAAF9eEA="
+    static let zero = "AAAACgAAAAAAAAAAAAAAAAAAAAA="
+    static let oneStroop = "AAAACgAAAAAAAAAAAAAAAAAAAAE="
     /// Valeur d'un `transfer` vers une adresse M (CAP-67) : `{ amount: 12345678, to_muxed_id: 42 }`.
     static let muxedValue = "AAAAEQAAAAEAAAACAAAADwAAAAZhbW91bnQAAAAAAAoAAAAAAAAAAAAAAAAAvGFOAAAADwAAAAt0b19tdXhlZF9pZAAAAAAFAAAAAAAAACo="
     static let cardAddedTopic = "AAAADwAAAApjYXJkX2FkZGVkAAA="
@@ -53,10 +55,11 @@ struct ActivityHistoryTests {
     }
 
     static func record(
-        _ id: String, hash: String? = nil, from: String = account, to: String = admin, at: TimeInterval = 0, isLocal: Bool = false
+        _ id: String, hash: String? = nil, from: String = account, to: String = admin, at: TimeInterval = 0, isLocal: Bool = false,
+        amount: Decimal = 1
     ) -> ActivityRecord {
         ActivityRecord(
-            id: id, event: .transfer, hash: hash ?? id, from: from, to: to, assetCode: "XLM", amount: 1,
+            id: id, event: .transfer, hash: hash ?? id, from: from, to: to, assetCode: "XLM", amount: amount,
             at: Date(timeIntervalSince1970: 1_790_000_000 + at), isLocal: isLocal
         )
     }
@@ -133,12 +136,14 @@ struct ActivityHistoryTests {
         #expect(usdcRow.from == Self.pocket)
 
         // Ignorés : un « transfer » d'un autre contrat que les SAC XLM et USDC (faux paiement), une valeur en map
-        // (adresse M, comme le terminal), une transaction déjà connue, aucun tiroir du compte.
+        // (adresse M, comme le terminal), une transaction déjà connue, aucun tiroir du compte, un transfert de 0 (n'importe qui
+        // en publie au nom d'un autre : `StrangerTransfersStory`).
         let fake = Self.transfer(contract: "CAOL3K7VQTDZELQMKTAJB3WUQGL5JLXJKZ2Y44F77NH4CZNLW5I755XI", from: Self.adminTopic, to: Self.accountTopic)
         #expect(await records([fake]).isEmpty)
         #expect(await records([Self.transfer(value: Self.muxedValue)]).isEmpty)
         #expect(await records([Self.funding], known: [Self.funding.transactionHash]).isEmpty)
         #expect(await records([Self.transfer(from: Self.adminTopic, to: Self.adminTopic)]).isEmpty)
+        #expect(await records([Self.transfer(value: Self.zero)]).isEmpty)
 
         // card_added du Main account : la clé de la carte ; le nouveau contrat de compte l'appelle add_card ; émis par un autre contrat : ignoré.
         let added = ChimpDAO.SorobanClient.ContractEvent(
@@ -179,7 +184,7 @@ struct ActivityHistoryTests {
     // MARK: Stockage (lib/history.ts)
 
     @Test("Une ligne par identifiant, la plus récente d'abord, 200 au plus ; la ligne écrite par le téléphone remplace celle de la chaîne")
-    func merging() {
+    func merging() async throws {
         let merged = ActivityLog.merging([Self.record("a", at: 1)], [Self.record("a", at: 9), Self.record("b", at: 5)])
         #expect(merged.map(\.id) == ["a", "b"])
         #expect(merged.first?.at == Date(timeIntervalSince1970: 1_790_000_009))
@@ -188,6 +193,17 @@ struct ActivityHistoryTests {
         #expect(capped.count == 200)
         #expect(capped.first?.id == "r249")
         #expect(capped.last?.id == "r50")
+
+        // Revue de sécurité H6-a : une pluie de poussière plus récente que tout ne fait oublier aucune vraie ligne d'un
+        // historique plein, pas même un envoi minuscule (lu sur la chaîne, ou écrit par ce téléphone), et garde ses propres
+        // places, les dernières arrivées d'abord.
+        let stroop = Decimal(string: "0.0000001")!
+        let sentElsewhere = try #require(await records([Self.transfer(value: Self.oneStroop)]).first)
+        let full = [sentElsewhere] + capped.dropLast(2) + [Self.record("envoi", isLocal: true, amount: stroop)]
+        let flood = (0..<250).map { Self.record("d\($0)", from: Self.admin, to: Self.account, at: TimeInterval(1_000_000 + $0), amount: stroop) }
+        let flooded = ActivityLog.merging(full, flood)
+        #expect(flooded.suffix(200) == full[...])
+        #expect(flooded.prefix(200) == flood.reversed().prefix(200))
 
         let chain = Self.record("stellar:h1:1-0", hash: "h1", to: Self.admin)
         let local = Self.record("stellar:h1", hash: "h1", to: "MAQAA5L65LSYH7CQ3VTJ7F3HHLGCL3DSLAR2Y47263D56MNNGHSQSAAAAAAAAAAE2LP26", isLocal: true)
@@ -224,6 +240,9 @@ struct ActivityHistoryTests {
         let reread = try FileActivityStore(network: .testnet, directory: directory)
         #expect(reread.activity(of: Self.account).records == [row])
         #expect(reread.activity(of: Self.pocket) == AccountActivity())
+        // Un transfert de 0 gardé par une version qui les lisait encore est oublié.
+        try store.update(Self.account) { $0.records.append(Self.record("zero", amount: 0)) }
+        #expect(reread.activity(of: Self.account).records == [row])
 
         try Data("pas du JSON".utf8).write(to: store.fileURL)
         #expect(try store.load() == ActivityLog())

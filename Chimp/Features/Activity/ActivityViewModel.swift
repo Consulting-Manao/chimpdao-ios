@@ -6,6 +6,8 @@ import SwiftUI
 enum ActivityStamp: Equatable, Sendable {
     case paid
     case gotIt
+    /// Reçu de presque rien (`ActivityKind.dust`) : « TINY » (texte proposé).
+    case tiny
     case moved
     case newCard
     case pending
@@ -51,6 +53,9 @@ struct ActivityTicket: Identifiable, Equatable {
     /// « SEP 30 » selon la région du téléphone.
     let date: String
     let rows: [ActivityRow]
+    /// Poussière du jour, repliée sous une seule ligne à la fin du ticket, et sa somme.
+    var dust: [ActivityRow] = []
+    var dustTotal: String? = nil
     /// Total du jour pour ce qui est affiché ; `nil` s'il n'y a eu aucun montant (carte ajoutée seulement, en attente).
     let net: String?
     let netTone: ActivityTone
@@ -291,11 +296,14 @@ final class ActivityViewModel {
         }
         return days.map { day, records in
             let rows = records.compactMap { row(for: $0, drawers: drawers, addresses: addresses, cardName: cardName) }
+            let dust = rows.filter { $0.stamp == .tiny }
             let net = net(of: records, filter: filter, addresses: addresses)
             let vault = rows.compactMap(\.record).first { [.deposited, .withdrawn].contains($0.kind(drawers: addresses)) }
             return ActivityTicket(
                 id: "\(day.timeIntervalSince1970)", title: dayTitle(day, calendar: calendar, now: now), date: dateText(day),
-                rows: rows, net: net?.text, netTone: net?.tone ?? .neutral, isPending: false,
+                rows: rows.filter { $0.stamp != .tiny }, dust: dust,
+                dustTotal: self.net(of: dust.compactMap(\.record), filter: filter, addresses: addresses)?.text,
+                net: net?.text, netTone: net?.tone ?? .neutral, isPending: false,
                 vaultProtocols: vault.map { $0.protocolName ?? "DeFindex → Blend" }, vaultAsset: vault?.assetCode
             )
         }
@@ -313,11 +321,11 @@ final class ActivityViewModel {
                 meta: "\(time) · " + String(localized: "from \(drawer(record.from)?.name ?? "")"), stamp: .paid,
                 amount: record.amount.map { amountText($0, code: code, sign: .negative) }, tone: .neutral, record: record
             )
-        case .received:
+        case .received, .dust:
             return ActivityRow(
                 id: record.id, title: String(localized: "\(StellarAddressParser.short(record.from)) paid you"),
-                meta: "\(time) · " + String(localized: "into \(drawer(record.to)?.name ?? "")"), stamp: .gotIt,
-                amount: record.amount.map { amountText($0, code: code, sign: .positive) }, tone: .positive, record: record
+                meta: "\(time) · " + String(localized: "into \(drawer(record.to)?.name ?? "")"), stamp: kind == .dust ? .tiny : .gotIt,
+                amount: record.amount.map { amountText($0, code: code, sign: .positive) }, tone: kind == .dust ? .neutral : .positive, record: record
             )
         case .moved:
             return ActivityRow(
@@ -385,7 +393,7 @@ final class ActivityViewModel {
             if sums[code] == nil { codes.append(code) }
             var signed: Decimal = 0
             switch kind {
-            case .received: signed = amount
+            case .received, .dust: signed = amount
             case .sent: signed = -amount
             case .moved:
                 if case .drawer(let address) = filter {
@@ -565,7 +573,7 @@ final class ActivityViewModel {
             if record.approvedBy != nil {
                 lines.append(.init(id: "approved", label: "Approved by", value: card(record.approvedBy)))
             }
-        case .sent, .received, .moved:
+        case .sent, .received, .dust, .moved:
             // Envoyé : à qui d'abord (maquette) ; reçu et Move : d'où d'abord.
             if kind == .sent {
                 lines.append(.init(id: "to", label: "To", value: place(record.to)))
@@ -587,7 +595,7 @@ final class ActivityViewModel {
         }
         let story: ShareMessage.Story = switch kind {
         case .sent: .sent(to: StellarAddressParser.short(record.to))
-        case .received: .received(from: StellarAddressParser.short(record.from), into: title(record.to))
+        case .received, .dust: .received(from: StellarAddressParser.short(record.from), into: title(record.to))
         case .moved: .moved(from: title(record.from), to: title(record.to))
         case .swapped: .swapped(
             received: record.receivedAmount.map { Self.exactAmount($0, code: record.receivedAssetCode ?? "", locale: locale) },
@@ -618,7 +626,7 @@ final class ActivityViewModel {
             shortHash: record.hash.count > 12 ? "\(record.hash.prefix(4))…\(record.hash.suffix(4))" : record.hash,
             total: [.swapped, .deposited, .withdrawn].contains(kind) ? nil : record.amount.flatMap { amount in
                 record.assetCode.map { code in
-                    Self.amountText(amount, code: code, sign: kind == .sent ? .negative : (kind == .received ? .positive : nil), exact: true, locale: locale)
+                    Self.amountText(amount, code: code, sign: kind == .sent ? .negative : ([.received, .dust].contains(kind) ? .positive : nil), exact: true, locale: locale)
                 }
             },
             totalTone: row.tone == .positive ? .positive : .neutral,
@@ -654,14 +662,15 @@ final class ActivityViewModel {
     }
 
     /// L'autre partie d'un envoi (TO) ou d'un paiement reçu (FROM), pour « Copy » (retour du 2026-10-01). Rien pour un Move
-    /// ou une carte ajoutée : ce sont ses propres tiroirs.
+    /// ou une carte ajoutée : ce sont ses propres tiroirs. Rien non plus pour de la poussière : copier l'adresse de qui l'a
+    /// versée est ce que cherche l'empoisonnement d'historique.
     static func counterparty(of record: ActivityRecord, kind: ActivityKind) -> ActivityReceipt.Counterparty? {
         switch kind {
         case .sent: ActivityReceipt.Counterparty(lineID: "to", address: record.to)
         case .received: ActivityReceipt.Counterparty(lineID: "from", address: record.from)
         case .arrived:
             record.sourceAddress.map { ActivityReceipt.Counterparty(lineID: "sender", address: $0) }
-        case .moved, .cardAdded, .swapped, .deposited, .withdrawn, .takenBack: nil
+        case .dust, .moved, .cardAdded, .swapped, .deposited, .withdrawn, .takenBack: nil
         }
     }
 
@@ -700,8 +709,9 @@ final class ActivityViewModel {
         case .received:
             guard asset != nil else { return nil }
             return SendPrefill(address: record.from, asset: asset, amount: record.amount, isSendBack: true)
-        // Une arrivée d'une autre blockchain ne se « renvoie » pas : l'expéditeur est un contrat de Circle.
-        case .moved, .cardAdded, .swapped, .deposited, .withdrawn, .takenBack, .arrived:
+        // Une arrivée d'une autre blockchain ne se « renvoie » pas : l'expéditeur est un contrat de Circle. La poussière non
+        // plus : on paierait un inconnu.
+        case .dust, .moved, .cardAdded, .swapped, .deposited, .withdrawn, .takenBack, .arrived:
             return nil
         }
     }

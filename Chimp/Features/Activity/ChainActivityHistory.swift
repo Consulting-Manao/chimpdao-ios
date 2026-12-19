@@ -243,6 +243,10 @@ struct ChainActivityHistory {
     /// Les lignes de l'historique : `transfer` d'un SAC connu entre des adresses dont au moins une est un tiroir du compte,
     /// `card_added` du Main account. Tout le reste est ignoré, comme une transaction déjà connue. Hors de l'acteur principal :
     /// une tranche peut porter des centaines d'événements, chacun décodé du XDR.
+    ///
+    /// Un transfert de 0 n'est pas un mouvement : `transfer_from(…, 0)` d'un SAC ne demande ni l'accord ni l'autorisation du
+    /// tiroir. N'importe qui écrirait ainsi « You paid GABC…WXYZ » dans l'historique d'un autre, ou un faux dépôt, une fausse
+    /// arrivée, la moitié d'un faux swap.
     @concurrent static func records(
         from events: [SorobanClient.ContractEvent],
         account: String,
@@ -262,10 +266,12 @@ struct ChainActivityHistory {
                       drawers.contains(from) || drawers.contains(to),
                       // Comme le terminal, seule une valeur `i128` est un montant (une adresse M donne une map : ignorée).
                       case .i128(let parts)? = decode(event.value) else { return nil }
+                let units = SACClient.decimal(parts)
+                guard units > 0 else { return nil }
                 return ActivityRecord(
                     id: id, event: .transfer, hash: event.transactionHash, from: from, to: to, assetCode: code,
-                    amount: SACClient.amount(fromUnits: SACClient.decimal(parts), chainDecimals: SendAsset.decimals(code: code)), at: at, isLocal: false,
-                    ledger: event.ledger
+                    amount: SACClient.amount(fromUnits: units, chainDecimals: SendAsset.decimals(code: code)), at: at, isLocal: false,
+                    ledger: event.ledger, isOutgoing: drawers.contains(from)
                 )
             case ("clawback", 3):
                 // Seulement un actif de la liste blanche (par l'adresse de son contrat), repris dans l'un des tiroirs.

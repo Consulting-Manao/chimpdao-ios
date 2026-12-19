@@ -34,6 +34,9 @@ struct ActivityReceiptContent: View {
                 // I1g.1, I1g.2 : où va l'argent et l'avertissement, sur chaque reçu du vault.
                 ChimpVaultNotice(asset: receipt.vaultAsset ?? "XLM", protocols: protocols)
             }
+            if receipt.stamp == .tiny {
+                ChimpNoticeBanner(text: "Tiny payments can come from strangers whose address looks like one you know. Check the whole address before you pay it.")
+            }
             buttons
         }
         .sensoryFeedback(.success, trigger: model.copyCount)

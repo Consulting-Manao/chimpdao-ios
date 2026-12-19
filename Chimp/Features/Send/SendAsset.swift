@@ -113,6 +113,17 @@ nonisolated enum SendAsset: String, CaseIterable, Identifiable, Hashable {
         SendAsset(code: code)?.decimals ?? SACClient.decimals
     }
 
+    /// En dessous, un transfert reçu de quelqu'un d'autre est de la poussière. 1 XLM : décision de Pamphile du 2026-12-19 ;
+    /// les autres actifs ont un petit montant rond, par défaut. Fixe, sans prix lu : une ligne ne change pas de place avec le
+    /// marché.
+    var dustLimit: Decimal {
+        switch self {
+        case .xlm, .cetes: 1
+        case .usdc, .usdy: Decimal(string: "0.1")!
+        case .solvbtc, .xsolvbtc: Decimal(string: "0.000001")!
+        }
+    }
+
     /// Prix variable en dollars : on affiche alors l'équivalent « ≈ $ » (décision du 2026-09-28).
     /// L'USDC vaut un dollar : pas d'équivalent.
     var hasVariablePrice: Bool { self == .xlm }

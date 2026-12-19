@@ -38,7 +38,7 @@ struct ActivityViewModelTests {
     // MARK: La liste
 
     @Test("La liste : montants tronqués jamais arrondis, total du jour, un ticket par journée, tiroir de chaque ligne, filtres")
-    func list() {
+    func list() throws {
         do {
             // USDC en dollars, XLM en XLM, 2 décimales au plus (tronquées), « + » et « − » typographique.
             #expect(ActivityViewModel.amountText(25, code: "USDC", sign: .negative, locale: Self.us) == "\u{2212}$25.00")
@@ -126,6 +126,31 @@ struct ActivityViewModelTests {
             #expect(joined?.meta.hasSuffix(" · approved by Banana") == true)
 
             #expect(row(Self.transfer("e", "COLDPOCKET", Self.maya, "XLM", "1", Self.at(0, 1))) == nil, "Wallet d'une carte retirée : rien")
+        }
+
+        do {
+            // Poussière : ce que quelqu'un d'autre verse sous 1 XLM (0,1 USDC) est replié, 1 XLM non. Un envoi ou un Move reste
+            // une ligne, si petit soit-il. Le total du jour compte tout ce qui a bougé.
+            let records = [
+                Self.transfer("tiny", Self.maya, Self.main, "XLM", "0.9999999", Self.at(0, 14)),
+                Self.transfer("cents", Self.maya, Self.jungle, "USDC", "0.0999999", Self.at(0, 13)),
+                Self.transfer("one", Self.maya, Self.main, "XLM", "1", Self.at(0, 12)),
+                Self.transfer("dime", Self.maya, Self.main, "USDC", "0.1", Self.at(0, 11)),
+                Self.transfer("sent", Self.main, Self.maya, "XLM", "0.0000001", Self.at(0, 10)),
+                Self.transfer("moved", Self.main, Self.jungle, "XLM", "0.5", Self.at(0, 9)),
+            ]
+            func ticket(_ filter: ActivityViewModel.Filter) throws -> ActivityTicket {
+                try #require(ActivityViewModel.tickets(
+                    for: ActivityViewModel.filtered(records, filter: filter, drawers: Self.drawers), filter: filter, drawers: Self.drawers,
+                    cardName: cardName, calendar: Self.calendar, now: Self.now
+                ).first)
+            }
+            let day = try ticket(.all)
+            #expect(day.rows.map(\.record?.hash) == ["one", "dime", "sent", "moved"])
+            #expect(day.dust.map(\.record?.hash) == ["tiny", "cents"])
+            #expect(day.net == ActivityViewModel.net(of: records, filter: .all, addresses: Self.addresses)?.text)
+            #expect(day.dustTotal == ActivityViewModel.net(of: Array(records.prefix(2)), filter: .all, addresses: Self.addresses)?.text)
+            #expect(try ticket(.drawer(Self.jungle)).dust.map(\.record?.hash) == ["cents"])
         }
 
         do {
@@ -325,6 +350,16 @@ struct ActivityViewModelTests {
                     "Send back : renvoyer à l'expéditeur, même actif et même montant")
             #expect(receipt.counterparty == ActivityReceipt.Counterparty(lineID: "from", address: Self.maya))
             #expect(receipt.number == nil, "Ledger encore inconnu : pas de N°")
+        }
+
+        do {
+            // Poussière : qui l'a versée, en entier, mais ni « Copy » ni « Send back » : l'adresse est peut-être là pour être
+            // prise pour celle d'un contact.
+            let receipt = try #require(model.receipt(for: Self.transfer("d", Self.maya, Self.main, "XLM", "0.0000001", Self.at(0, 9)), locale: Self.us))
+            #expect(receipt.lines[0].value == .text(SendReviewView.grouped(Self.maya)))
+            #expect(receipt.total == "+0.0000001 XLM")
+            #expect(receipt.counterparty == nil)
+            #expect(receipt.send == nil)
         }
 
         do {
