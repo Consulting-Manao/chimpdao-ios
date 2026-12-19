@@ -46,9 +46,8 @@ struct PasskeyBirthNoteTests {
     // MARK: Le code de naissance
 
     /// Revue de sécurité F-34b2d37c84 : le déploiement ne passe pas par le factory, rien sur la chaîne ne vérifie le hash.
-    /// Un compte naît donc sur la tête du code livré avec l'app, et seulement quand la chaîne nomme la même tête : un RPC
-    /// qui en nomme une autre (la sienne, une version remplacée, aucune) empêche la naissance, sans jamais en choisir le
-    /// code (§5.8).
+    /// Un compte naît donc sur la tête du code livré avec l'app, et seulement quand la chaîne nomme la même tête. Si elle en
+    /// nomme une autre (celle d'une clé d'admin volée, une version remplacée) ou aucune, rien ne naît (§5.8).
     @Test("Naissance : sur la tête du code livré quand la chaîne la nomme aussi ; une autre tête, une version remplacée ou aucune tête : refus, jamais leur code")
     func birthOnThePublishedHead() throws {
         let replaced = "4f2906b5382325f34a3b3f3f42cf478f939fe8090aee089d2f8c94594f833385"

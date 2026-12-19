@@ -37,8 +37,8 @@ struct FeeKeyVectorTests {
         #expect(try FeeKey.keyPair(seed: FeeKey.seed(prf: master)).accountId == "GDU4DGABAZWLFZGULPL5L6G3DTILN4CY2YECXJCPQ5POADE65K4A6CUY")
     }
 
-    /// Garde : le compte de frais ne signe que ses propres transactions, et jamais au-dessus du plafond (une RPC qui
-    /// gonflerait les frais viderait le compte de la personne) ; il ne dépense pas des frais pour rendre une poussière.
+    /// Garde : le compte de frais ne signe que ses propres transactions, et jamais au-dessus du plafond (des
+    /// frais gonflés videraient le compte de la personne) ; il ne dépense pas des frais pour rendre une poussière.
     @Test("Le compte de frais refuse une autre source et des frais au-dessus du plafond, et ne rend au Main qu'un excédent qui vaut une transaction")
     func feeAccountSignsOnlyItsOwnUnderTheCap() throws {
         let fee = FeeAccount(keyPair: try FeeKey.keyPair(seed: FeeKey.seed(prf: Data(count: 32))), network: .mainnet)
