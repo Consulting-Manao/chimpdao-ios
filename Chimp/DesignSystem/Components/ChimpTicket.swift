@@ -89,6 +89,8 @@ struct ChimpTicket<Rows: View>: View {
     var tilt: Double = 0
     @ViewBuilder let rows: Rows
 
+    @Environment(\.chimpHidesAmounts) private var hidesAmounts
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Le jour et la date sur une ligne ; aux grandes tailles de texte, l'un sous l'autre (jamais un mot coupé).
@@ -114,7 +116,7 @@ struct ChimpTicket<Rows: View>: View {
                 HStack(alignment: .center) {
                     if showsSeal { seal }
                     Spacer(minLength: ChimpSpacing.s)
-                    if let net {
+                    if let net = net.map({ ChimpPrivacy.amount($0, hidden: hidesAmounts) }) {
                         Text(net)
                             .chimpFont(.greeting)
                             .foregroundStyle(netColor)
