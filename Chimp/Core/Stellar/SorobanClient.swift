@@ -388,10 +388,11 @@ struct SorobanClient {
         return response.status == GetTransactionResponse.STATUS_SUCCESS ? response.resultValue : nil
     }
 
-    /// Arguments du premier appel de contrat d'une transaction réussie (`getTransaction`), enveloppe « fee bump » comprise.
-    /// Sert à relire le message CCTP passé à `mint_and_forward` (Activity, D4). `nil` : transaction introuvable, échouée,
-    /// ou qui n'appelle pas de contrat.
-    func invocationArguments(_ hash: String) async throws -> [SCValXDR]? {
+    /// Arguments passés à `function` de `contract` par une transaction réussie (`getTransaction`), enveloppe « fee bump »
+    /// comprise. Sert à relire le message CCTP passé à `mint_and_forward` (Activity, D4). `nil` : transaction introuvable,
+    /// échouée, ou qui appelle autre chose, dont l'auteur choisirait les arguments (un contrat à lui qui appelle ensuite le
+    /// vrai).
+    func invocationArguments(_ hash: String, contract: String, function: String) async throws -> [SCValXDR]? {
         let response = try await transaction(hash)
         guard response.status == GetTransactionResponse.STATUS_SUCCESS, let envelope = response.transactionEnvelope else { return nil }
         let body: TransactionXDR
@@ -403,7 +404,8 @@ struct SorobanClient {
         default: return nil
         }
         for operation in body.operations {
-            if case .invokeHostFunctionOp(let invoke) = operation.body, case .invokeContract(let call) = invoke.hostFunction {
+            if case .invokeHostFunctionOp(let invoke) = operation.body, case .invokeContract(let call) = invoke.hostFunction,
+               call.functionName == function, try call.contractAddress.toStrKey() == contract {
                 return call.args
             }
         }

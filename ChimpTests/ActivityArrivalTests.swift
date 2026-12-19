@@ -15,16 +15,20 @@ struct ActivityArrivalTests {
                        assetCode: "USDC", amount: amount, at: Date(timeIntervalSince1970: 1_791_000_000), isLocal: false, ledger: 5_100_000)
     }
 
-    private final class Source: ActivityEventSource {
-        let arguments: [SCValXDR]?
-        init(arguments: [SCValXDR]?) { self.arguments = arguments }
-        func latestLedger() async throws -> UInt32 { 0 }
-        func contractEvents(
-            filters: [EventFilter], startLedger: UInt32, endLedger: UInt32, pageLimit: Int, partial: Bool
-        ) async throws -> ChimpDAO.SorobanClient.EventRange {
-            throw StellarError.rpc("unused")
+    /// Les lignes telles que l'historique les garde, derrière un nœud pour qui leur transaction a réussi et appelle
+    /// `function` de `contract` avec ce message (`nil` : un nœud qui ne la connaît plus).
+    private func detailed(_ rows: [ActivityRecord], message: Data?, contract: String? = nil, function: String = "mint_and_forward") async throws -> ActivityRecord {
+        let envelope = try message.map {
+            try ChimpDAO.SorobanClient(config: .testnet).contractCall(
+                source: try Account(accountId: ChimpNetworkConfig.testnet.legacyDeployer, sequenceNumber: 1),
+                contract: contract ?? cctp.forwarder, function: function, arguments: [.bytes($0), .bytes(Data(count: 65))]
+            ).encodedEnvelope()
         }
-        func invocationArguments(_ hash: String) async throws -> [SCValXDR]? { arguments }
+        let node = ScriptedRPC.client { _, _ in
+            ["latestLedger": 2, "latestLedgerCloseTime": "2", "oldestLedger": 1]
+                .merging(envelope.map { ["status": "SUCCESS", "envelopeXdr": $0] } ?? ["status": "NOT_FOUND"]) { $1 }
+        }
+        return try #require(await ChainActivityHistory(source: node, assets: [], cctp: cctp).detailingArrivals(rows).first)
     }
 
     @Test("Un transfert venu du CctpForwarder vers un tiroir est une arrivée ; d'ailleurs, un paiement reçu comme avant")
@@ -40,26 +44,28 @@ struct ActivityArrivalTests {
         #expect(rows[1].kind(drawers: [drawer]) == .received)
     }
 
-    @Test("Détails lus dans le vrai message : Ethereum, 0x2226…d55c, frais 0 ; un message qui ne désigne pas ce tiroir : aucun détail")
+    @Test("Détails lus dans le vrai message : Ethereum, 0x2226…d55c, frais 0 ; un message qui ne désigne pas ce tiroir, ou passé à un autre contrat que celui de Circle : aucun détail")
     func details() async throws {
         let message = try #require(Data(hex: CCTPMessageTests.vectors[0].message))
         let arrival = ActivityRecord.classifyingArrivals([transfer(from: cctp.forwarder, to: drawer)], forwarder: cctp.forwarder, drawers: [drawer])
-        let history = ChainActivityHistory(source: Source(arguments: [.bytes(message), .bytes(Data(count: 65))]), assets: [], cctp: cctp)
-        let detailed = try #require(await history.detailingArrivals(arrival).first)
-        #expect(detailed.sourceChain == "Ethereum")
-        #expect(detailed.sourceAddress == "0x222650f98a19d45b1275842786d4319f5d39d55c")
-        #expect(detailed.bridgeFee == 0)
+        let read = try await detailed(arrival, message: message)
+        #expect(read.sourceChain == "Ethereum")
+        #expect(read.sourceAddress == "0x222650f98a19d45b1275842786d4319f5d39d55c")
+        #expect(read.bridgeFee == 0)
         // Autre tiroir, autre montant, transaction illisible : la ligne reste une arrivée, sans détails inventés.
         let elsewhere = ActivityRecord.classifyingArrivals(
             [transfer(from: cctp.forwarder, to: Fixture.account)],
             forwarder: cctp.forwarder, drawers: [Fixture.account]
         )
-        #expect(try #require(await history.detailingArrivals(elsewhere).first).sourceChain == nil)
+        #expect(try await detailed(elsewhere, message: message).sourceChain == nil)
         let wrongAmount = ActivityRecord.classifyingArrivals([transfer(from: cctp.forwarder, to: drawer, amount: 3)], forwarder: cctp.forwarder, drawers: [drawer])
-        #expect(try #require(await history.detailingArrivals(wrongAmount).first).sourceChain == nil)
-        let unreadable = ChainActivityHistory(source: Source(arguments: nil), assets: [], cctp: cctp)
-        let plain = try #require(await unreadable.detailingArrivals(arrival).first)
+        #expect(try await detailed(wrongAmount, message: message).sourceChain == nil)
+        let plain = try await detailed(arrival, message: nil)
         #expect(plain.event == .bridgeArrival && plain.sourceChain == nil)
+        // Le contrat d'un inconnu, qui appellerait ensuite celui de Circle, reçoit le message qu'il veut : il choisirait
+        // l'adresse affichée à côté de « Copy ». Une autre fonction du contrat de Circle ne dit rien non plus.
+        #expect(try await detailed(arrival, message: message, contract: Fixture.account).sourceAddress == nil)
+        #expect(try await detailed(arrival, message: message, function: "forward").sourceAddress == nil)
     }
 
     @Test("Ligne « Arrived in … », « from Ethereum · via Circle CCTP », tampon ARRIVED ; ni « Send back » ni « Pay again »")

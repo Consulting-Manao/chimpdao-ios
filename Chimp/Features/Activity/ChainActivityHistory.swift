@@ -5,12 +5,12 @@ import stellarsdk
 protocol ActivityEventSource {
     func latestLedger() async throws -> UInt32
     func contractEvents(filters: [EventFilter], startLedger: UInt32, endLedger: UInt32, pageLimit: Int, partial: Bool) async throws -> SorobanClient.EventRange
-    /// Arguments du premier appel de contrat d'une transaction (message CCTP d'une arrivée).
-    func invocationArguments(_ hash: String) async throws -> [SCValXDR]?
+    /// Arguments de l'appel à `function` de `contract` qu'est cette transaction (message CCTP d'une arrivée).
+    func invocationArguments(_ hash: String, contract: String, function: String) async throws -> [SCValXDR]?
 }
 
 extension ActivityEventSource {
-    func invocationArguments(_ hash: String) async throws -> [SCValXDR]? { nil }
+    func invocationArguments(_ hash: String, contract: String, function: String) async throws -> [SCValXDR]? { nil }
 }
 
 extension SorobanClient: ActivityEventSource {}
@@ -70,7 +70,7 @@ struct ChainActivityHistory {
         for row in rows {
             // Seules les arrivées CCTP ont un message à relire (ROZO paie par un simple `transfer`).
             guard row.event == .bridgeArrival, row.from == cctp.forwarder,
-                  let arguments = try? await source.invocationArguments(row.hash),
+                  let arguments = try? await source.invocationArguments(row.hash, contract: cctp.forwarder, function: "mint_and_forward"),
                   let first = arguments.first, case .bytes(let data) = first,
                   let message = try? CCTPMessage(data) else {
                 result.append(row)
