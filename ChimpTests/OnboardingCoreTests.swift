@@ -300,7 +300,7 @@ struct OnboardingCoreTests {
             try CardPossession.verifyP256(publicKey: publicKey, challenge: challenge, signature: damaged, rndB: rndB)
         }
 
-        // Infineon : revue de sécurité F-02fca3b4d8, une simulation de `verify_for_card` laissait un RPC menteur trancher.
+        // Infineon : vérifiée sur le téléphone aussi, sans simulation de `verify_for_card` (revue de sécurité F-02fca3b4d8).
         let infineon = try P256K.Signing.PrivateKey(dataRepresentation: Data(repeating: 0x07, count: 32), format: .uncompressed)
         let card = ChipKeyInfo(kind: .infineon2Go, publicKey: try ChipPublicKey(infineon.publicKey.dataRepresentation), pinActive: true)
         let k1Signature = try infineon.signature(for: HashDigest([UInt8](challenge))).compactRepresentation

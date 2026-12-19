@@ -26,7 +26,7 @@ struct XoxnoMarketState: Equatable, Sendable {
     /// `déposé − prêté ÷ limite` (au-delà, l'utilisation dépasserait la limite). Une marge couvre les intérêts courus
     /// depuis le dernier index (1 % de ce qui est prêté) : le retrait proposé passe encore au moment de la signature.
     var marketWithdrawable: Int128 {
-        // Revue de sécurité F8 : des valeurs négatives ou extrêmes (RPC menteur) donnent 0, jamais un plantage.
+        // Revue de sécurité F8 : des valeurs négatives ou extrêmes donnent 0, jamais un plantage.
         guard maxUtilization > 0, supplied >= 0, borrowed >= 0, cash >= 0 else { return 0 }
         let byUtilization: Int128
         if borrowed == 0 || maxUtilization >= Self.ray {

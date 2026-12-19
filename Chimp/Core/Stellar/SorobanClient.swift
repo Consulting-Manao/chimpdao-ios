@@ -120,8 +120,8 @@ struct SorobanClient {
     /// d'`UInt32.max` pour que « ledger + 120 » ou « ledger + 1 » ne dépassent jamais.
     static let maximumLedger: UInt32 = UInt32.max - 10_000_000
 
-    /// Un numéro de ledger annoncé par le RPC, refusé s'il est négatif ou absurde (un RPC menteur ne fait jamais planter
-    /// une addition sur lui).
+    /// Un numéro de ledger annoncé par le RPC, refusé s'il est négatif ou absurde (une réponse fausse ne fait jamais planter
+    /// une addition sur elle).
     static func plausibleLedger(_ value: Int) throws -> UInt32 {
         guard value >= 0, value <= Int(maximumLedger) else { throw StellarError.invalidResponse("implausible ledger \(value)") }
         return UInt32(value)

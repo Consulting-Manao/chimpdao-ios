@@ -41,7 +41,7 @@ enum PasskeyBirthError: Error, Equatable, LocalizedError {
     /// signifie que la prédiction elle-même a changé.
     case addressMismatch(noted: String, predicted: String)
     /// La chaîne ne nomme pas comme tête le code de compte livré avec l'app (une publication plus récente que l'app, un
-    /// retour en arrière, ou un RPC qui ment) : aucun compte ne naît avant une mise à jour de l'app.
+    /// retour en arrière, une clé d'admin volée) : aucun compte ne naît avant une mise à jour de l'app.
     case wasmNotRecognised(String)
     /// Le compte est déployé mais ne liste pas la passkey : quelque chose d'autre occupe l'adresse.
     case passkeyNotOnChain(account: String)
@@ -223,10 +223,10 @@ struct PasskeyAccountBirth {
 
     /// La décision pure : sur quel code faire naître un compte, avec carte ou passkey ?
     ///
-    /// **La tête du code livré avec l'app**, jamais un hash nommé par le RPC (revue de sécurité F-34b2d37c84 : le
-    /// déploiement ne passe pas par le factory, rien sur la chaîne ne vérifie le hash). Et seulement quand la flotte lue
-    /// nomme la même tête : une chaîne qui en a changé depuis l'app (publication plus récente, retour en arrière) attend
-    /// une mise à jour de l'app. Le RPC peut ainsi empêcher une naissance, jamais en choisir le code.
+    /// **La tête du code livré avec l'app**, jamais celle que la chaîne nomme (revue de sécurité F-34b2d37c84 : le
+    /// déploiement ne passe pas par le factory, rien ne vérifie le hash, et une clé d'admin volée choisit cette tête). Et
+    /// seulement quand la flotte lue nomme la même : une chaîne qui en a changé depuis l'app (publication plus récente,
+    /// retour en arrière) attend une mise à jour de l'app.
     static func birthWasmHash(chain: FleetTarget, published: PublishedCode) throws(PasskeyBirthError) -> String {
         guard chain.head.map(ContractUpdates.normHash) == ContractUpdates.normHash(published.head) else {
             throw .wasmNotRecognised(published.head)

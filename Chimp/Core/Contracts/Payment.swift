@@ -185,8 +185,7 @@ struct PaymentClient {
         // Revue de sécurité X-6470312e3e : l'expiration et l'historique viennent du RPC. Tant que, d'après l'horloge du
         // téléphone, ses ledgers n'ont pas fermé, rien n'est conclu : un RPC qui garde l'autorisation ne fait pas signer une
         // seconde fois. Compté au rythme estimé, pas au plus rapide : l'autorisation vivrait encore quelques minutes. Une
-        // horloge reculée depuis la signature ne dit rien. Reste un RPC qui annonçait déjà un faux ledger à la préparation, ou
-        // qui cache un paiement passé : seule une seconde source le verrait.
+        // horloge reculée depuis la signature ne dit rien.
         if let preparedAt = trace.preparedAt, preparedAt <= now {
             let expiry = preparedAt + (Double(trace.expirationLedger) - Double(trace.preparedAtLedger)) * estimatedLedgerSeconds
             if now < expiry { return .waiting(untilLedger: trace.expirationLedger, estimatedEnd: expiry) }

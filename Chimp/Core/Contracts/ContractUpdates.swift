@@ -78,10 +78,10 @@ enum ContractUpdates {
     }
 
     /// Juge le code actuel d'un contrat (`updateStatus`) contre le code **livré avec l'app** pour son composant, jamais
-    /// contre la tête qu'un RPC nomme (revue de sécurité F-98949d6da3) : la cible d'une mise à jour est toujours la tête
-    /// livrée. La flotte lue (`chain`) ne fait que retenir : si elle nomme une autre tête (une publication plus récente
-    /// que l'app, un retour en arrière), rien n'est proposé. Un RPC qui ment peut cacher une mise à jour, jamais en
-    /// choisir le code. Dans l'ordre :
+    /// contre la tête que la chaîne nomme (revue de sécurité F-98949d6da3) : la clé d'admin du factory la choisit et, volée,
+    /// elle ferait signer son propre code. La cible d'une mise à jour est toujours la tête livrée. La flotte lue (`chain`)
+    /// ne fait que retenir : si elle nomme une autre tête (une publication plus récente que l'app, un retour en arrière,
+    /// une clé volée), rien n'est proposé. Dans l'ordre :
     /// 1. une référence à la flotte la suit : `managed` ;
     /// 2. fait tourner la tête livrée : `upToDate` ;
     /// 3. une version livrée plus ancienne : `available` vers la tête livrée si la chaîne nomme la même, sinon

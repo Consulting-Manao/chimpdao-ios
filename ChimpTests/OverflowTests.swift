@@ -3,7 +3,7 @@ import stellarsdk
 import Testing
 @testable import ChimpDAO
 
-/// Revue de sécurité F8 (2026-10-16) : des valeurs lues au réseau (RPC menteur) ne doivent jamais faire planter l'app par
+/// Revue de sécurité F8 (2026-10-16) : des valeurs lues au réseau ne doivent jamais faire planter l'app par
 /// un dépassement d'entier. Avant la correction, chacun de ces tests arrêtait l'app (trap).
 struct OverflowTests {
     @Test("Arrivée CCTP : des frais plus grands que le montant ne font pas planter (ligne laissée sans détails)")

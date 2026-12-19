@@ -37,14 +37,14 @@ struct ContractUpdatesTests {
         #expect(ContractUpdates.normHash("0xABCD") == "abcd")
     }
 
-    /// Revue de sécurité F-98949d6da3 : la cible ne vient jamais de la flotte lue. Une chaîne (ou un RPC qui ment) qui
+    /// Revue de sécurité F-98949d6da3 : la cible ne vient jamais de la flotte lue. Une chaîne qui
     /// nomme une autre tête que celle livrée, ou aucune, retient la proposition : `appOutdated`, jamais `available` vers
     /// sa tête. Une version que seule la chaîne publie est en avance sur l'app, pas « custom ».
     @Test("La flotte lue ne choisit jamais la cible : une autre tête, la sienne, un retour en arrière ou aucune tête retiennent la proposition ; une version publiée après l'app attend l'app")
     func theChainNeverPicksTheTarget() {
         let rows: [(String, FleetTarget, ContractExecutable, UpdateStatus)] = [
             ("tête publiée après l'app", FleetTarget(head: Self.r4, history: [Self.r1, Self.r2, Self.r3, Self.r4]), .wasm(hash: Self.r2), .appOutdated(hash: Self.r2)),
-            ("tête d'un RPC qui ment", FleetTarget(head: Self.stranger, history: [Self.r1, Self.stranger]), .wasm(hash: Self.r1), .appOutdated(hash: Self.r1)),
+            ("tête épinglée avec une clé d'admin volée", FleetTarget(head: Self.stranger, history: [Self.r1, Self.stranger]), .wasm(hash: Self.r1), .appOutdated(hash: Self.r1)),
             ("retour en arrière de la chaîne", FleetTarget(head: Self.r2, history: [Self.r1, Self.r3, Self.r2]), .wasm(hash: Self.r1), .appOutdated(hash: Self.r1)),
             ("aucune tête", FleetTarget(head: nil, history: []), .wasm(hash: Self.r2), .appOutdated(hash: Self.r2)),
             ("code publié après l'app", FleetTarget(head: Self.r4, history: [Self.r3, Self.r4]), .wasm(hash: Self.r4), .appOutdated(hash: Self.r4)),

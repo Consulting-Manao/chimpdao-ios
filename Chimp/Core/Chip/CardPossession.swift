@@ -6,8 +6,8 @@ import Foundation
 /// jamais pour une clé simplement annoncée. Portage de `verifyCardPossession`.
 ///
 /// Les deux courbes se vérifient sur le téléphone, comme le terminal : DUOX (P-256) avec CryptoKit, Infineon (secp256k1)
-/// en retrouvant la clé de la carte (`RecoveryID`). Revue de sécurité F-02fca3b4d8 : pour Infineon, une simulation de
-/// `nfc-nft.verify_for_card` tranchait, et un RPC menteur pouvait approuver une clé que la carte ne tient pas.
+/// en retrouvant la clé de la carte (`RecoveryID`), sans simulation de `nfc-nft.verify_for_card` (revue de sécurité
+/// F-02fca3b4d8).
 enum CardPossession {
     enum PossessionError: Error, Equatable, LocalizedError {
         /// La signature ne correspond pas à la clé annoncée par la carte.
