@@ -187,6 +187,9 @@ final class PasskeyOnboardingModel: FirstNameEditing {
             case .invalid: return error.reason
             }
         }
+        if case PasskeyBirthError.wasmNotRecognised = error {
+            return String(localized: "This version of the app can't create accounts right now. Update the app, or try again later.")
+        }
         return error.technicalDetails
     }
 
