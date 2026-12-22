@@ -229,23 +229,22 @@ struct RozoTests {
     private static let payer = "GABWCTTOFK3TBVDLMVZER6JBXLOOCZ6PFDIUSYYU5GTJXP2CPMUYCQ37"
     private static let usdcSAC = Fixture.usdcSAC
 
-    private static func event(contract: String = usdcSAC, hash: String, units: Int128, ledger: UInt32 = 5_222_790) -> ChimpDAO.SorobanClient.ContractEvent {
+    private static func event(contract: String = usdcSAC, hash: String, units: Int128) -> ChimpDAO.SorobanClient.ContractEvent {
         let value = Data(try! XDREncoder.encode(ContractArgument.i128(units))).base64EncodedString()
-        return ChimpDAO.SorobanClient.ContractEvent(id: "1", contractID: contract, ledger: ledger, ledgerClosedAt: "2026-10-16T07:58:57Z", transactionHash: hash, topics: [], value: value)
+        return ChimpDAO.SorobanClient.ContractEvent(id: "1", contractID: contract, ledger: 5_222_790, ledgerClosedAt: "2026-10-16T07:58:57Z", transactionHash: hash, topics: [], value: value)
     }
 
     private final class FakeEvents: RozoTransferEvents {
         var events: [ChimpDAO.SorobanClient.ContractEvent] = []
-        var latest: UInt32 = 5_223_000
         private(set) var asked: [(String, String, String)] = []
-        func latestLedger() async throws -> UInt32 { latest }
+        func latestLedger() async throws -> UInt32 { 5_223_000 }
         func transferEvents(token: String, from: String, to: String, startLedger: UInt32, endLedger: UInt32) async throws -> [ChimpDAO.SorobanClient.ContractEvent] {
             asked.append((token, from, to))
-            return events.filter { $0.ledger >= startLedger && $0.ledger <= endLedger }
+            return events
         }
     }
 
-    @Test("F6 : le vrai paiement de ROZO du 2026-10-16 (0,1 USDC, e7f98fad…) est reconnu ; autre transaction, autre montant, autre contrat, ou d'avant la commande : non")
+    @Test("F6 : le vrai paiement de ROZO du 2026-10-16 (0,1 USDC, e7f98fad…) est reconnu ; autre transaction, autre montant, autre contrat : non")
     func stellarVerification() async throws {
         let hash = "e7f98fad7c045eabaf0d036d4ef5defef29798be51d14f383dd959838cb10151"
         let order = MockRozo.order(status: .completed, amount: Decimal(string: "0.1")!, recipient: main, expiresAt: nil)
@@ -257,30 +256,23 @@ struct RozoTests {
         )
         let events = FakeEvents()
         let verifier = StellarRozoPayoutVerifier(events: events, usdc: Self.usdcSAC, payoutAccounts: [Self.payer])
-        // La commande est créée au ledger 5 222 700 ; ROZO a payé au 5 222 790.
-        let created: UInt32 = 5_222_700
         events.events = [Self.event(hash: hash, units: 1_000_000)]
-        #expect(try await verifier.isPaid(paid, recipient: main, since: created))
+        #expect(try await verifier.isPaid(paid, recipient: main))
         #expect(events.asked.first?.0 == Self.usdcSAC && events.asked.first?.1 == Self.payer && events.asked.first?.2 == main)
-        // Revue de sécurité F-dcc4b757d5 : le même paiement ne paie pas une commande créée après lui.
-        #expect(try await !verifier.isPaid(paid, recipient: main, since: 5_222_790))
         events.events = [Self.event(hash: "autre", units: 1_000_000)]
-        #expect(try await !verifier.isPaid(paid, recipient: main, since: created))
+        #expect(try await !verifier.isPaid(paid, recipient: main))
         events.events = [Self.event(hash: hash, units: 999_999)]
-        #expect(try await !verifier.isPaid(paid, recipient: main, since: created))
+        #expect(try await !verifier.isPaid(paid, recipient: main))
         events.events = [Self.event(contract: Fixture.xlmSAC, hash: hash, units: 1_000_000)]
-        #expect(try await !verifier.isPaid(paid, recipient: main, since: created))
+        #expect(try await !verifier.isPaid(paid, recipient: main))
     }
 
-    /// Revue de sécurité F-dcc4b757d5, du montant à l'arrivée : le vrai client, le vrai contrôle sur Stellar ; seuls l'API de
-    /// ROZO et les événements sont simulés.
-    @Test("« Arrived » n'est dit que du paiement de cette commande : ni d'un paiement du même montant dans le dernier ledger fermé avant elle, ni d'un montant que ROZO réduit une fois la commande faite, même payé sur Stellar")
-    func onlyThisOrdersPayoutArrives() async throws {
+    /// Le vrai client et le vrai contrôle sur Stellar ; seuls l'API de ROZO et les événements sont simulés.
+    @Test("« Arrived » n'est dit que du montant annoncé à la commande : ROZO le réduit une fois la commande faite, il n'est pas retenu, même payé sur Stellar")
+    func aReducedPayoutNeverArrives() async throws {
         let hash = "e7f98fad7c045eabaf0d036d4ef5defef29798be51d14f383dd959838cb10151"
         let (created, quote) = (Self.createdOrder, Self.dryRun)
-        for (ledger, amount, units, arrives) in [
-            (UInt32(5_223_000), "0.01", Int128(100_000), false), (5_223_001, "0.01", 100_000, true), (5_223_001, "0.001", 10_000, false),
-        ] {
+        for (amount, units, arrives) in [("0.01", Int128(100_000), true), ("0.001", 10_000, false)] {
             let completed = created.replacingOccurrences(of: "payment_unpaid", with: "payment_completed")
                 .replacingOccurrences(of: #""amount":0.01}}"#, with: #""amount":\#(amount),"txHash":"\#(hash)"}}"#)
             let client = RozoClient(config: config)
@@ -289,16 +281,15 @@ struct RozoTests {
                 return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
             }
             let events = FakeEvents()
+            events.events = [Self.event(hash: hash, units: units)]
             let verifier = StellarRozoPayoutVerifier(events: events, usdc: Self.usdcSAC, payoutAccounts: [Self.payer])
             let model = RozoTransferModel(client: client, verifier: verifier, config: config, recipient: main, debounce: .zero, pollInterval: .zero)
             type("0.01", into: model)
             await model.refreshQuote()
             await model.createOrder()
             let order = try #require(model.order)
-            events.latest += 10
-            events.events = [Self.event(hash: hash, units: units, ledger: ledger)]
             for _ in 0..<RozoTransferModel.maximumArrivalChecks { await model.readOrder(order) }
-            #expect(model.isArrivalVerified == arrives, "\(amount) USDC payé au ledger \(ledger)")
+            #expect(model.isArrivalVerified == arrives, "\(amount) USDC")
         }
     }
 }

@@ -48,8 +48,6 @@ final class RozoTransferModel {
     private let debounce: Duration
     private let pollInterval: Duration
     private var quoteTask: Task<Void, Never>?
-    /// Le ledger lu juste avant de créer la commande : son paiement ne peut pas être plus ancien.
-    private var orderLedger: UInt32 = 0
 
     static let fractionDigits = 2
 
@@ -152,13 +150,11 @@ final class RozoTransferModel {
         let requested = amount.value
         phase = .creating
         do {
-            let ledger = try await verifier.latestLedger()
             let order = try await client.createOrder(amount: requested, recipient: recipient)
             // Vérifiée une seconde fois ici : le client et le ViewModel appliquent la même règle.
             let problems = order.problems(recipient: recipient, requested: requested, config: config)
             guard problems.isEmpty else { throw RozoError.orderMismatch(problems) }
             technicalDetails = nil
-            orderLedger = ledger
             phase = .order(order)
         } catch {
             technicalDetails = error.technicalDetails
@@ -203,7 +199,7 @@ final class RozoTransferModel {
     private func checkArrival(_ order: RozoOrder) async {
         arrivalChecks += 1
         do {
-            if try await verifier.isPaid(order, recipient: recipient, since: orderLedger) {
+            if try await verifier.isPaid(order, recipient: recipient) {
                 arrivalCheck = .verified
                 return
             }
