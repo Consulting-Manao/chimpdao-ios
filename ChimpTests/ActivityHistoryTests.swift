@@ -240,9 +240,6 @@ struct ActivityHistoryTests {
         let reread = try FileActivityStore(network: .testnet, directory: directory)
         #expect(reread.activity(of: Self.account).records == [row])
         #expect(reread.activity(of: Self.pocket) == AccountActivity())
-        // Un transfert de 0 gardé par une version qui les lisait encore est oublié.
-        try store.update(Self.account) { $0.records.append(Self.record("zero", amount: 0)) }
-        #expect(reread.activity(of: Self.account).records == [row])
 
         try Data("pas du JSON".utf8).write(to: store.fileURL)
         #expect(try store.load() == ActivityLog())

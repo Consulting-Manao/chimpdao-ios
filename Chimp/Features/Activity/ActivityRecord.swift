@@ -406,10 +406,8 @@ final class FileActivityStore: ActivityStore {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return ActivityLog() }
         let data = try Data(contentsOf: fileURL)
         do {
-            var log = try FileLocalWalletStore.decoder.decode(ActivityLog.self, from: data)
+            let log = try FileLocalWalletStore.decoder.decode(ActivityLog.self, from: data)
             guard log.version == ActivityLog.currentVersion else { throw CocoaError(.fileReadCorruptFile) }
-            // Les transferts de 0 gardés par une version qui les lisait encore (`ChainActivityHistory.records`).
-            for account in log.accounts.keys { log.accounts[account]?.records.removeAll { $0.amount == 0 } }
             return log
         } catch {
             let aside = fileURL.appendingPathExtension("unreadable")
