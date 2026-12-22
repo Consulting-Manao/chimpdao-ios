@@ -109,7 +109,9 @@ struct PasskeyMainSigningStory {
         let excess = try #require(state.sweep(latestLedger: state.lastModifiedLedger + FeeAccount.quietLedgers))
         #expect(try await client.moveToMain(fee, units: excess, main: born.account).count == 64)
         let after = try #require(try await client.feeAccountState(fee.address))
-        #expect(after.balance <= FeeAccount.keep && after.balance > FeeAccount.keep - FeeAccount.sweepAtLeast)
+        // Il reste 5 XLM moins les frais de ce virement, que le testnet fait varier ; le Main reçoit tout l'excédent.
+        #expect(after.balance <= FeeAccount.keep)
+        #expect(try await SACClient(client: client).balance(token: xlm, holder: born.account, source: try config.readAccount()) == Decimal(excess))
 
         // La recharge : une Send ordinaire du Main vers le compte de frais, approuvée par la passkey. 5 XLM : une
         // recharge d'1 XLM n'a pas fait monter le solde une fois (cause non établie : frais du testnet ou lecture en retard).
