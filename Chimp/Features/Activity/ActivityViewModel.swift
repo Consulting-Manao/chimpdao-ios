@@ -550,7 +550,7 @@ final class ActivityViewModel {
             // D'où (chaîne, adresse d'origine), où c'est arrivé, combien, les frais de Circle, par quoi (reçu non dessiné).
             lines.append(.init(id: "fromChain", label: "From", value: .text(record.sourceChain ?? String(localized: "Another chain"))))
             if let sender = record.sourceAddress {
-                lines.append(.init(id: "sender", label: "Sent by", value: .text(Self.shortEVM(sender))))
+                lines.append(.init(id: "sender", label: "Sent by", value: .text(SendReviewView.grouped(sender))))
             }
             lines.append(.init(id: "into", label: "Into", value: place(record.to)))
             if let amount = record.amount, let code = record.assetCode {
@@ -679,11 +679,6 @@ final class ActivityViewModel {
     static func arrivalLine(_ record: ActivityRecord) -> String {
         let chain = record.sourceChain ?? String(localized: "another chain")
         return String(localized: "from \(chain) · via \(record.protocolName ?? "Circle CCTP")")
-    }
-
-    /// « 0x2226…d55c ».
-    static func shortEVM(_ address: String) -> String {
-        address.count > 12 ? "\(address.prefix(6))…\(address.suffix(4))" : address
     }
 
     /// Qui a repris les jetons : l'émetteur connu de l'actif (« Etherfuse »), sinon « The issuer ».

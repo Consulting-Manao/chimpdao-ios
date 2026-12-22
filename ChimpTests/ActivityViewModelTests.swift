@@ -441,6 +441,7 @@ struct ActivityViewModelTests {
         let cases: [(name: String, record: ActivityRecord, lines: [String], check: (ActivityReceipt) -> Void)] = [
             ("CCTP", circle, ["fromChain", "sender", "into", "amount", "bridgeFee", "via", "status"], { receipt in
                 #expect(receipt.counterparty?.address == evm)
+                #expect(receipt.lines[1].value == .text(SendReviewView.grouped(evm)), "En entier, à côté de « Copy »")
                 #expect(receipt.again == nil)
                 #expect(receipt.shareText.contains("arrived from Ethereum"))
             }),

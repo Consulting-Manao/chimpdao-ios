@@ -84,7 +84,8 @@ struct ActivityRecord: Codable, Equatable, Identifiable, Sendable {
 
     /// Ce que la ligne représente pour ce compte. `classifyTransfer` du terminal (`lib/chain-history.ts`), sans les
     /// protocoles DeFi (hors V1), plus **Move** : les deux côtés sont des tiroirs du compte.
-    /// `nil` : aucun côté n'est un tiroir actuel du compte (par exemple le wallet d'une carte retirée).
+    /// `nil` : aucun côté n'est un tiroir actuel du compte (par exemple le wallet d'une carte retirée), ou un transfert de 0
+    /// gardé par une version qui les lisait encore : n'importe qui l'écrit au nom du tiroir (`ChainActivityHistory.records`).
     func kind(drawers: Set<String>) -> ActivityKind? {
         switch event {
         case .cardAdded:
@@ -100,6 +101,7 @@ struct ActivityRecord: Codable, Equatable, Identifiable, Sendable {
         case .bridgeArrival:
             return drawers.contains(to) ? .arrived : nil
         case .transfer:
+            guard amount != 0 else { return nil }
             let sent = drawers.contains(from)
             let received = drawers.contains(to)
             switch (sent, received) {

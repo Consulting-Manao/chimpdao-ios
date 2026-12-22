@@ -173,8 +173,10 @@ struct ActivityHistoryTests {
         #expect(local.ledger == nil)
         #expect(ChainActivityHistory.withLedgers([local, Self.record("other")], from: [Self.funding]).map(\.ledger) == [4_934_237, nil])
 
-        // Classement : envoyé, reçu, Move dans les deux sens, étranger, carte ajoutée.
+        // Classement : envoyé, reçu, Move dans les deux sens, étranger, carte ajoutée ; un transfert de 0 gardé par une
+        // version d'avant n'est jamais « You paid », avec l'adresse d'un inconnu à copier.
         #expect(Self.record("a", from: Self.account, to: Self.admin).kind(drawers: drawers) == .sent)
+        #expect(Self.record("z", from: Self.account, to: Self.admin, amount: 0).kind(drawers: drawers) == nil)
         #expect(Self.record("b", from: Self.admin, to: Self.account).kind(drawers: drawers) == .received)
         #expect(Self.record("c", from: Self.account, to: Self.pocket).kind(drawers: drawers) == .moved)
         #expect(Self.record("d", from: Self.pocket, to: Self.account).kind(drawers: drawers) == .moved)
