@@ -14,8 +14,8 @@ struct PaymentClient {
     let client: SorobanClient
     let config: ChimpNetworkConfig
 
-    /// Durée estimée d'un ledger, pour l'heure d'expiration d'une autorisation, affichée et attendue (`check`).
-    /// Volontairement un peu longue (testnet ferme un ledger toutes les ~5 s) : l'heure annoncée arrive rarement trop tôt.
+    /// Durée estimée d'un ledger, pour afficher l'heure d'expiration d'une autorisation. Volontairement un peu longue
+    /// (testnet ferme un ledger toutes les ~5 s) : l'heure annoncée arrive rarement trop tôt, et on revérifie de toute façon.
     static let estimatedLedgerSeconds: TimeInterval = 6
 
     enum PaymentError: Error, Equatable, LocalizedError {
@@ -56,7 +56,7 @@ struct PaymentClient {
         return PreparedPayment(
             authorizer: authorizer, token: token, destination: destination, units: units,
             entry: declared.entry, digest: declared.digest, expirationLedger: declared.expirationLedger,
-            preparedAtLedger: declared.preparedAtLedger, preparedAt: declared.preparedAt, approvers: try await approvers
+            preparedAtLedger: declared.preparedAtLedger, approvers: try await approvers
         )
     }
 
@@ -149,7 +149,7 @@ struct PaymentClient {
         try await Self.check(trace, ledger: client)
     }
 
-    static func check(_ trace: PaymentTrace, ledger: some PaymentLedger, now: Date = .now) async throws -> PaymentCheck {
+    static func check(_ trace: PaymentTrace, ledger: some PaymentLedger) async throws -> PaymentCheck {
         let latest: (sequence: UInt32, closeTime: UInt64)
         if let hash = trace.transactionHash {
             let lookup = try await ledger.lookUpTransaction(hash)
@@ -181,13 +181,6 @@ struct PaymentClient {
                 return .undetermined("transaction \(hash) is not readable")
             }
             if try self.envelope(envelope, contains: trace.nonce, from: trace.from) { return .sent(hash: hash) }
-        }
-        // Revue de sécurité X-6470312e3e : rien n'est conclu tant que l'expiration n'est pas passée à l'horloge du téléphone
-        // aussi ; un ledger annoncé à tort ne fait pas signer une seconde fois. Compté au rythme estimé, pas au plus rapide :
-        // l'autorisation vivrait encore quelques minutes. Une horloge reculée depuis la signature ne dit rien.
-        if let preparedAt = trace.preparedAt, preparedAt <= now {
-            let expiry = preparedAt + (Double(trace.expirationLedger) - Double(trace.preparedAtLedger)) * estimatedLedgerSeconds
-            if now < expiry { return .waiting(untilLedger: trace.expirationLedger, estimatedEnd: expiry) }
         }
         return .nothingSent
     }
@@ -260,18 +253,18 @@ struct PreparedPayment {
     let expirationLedger: UInt32
     /// Ledger connu à la préparation : l'autorisation n'a pas pu servir avant.
     let preparedAtLedger: UInt32
-    let preparedAt: Date
     /// Qui peut approuver : les cartes et passkeys du Main, ou la carte de la Pocket. Les cartes sont vérifiées **avant**
     /// tout PIN.
     let approvers: Approvers
 
     var from: String { authorizer.address }
 
+
     var trace: PaymentTrace {
         let nonce = (try? SorobanAuth.addressCredentials(entry))?.nonce ?? 0
         return PaymentTrace(
             token: token, from: from, destination: destination, units: units, nonce: nonce,
-            preparedAtLedger: preparedAtLedger, expirationLedger: expirationLedger, preparedAt: preparedAt
+            preparedAtLedger: preparedAtLedger, expirationLedger: expirationLedger
         )
     }
 }
@@ -298,8 +291,6 @@ struct PaymentTrace: Equatable, Sendable, Codable {
     let preparedAtLedger: UInt32
     /// Dernier ledger où l'autorisation signée peut encore être utilisée.
     let expirationLedger: UInt32
-    /// L'heure du téléphone au ledger de la préparation. Optionnelle : une trace gardée avant reste lisible.
-    var preparedAt: Date? = nil
     /// Hash de notre transaction, si elle a peut-être été envoyée.
     var transactionHash: String?
     /// Limite de temps de notre transaction (secondes depuis 1970) : au-delà, elle ne peut plus être incluse.

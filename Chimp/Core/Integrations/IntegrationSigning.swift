@@ -154,7 +154,6 @@ struct PreparedIntegrationCall {
     let expirationLedger: UInt32
     /// Ledger connu à la préparation : l'autorisation n'a pas pu servir avant.
     let preparedAtLedger: UInt32
-    let preparedAt: Date
     /// Qui peut approuver : les cartes et passkeys du Main, ou la carte de la Pocket.
     let approvers: Approvers
 
@@ -165,7 +164,6 @@ struct PreparedIntegrationCall {
         digest = declared.digest
         expirationLedger = declared.expirationLedger
         preparedAtLedger = declared.preparedAtLedger
-        preparedAt = declared.preparedAt
         self.approvers = approvers
     }
 
@@ -178,7 +176,7 @@ struct PreparedIntegrationCall {
     func trace(token: String, destination: String, units: UInt64) -> PaymentTrace {
         PaymentTrace(
             token: token, from: authorizer.address, destination: destination, units: units, nonce: nonce,
-            preparedAtLedger: preparedAtLedger, expirationLedger: expirationLedger, preparedAt: preparedAt
+            preparedAtLedger: preparedAtLedger, expirationLedger: expirationLedger
         )
     }
 }
