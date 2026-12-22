@@ -34,7 +34,6 @@ enum RawSigning {
         case delegates
         case changesControl(function: String)
         case deploysContract
-        case changedSinceReview
 
         var errorDescription: String? {
             switch self {
@@ -48,7 +47,6 @@ enum RawSigning {
             case .delegates: String(localized: "This asks for a delegated signature. ChimpDAO doesn't sign those yet.")
             case .changesControl(let function): String(localized: "This calls \(function) on the account itself. Cards and updates have their own screens.")
             case .deploysContract: String(localized: "This deploys a contract. ChimpDAO doesn't sign that here.")
-            case .changedSinceReview: String(localized: "What your card would sign changed after you reviewed it, so nothing was signed. Paste the transaction again.")
             }
         }
     }
@@ -144,16 +142,6 @@ enum RawSigning {
 
         var account: String { target.address }
         var source: String { envelope.tx.sourceAccount.accountId }
-
-        /// La même signature que la revue, à l'expiration près : la même entrée de la même opération, le même compte, le
-        /// même arbre d'appels et les mêmes cartes (revue de sécurité F-18ec65587f).
-        func matches(_ reviewed: Plan) -> Bool {
-            guard let tree = try? XDREncoder.encode(entry.rootInvocation), let shown = try? XDREncoder.encode(reviewed.entry.rootInvocation) else {
-                return false
-            }
-            return tree == shown && target.operation == reviewed.target.operation && target.index == reviewed.target.index
-                && account == reviewed.account && acceptedKeys == reviewed.acceptedKeys
-        }
 
         /// L'enveloppe avec l'entrée signée (`AccountAuth { auth, key }`), en base64. Les signatures de l'enveloppe sont
         /// retirées : elles portaient sur l'ancien hash. Infineon : `recovery_id` trouvé sur le téléphone.

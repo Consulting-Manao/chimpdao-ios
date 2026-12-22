@@ -124,67 +124,6 @@ struct RawSigningStoryTests {
         let mainnet = try RawSigning.request(from: try sep7(transfer, passphrase: Network.public.passphrase))
         await #expect(throws: RawSigning.Refusal.otherNetwork("Mainnet")) { try await service.prepare(mainnet) }
     }
-
-    /// Revue de sécurité F-18ec65587f : la préparation est refaite au tap, et ses réponses viennent du RPC. La carte ne
-    /// signe que ce que la revue a montré : refaite pour la même transaction, seule l'expiration change ; un autre appel,
-    /// une autre entrée, un autre compte ou d'autres cartes sont refusés.
-    @Test func aCardSignsOnlyWhatWasReviewed() async throws {
-        let client = ChimpDAO.SorobanClient(config: config)
-        let service = RawSigningService(client: client, config: config)
-        let request = { (transaction: Transaction) in try RawSigning.request(xdr: try transaction.encodedEnvelope(), networkID: nil) }
-        let transfer = try await labTransfer(client, source: try config.readAccount())
-        let reviewed = try await service.prepare(try request(transfer))
-        #expect(try await service.prepare(try request(transfer)).matches(reviewed))
-
-        let xlm = try SACClient.contractID(for: Asset(type: AssetType.ASSET_TYPE_NATIVE)!, network: client.network)
-        let more = try client.contractCall(
-            source: try config.readAccount(), contract: xlm, function: "transfer",
-            arguments: try SACClient.transferArguments(from: mainAccount, to: config.legacyDeployer, units: 2)
-        )
-        try client.assemble(more, with: try await client.simulate(more))
-        #expect(!(try await service.prepare(try request(more))).matches(reviewed))
-
-        func changing(operation: Int? = nil, index: Int? = nil, address: String? = nil, keys: [ChipPublicKey]? = nil) -> RawSigning.Plan {
-            let target = RawSigning.Unsigned(
-                operation: operation ?? reviewed.target.operation, index: index ?? reviewed.target.index, entry: reviewed.target.entry,
-                address: address ?? reviewed.account
-            )
-            return RawSigning.Plan(
-                envelope: reviewed.envelope, target: target, entry: reviewed.entry, digest: reviewed.digest,
-                expirationLedger: reviewed.expirationLedger, acceptedKeys: keys ?? reviewed.acceptedKeys, stillNeeded: reviewed.stillNeeded
-            )
-        }
-        #expect(changing().matches(reviewed))
-        #expect(!changing(operation: reviewed.target.operation + 1).matches(reviewed))
-        #expect(!changing(index: reviewed.target.index + 1).matches(reviewed))
-        #expect(!changing(address: config.legacyDeployer).matches(reviewed))
-        #expect(!changing(keys: []).matches(reviewed))
-    }
-
-    /// La même garde, à l'écran : entre la revue et le tap, le RPC ajoute une carte à la liste du compte. La carte posée ne
-    /// signe rien, et l'écran revient à la saisie en disant pourquoi.
-    @MainActor @Test func aCardSignsNothingOnceTheRPCChangesItsAnswer() async throws {
-        let transfer = try await labTransfer(ChimpDAO.SorobanClient(config: config), source: try config.readAccount())
-        let cards = Locked([try ChipPublicKey(softwareCard.publicKey.dataRepresentation)])
-        // Le plus haut ledger que l'horloge partagée accepte : plus bas, il deviendrait le repère des histoires de testnet.
-        let latest = try #require(LedgerClock.shared(for: config).maximumLedger(margin: 0))
-        let client = ScriptedRPC.client(config) { method, _ in
-            guard method == "simulateTransaction" else { return ["id": "", "protocolVersion": 23, "sequence": latest] }
-            let listed = SCValXDR.vec(cards.withLock { $0 }.flatMap { CardMembershipClient.addCardArguments(publicKey: $0, curve: .secp256k1) })
-            return ["latestLedger": latest, "results": [["auth": [String](), "xdr": listed.xdrEncoded ?? ""]]]
-        }
-        let signer = RecordingSigner()
-        let model = RawSigningModel(service: RawSigningService(client: client, config: config), signer: signer, knownAccounts: [])
-        model.text = try transfer.encodedEnvelope()
-        await model.read()
-        #expect(model.stage == .review)
-
-        cards.withLock { $0.append(Fixture.infineonKey) }
-        model.approve()
-        await model.scanCard()
-        #expect(signer.calls.isEmpty && model.stage == .input)
-        #expect(model.refusal == RawSigning.Refusal.changedSinceReview.errorDescription)
-    }
 }
 
 /// Le lecteur, avec la carte qui y est posée (une carte avec PIN) : lue au premier tap, elle signe au second avec son PIN.
