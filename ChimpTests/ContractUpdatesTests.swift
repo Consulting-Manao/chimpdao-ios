@@ -162,7 +162,7 @@ struct ContractUpdatesTests {
 
     static func key(_ contract: String) throws -> String { try FleetClient.instanceKey(contract).xdrEncoded! }
 
-    @Test("Code de plusieurs contrats en UNE requête, chacun rendu à son adresse ; un contrat sans instance vivante est absent, jamais deviné")
+    @Test("Code de plusieurs contrats en UNE requête, chacun rendu à son adresse ; un contrat jamais déployé est absent, jamais deviné")
     func readExecutables() async throws {
         let ledger = FakeLedger()
         ledger.stored[try Self.key(Self.a)] = (try Self.instance(Self.a, .wasm(WrappedData32(Data(hex: Self.r2)!))), 900)
@@ -176,7 +176,7 @@ struct ContractUpdatesTests {
         #expect(got[Self.c] == .asset)
         #expect(ledger.requests.count == 1)
 
-        // Un contrat sans instance vivante est absent du résultat, jamais deviné.
+        // Un contrat jamais déployé est absent du résultat, jamais deviné.
         let sparse = FakeLedger()
         sparse.stored[try Self.key(Self.a)] = (try Self.instance(Self.a, .wasm(WrappedData32(Data(hex: Self.r1)!))), 900)
         #expect(try await FleetClient.readExecutables([Self.a, Self.b], reader: sparse).keys.sorted() == [Self.a])
@@ -196,16 +196,16 @@ struct ContractUpdatesTests {
 
     static func codeEntry(liveUntil: UInt32?) -> (data: LedgerEntryDataXDR?, liveUntil: UInt32?) { (nil, liveUntil) }
 
-    @Test("Code d'une version : vivant tant que son TTL est devant le ledger ; archivé après ; TTL 0 = vivant ; absent")
+    @Test("Code d'une version : vivant tant que son TTL est devant le ledger ; archivé après, ou à 0 comme le rend le RPC ; absent")
     func wasmState() async throws {
         let ledger = FakeLedger()
         let key = try FleetClient.codeKey(Self.r1).xdrEncoded!
         ledger.stored[key] = Self.codeEntry(liveUntil: 900)
         #expect(try await FleetClient.wasmState(Self.r1, reader: ledger) == .live)
-        ledger.stored[key] = Self.codeEntry(liveUntil: 100)
-        #expect(try await FleetClient.wasmState(Self.r1, reader: ledger) == .archived)
-        ledger.stored[key] = Self.codeEntry(liveUntil: 0)
-        #expect(try await FleetClient.wasmState(Self.r1, reader: ledger) == .live)
+        for lapsed: UInt32 in [100, 0] {
+            ledger.stored[key] = Self.codeEntry(liveUntil: lapsed)
+            #expect(try await FleetClient.wasmState(Self.r1, reader: ledger) == .archived)
+        }
         ledger.stored = [:]
         #expect(try await FleetClient.wasmState(Self.r1, reader: ledger) == .missing)
     }

@@ -36,7 +36,7 @@ protocol FleetReading {
 /// Les entrées du ledger dont ces lectures ont besoin (`LedgerReader`), derrière un protocole pour les tests.
 protocol LedgerEntryReading {
     func latestLedger() async throws -> UInt32
-    /// Les entrées présentes (une entrée absente ou archivée n'y est pas), clé en base64 telle que rendue par le RPC.
+    /// Les entrées présentes, clé en base64 telle que rendue par le RPC. Une entrée archivée y est, avec un TTL de 0.
     func entries(_ base64Keys: [String]) async throws -> [(key: String, data: LedgerEntryDataXDR?, liveUntil: UInt32?)]
 }
 
@@ -132,8 +132,8 @@ enum FleetClient {
     static let keysPerRequest = 100
 
     /// Le code de plusieurs contrats, en aussi peu de requêtes que possible (une pour un Main account et ses cartes).
-    /// Un contrat sans entrée « instance » vivante est simplement absent du résultat : archivé ou jamais déployé, ce
-    /// n'est jamais une raison de deviner un hash (« unknown » pour l'appelant).
+    /// Un contrat jamais déployé est simplement absent du résultat, ce n'est jamais une raison de deviner un hash
+    /// (« unknown » pour l'appelant).
     static func readExecutables(_ addresses: [String], reader: LedgerEntryReading) async throws -> [String: ContractExecutable] {
         var unique: [String] = []
         for address in addresses where !unique.contains(address) { unique.append(address) }
@@ -151,12 +151,14 @@ enum FleetClient {
     }
 
     /// Le code de cette version est-il installé et vivant (`wasmState`) ? Demandé avant toute mise à jour : un code absent
-    /// ferait échouer la mise à jour **après** le tap. Un TTL de 0 veut dire « pas de TTL rendu », pas « expiré ».
+    /// ferait échouer la mise à jour **après** le tap ; un code archivé aussi, sa restauration dépassant le plafond de
+    /// frais. Le RPC rend une entrée archivée avec un TTL de 0 (testnet, 2026-12-22 : trois codes à 0, une fois
+    /// restaurés, ont retrouvé un ledger d'expiration).
     static func wasmState(_ hash: String, reader: LedgerEntryReading) async throws -> WasmState {
         let encoded = try codeKey(hash).base64Key
         let latest = try await reader.latestLedger()
         guard let entry = try await reader.entries([encoded]).first else { return .missing }
-        if let until = entry.liveUntil, until > 0, until < latest { return .archived }
+        if let until = entry.liveUntil, until < latest { return .archived }
         return .live
     }
 }

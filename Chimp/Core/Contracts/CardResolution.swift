@@ -111,7 +111,7 @@ struct ChainCardResolver: CardResolving {
         }
     }
 
-    /// `nil` : pas pu le lire (réseau, instance archivée) ; jamais une raison de refuser, seulement de réessayer.
+    /// `nil` : pas pu le lire (réseau, contrat sans instance) ; jamais une raison de refuser, seulement de réessayer.
     /// Revue de sécurité S-2 : la réponse d'un compte (`has_card`, `passkeys`) ne vaut que si son code est celui de ChimpDAO.
     static func runsChimpAccountCode(_ account: String, client: SorobanClient, factory: String) async -> Bool? {
         do {

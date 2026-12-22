@@ -13,7 +13,7 @@ final class UpdatesModel {
 
         let subject: Subject
         let address: String
-        /// `nil` : pas encore lu, ou contrat absent (archivé, jamais déployé).
+        /// `nil` : pas encore lu, ou contrat jamais déployé.
         var status: UpdateStatus?
         /// La tête du code livré avec l'app pour ce contrat, une fois la ligne lue.
         var head: String?
