@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import stellarsdk
 import Testing
@@ -128,14 +127,12 @@ struct PasskeyAccountBirthTests {
     // MARK: La reprise
 
     /// Une note se reprend sans nouvelle passkey, sur ce téléphone (trousseau) ou avec sa passkey seule (une sauvegarde
-    /// restaurée ailleurs). Revue de sécurité H4-c : la note vit dans le fichier du portefeuille, qu'une sauvegarde
-    /// restaure ; une clé que son compte de frais n'a pas signée ne naît jamais signataire. Une note qui ne se reprendra
-    /// pas (clé non signée, passkey sans sortie PRF) ne bloque pas la création pour toujours : elle est oubliée, et l'essai
-    /// suivant crée une nouvelle passkey, comme l'erreur le dit. Sous un autre `user.id` : au même, elle remplacerait la
-    /// première, et les XLM de son compte de frais ne se rendraient plus par elle.
+    /// restaurée ailleurs). Une note que sa passkey ne peut plus reprendre (aucune sortie PRF) ne bloque pas la création pour
+    /// toujours : elle est oubliée, et l'essai suivant crée une nouvelle passkey, comme l'erreur le dit. Sous un autre
+    /// `user.id` : au même, elle remplacerait la première sur l'authentificateur.
     @MainActor
-    @Test("Une note se reprend intacte (trousseau ou passkey seule) ; une clé remplacée, une note non signée ou une passkey sans sortie PRF : oubliée, et l'essai suivant crée une nouvelle passkey sans remplacer la première")
-    func aNoteResumesOnlyAsItsFeeAccountSignedIt() async throws {
+    @Test("Une note se reprend (trousseau ou passkey seule) ; sa passkey sans sortie PRF : oubliée, et l'essai suivant crée une nouvelle passkey sans remplacer la première")
+    func aNoteResumesOrGivesWayToANewPasskey() async throws {
         let config = ChimpNetworkConfig.testnet
         let client = SorobanClient(config: config)
         let prf = Data(repeating: 0x07, count: 32)
@@ -162,21 +159,7 @@ struct PasskeyAccountBirthTests {
         let (_, again, resumed) = try await birth.feePasskey()
         #expect(resumed && again.address == fee.address && authenticator.createdCount == 1)
 
-        // La clé d'un autre, par l'une et l'autre voie (la seconde garde la graine au trousseau), puis une note d'avant la
-        // signature.
-        var altered = note
-        altered.publicKey = P256.Signing.PrivateKey().publicKey.x963Representation
-        var unsigned = note
-        unsigned.binding = nil
-        for (written, keychain) in [(altered, true), (altered, false), (unsigned, true)] {
-            if !keychain { FeeKeyVault.shared.forget(note.account) }
-            stored = written
-            await #expect(throws: PasskeyBirthError.noteNotSigned) { try await birth.feePasskey() }
-            #expect(stored == nil)
-        }
-
         FeeKeyVault.shared.forget(note.account)
-        stored = note
         authenticator.assertionResult = .success(PasskeyAssertion(
             credentialID: PasskeyCoreTests.credentialID, authenticatorData: Data(), clientDataJSON: Data(), signature: Data(), userHandle: nil
         ))

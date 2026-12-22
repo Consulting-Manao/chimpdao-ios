@@ -183,22 +183,6 @@ nonisolated struct FeeAccount: Sendable {
         try signed.sign(keyPair: keyPair, network: network)
         return signed
     }
-
-    /// Signe (SEP-53) une note qui nomme une passkey, naissance ou ajout. Revue de sécurité H4-c : la note vit dans le
-    /// fichier du portefeuille, qu'une sauvegarde restaure ; sans signature, une clé publique remplacée deviendrait
-    /// signataire du compte.
-    func sign(note fields: [Data]) throws -> Data { Data(try keyPair.signMessage(Self.bytes(of: fields))) }
-
-    /// Ce compte de frais a-t-il signé ces champs ?
-    func signed(note fields: [Data], _ signature: Data?) -> Bool {
-        guard let signature else { return false }
-        return (try? keyPair.verifyMessage(Self.bytes(of: fields), signature: [UInt8](signature))) == true
-    }
-
-    /// Chaque champ précédé de sa longueur : aucun octet ne passe d'un champ à l'autre.
-    private static func bytes(of fields: [Data]) -> [UInt8] {
-        fields.flatMap { withUnsafeBytes(of: UInt32($0.count).bigEndian, Array.init) + $0 }
-    }
 }
 
 /// Le compte de frais vu de la chaîne : son solde, sa réserve, et depuis quand il n'a pas bougé.

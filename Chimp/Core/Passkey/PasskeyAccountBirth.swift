@@ -21,16 +21,10 @@ struct PasskeyBirthNote: Codable, Equatable, Sendable {
     /// Le compte de frais dérivé de cette passkey, qui déploie le compte : l'adresse en dépend. Une reprise qui
     /// dériverait un autre compte de frais déploierait **ailleurs** ; elle est refusée.
     var feePayer: String
-    /// La signature de `bound` par le compte de frais (`FeeAccount.sign(note:)`). `nil` dans une note écrite avant elle,
-    /// qui ne se reprend pas.
-    var binding: Data?
 
     var signer: PasskeySigner {
         PasskeySigner(publicKey: publicKey, credentialID: credentialID, relyingPartyIDHash: PasskeyWebAuthn.relyingPartyIDHash())
     }
-
-    /// Ce que signe le compte de frais. L'adresse et le compte de frais en découlent (`checkResumable`).
-    var bound: [Data] { [salt, credentialID, publicKey] }
 }
 
 /// Pourquoi une naissance a été refusée.
@@ -45,8 +39,6 @@ enum PasskeyBirthError: Error, Equatable, LocalizedError {
     case wasmNotRecognised(String)
     /// Le compte est déployé mais ne liste pas la passkey : quelque chose d'autre occupe l'adresse.
     case passkeyNotOnChain(account: String)
-    /// La passkey de la note n'est pas signée par son compte de frais : une note d'une version précédente, ou modifiée.
-    case noteNotSigned
 
     var errorDescription: String? {
         switch self {
@@ -58,8 +50,6 @@ enum PasskeyBirthError: Error, Equatable, LocalizedError {
             "ChimpDAO has not published the account code this app would use (\(hash)). Update the app, or try again later."
         case .passkeyNotOnChain(let account):
             "The account \(account) exists but does not list this passkey."
-        case .noteNotSigned:
-            "This account's setup can't be resumed: it was saved by an earlier version of the app, or changed since. Start again with a new passkey."
         }
     }
 }
@@ -155,11 +145,10 @@ struct PasskeyAccountBirth {
         let fee = try fees.derive(prf: prf)
         let account = try accounts.predictedAddress(salt: salt, deployer: fee.address)
         _ = try fees.remember(prf: prf, credential: registration.credentialID, for: account)
-        var note = PasskeyBirthNote(
+        let note = PasskeyBirthNote(
             salt: salt, account: account, credentialID: registration.credentialID,
             publicKey: registration.publicKey, feePayer: fee.address
         )
-        note.binding = try fee.sign(note: note.bound)
         // Écrite **avant** tout envoi : à partir d'ici, une coupure ne perd plus rien.
         try writeNote(note)
         return (note, fee, false)
@@ -169,9 +158,8 @@ struct PasskeyAccountBirth {
     /// ouvert : un refus ne mène jamais à la passkey), ou de la passkey de la note (un autre téléphone, une
     /// réinstallation), et doit redonner l'adresse de la note.
     ///
-    /// Une note que sa passkey ne reprendra jamais (pas de sortie PRF, un autre compte de frais, une clé que ce compte de
-    /// frais n'a pas signée) est oubliée : le prochain essai repart d'une nouvelle passkey, comme la phrase de l'erreur le
-    /// dit. Une passkey absente ou refusée la garde.
+    /// Une note que sa passkey ne reprendra jamais (pas de sortie PRF, un autre compte de frais) est oubliée : le prochain
+    /// essai repart d'une nouvelle passkey, comme la phrase de l'erreur le dit. Une passkey absente ou refusée la garde.
     private func resume(_ note: PasskeyBirthNote) async throws -> FeeAccount {
         let fees = FeeAccounts(config: config, authenticator: authenticator)
         do {
@@ -179,7 +167,6 @@ struct PasskeyAccountBirth {
             if fee == nil { fee = try fees.remember(prf: try await fees.prf(of: note.credentialID), credential: note.credentialID, for: note.account) }
             guard let fee else { throw FeeAccountError.noPRF }
             try Self.checkResumable(note, feePayer: fee.address, predicted: try accounts.predictedAddress(salt: note.salt, deployer: fee.address))
-            guard fee.signed(note: note.bound, note.binding) else { throw PasskeyBirthError.noteNotSigned }
             return fee
         } catch let error where error is PasskeyBirthError || error as? FeeAccountError == .noPRF {
             try writeNote(nil)

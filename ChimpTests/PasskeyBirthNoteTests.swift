@@ -63,16 +63,13 @@ struct PasskeyBirthNoteTests {
 
     // MARK: Ce que le téléphone garde
 
-    /// La note survit à un redémarrage, sa signature comprise (sans elle, elle ne se reprendrait plus), et ne contient que
-    /// du public.
+    /// La note survit à un redémarrage, et ne contient que du public.
     @Test func theNoteSurvivesARestart() throws {
-        var signed = note()
-        signed.binding = Data(repeating: 0x5b, count: 64)
         var wallet = LocalWallet()
-        wallet.passkeyBirth = signed
+        wallet.passkeyBirth = note()
         let data = try FileLocalWalletStore.encoder.encode(wallet)
         let back = try JSONDecoder().decode(LocalWallet.self, from: data)
-        #expect(back.passkeyBirth == signed)
+        #expect(back.passkeyBirth == note())
 
         // Rien de secret : les seuls champs sont des faits publics de la chaîne.
         let text = try #require(String(data: data, encoding: .utf8))
