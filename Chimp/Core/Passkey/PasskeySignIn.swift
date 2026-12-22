@@ -17,16 +17,13 @@ enum PasskeySignInError: Error, Equatable, LocalizedError {
     case notOurPasskey
     /// La poignée ne nomme pas une adresse de contrat lisible.
     case handleNamesNoAccount
-    /// Le compte ne liste pas cette passkey, et son compte de frais ne tient rien : un ajout interrompu, à finir depuis sa
-    /// note (§5.9, point 4), ou une passkey retirée.
+    /// Le compte n'existe pas ou ne liste pas cette passkey, et son compte de frais ne tient rien : une création ou un
+    /// ajout interrompu, à finir depuis sa note (§5.9, point 4), ou une passkey retirée.
     case notOnThatAccount(account: String)
     /// Le contrat nommé ne tourne pas sur un code ChimpDAO : sa liste de passkeys ne prouve rien, rien n'est ouvert.
     case unrecognisedAccount(account: String)
     /// Le code du compte n'a pas pu être lu : rien n'est ouvert, on peut réessayer.
     case accountUnchecked
-    /// La chaîne ne montre pas le compte : une création interrompue, à finir depuis sa note, ou un compte archivé, qu'elle
-    /// n'en distingue pas. Rien n'est ouvert, et un compte de frais qui a déjà payé n'est jamais à fermer.
-    case accountNotShown(account: String)
 
     var errorDescription: String? {
         switch self {
@@ -40,8 +37,6 @@ enum PasskeySignInError: Error, Equatable, LocalizedError {
             "This passkey names an account that isn't a ChimpDAO account (\(account)). Nothing was opened."
         case .accountUnchecked:
             "Couldn't check the account this passkey opens. Nothing was opened. Check your connection and try again."
-        case .accountNotShown(let account):
-            "The network doesn't show the account this passkey opens (\(account)). Its creation may not be finished, or it may be archived after a long time without use. Nothing was opened or moved."
         }
     }
 }
@@ -91,8 +86,7 @@ struct PasskeySignIn {
 
         // 4. La chaîne tranche, et seulement un compte au code ChimpDAO : n'importe quel contrat peut lister cette passkey.
         var listed: [PasskeySigner] = []
-        let deployed = try await client.isDeployed(account)
-        if deployed {
+        if try await client.isDeployed(account) {
             switch await ChainCardResolver.runsChimpAccountCode(account, client: client, factory: config.contracts.factory) {
             case true?: listed = try await accounts.passkeys(account: account, source: try config.readAccount())
             case false?: throw PasskeySignInError.unrecognisedAccount(account: account)
@@ -102,13 +96,9 @@ struct PasskeySignIn {
         guard let signer = listed.first(where: { $0.credentialID == assertion.credentialID }) else {
             // Même s'il ne tient que sa réserve : l'écran dit alors comment la débloquer, au lieu d'un « pas sur ce compte ».
             if let fee, let state = try await client.feeAccountState(fee.address) {
-                // Revue de sécurité H4-b : la chaîne ne distingue pas un compte jamais déployé d'un compte archivé. Un compte
-                // de frais naît avec la séquence `ledger << 32` et ses bits bas comptent ses transactions : s'il en a envoyé
-                // une, il a déployé ce compte ou payé pour lui. Sa fermeture n'est proposée que s'il n'a jamais rien envoyé.
-                guard deployed || state.sequence & 0xFFFF_FFFF == 0 else { throw PasskeySignInError.accountNotShown(account: account) }
                 return .strandedFees(account: account, credential: assertion.credentialID, fee: fee, state: state)
             }
-            throw deployed ? PasskeySignInError.notOnThatAccount(account: account) : .accountNotShown(account: account)
+            throw PasskeySignInError.notOnThatAccount(account: account)
         }
         // Un compte de frais déjà connu ici reste celui qui paie : celui d'une autre passkey serait vide.
         if let prf = assertion.prfOutput, fees.knownAddress(for: account) == nil {

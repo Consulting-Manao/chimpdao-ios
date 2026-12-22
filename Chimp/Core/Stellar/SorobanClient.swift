@@ -142,7 +142,8 @@ struct SorobanClient {
 
     /// Le contrat existe-t-il déjà ? Lit l'entrée « instance » du contrat (`getContractData(address,
     /// scvLedgerKeyContractInstance)` dans `deployAccount`). Écart minimal : le terminal traite **toute** erreur
-    /// comme « pas encore déployé » ; ici seule une réponse vide l'est, une panne réseau remonte.
+    /// comme « pas encore déployé » ; ici seule une réponse vide l'est, une panne réseau remonte. Un compte archivé est
+    /// déployé : le RPC rend encore son entrée, et ses lectures simulées répondent (testnet, 2026-12-22).
     func isDeployed(_ contract: String) async throws -> Bool {
         let key = LedgerKeyXDR.contractData(LedgerKeyContractDataXDR(
             contract: try SCAddressXDR(contractId: contract),
