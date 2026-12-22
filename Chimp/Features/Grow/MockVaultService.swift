@@ -110,7 +110,7 @@ final class MockVaultService: VaultService {
         let shares = try SwapUnits.units(of: (value / Self.xlmPerShare).truncated(to: 7), asset: place.asset)
         return VaultQuote(
             action: .withdraw, amount: value, shares: TokenAmount(shares), expectedOut: TokenAmount(expected),
-            minimumOut: TokenAmount(Slippage.minimum(of: expected, basisPoints: DeFindexAdapter.slippageBasisPoints)), all: all
+            minimumOut: TokenAmount(Slippage.minimum(of: expected, basisPoints: DeFindexAdapter.withdrawSlippageBasisPoints)), all: all
         )
     }
 

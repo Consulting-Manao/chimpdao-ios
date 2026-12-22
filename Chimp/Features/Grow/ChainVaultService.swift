@@ -161,9 +161,7 @@ final class ChainVaultService: VaultService {
             let units = try SwapUnits.units(of: draft.amount, asset: asset)
             // Solde relu : on ne signe jamais sur un solde inconnu ou insuffisant.
             async let heldRead = SACClient(client: client).balance(token: venue.asset.contract, holder: draft.drawer.address, source: source)
-            async let depositCall = adapter.depositCall(
-                venue: venue, amount: TokenAmount(units), authorizer: draft.drawer.address, quoted: draft.quote.shares
-            )
+            async let depositCall = adapter.depositCall(venue: venue, amount: TokenAmount(units), authorizer: draft.drawer.address)
             try PaymentClient.checkBalance(try await heldRead, units: UInt64(units))
             call = try await depositCall
             shown = SignedTerms(

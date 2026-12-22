@@ -18,9 +18,8 @@ final class DeFindexAdapter {
     let id = "defindex"
     let name = "DeFindex"
 
-    /// 0,5 % (`VAULT_SLIPPAGE_BPS`) : la liquidation côté stratégie (Blend) peut rogner un peu un retrait, et le prix d'une
-    /// part bouger entre le devis d'un dépôt et sa signature.
-    static let slippageBasisPoints = 50
+    /// 0,5 % (`VAULT_SLIPPAGE_BPS`) : la liquidation côté stratégie (Blend) peut rogner un peu.
+    static let withdrawSlippageBasisPoints = 50
 
     private let vaults: [YieldVenue]
     private let reader: ContractReading
@@ -88,13 +87,9 @@ final class DeFindexAdapter {
 
     // MARK: Appels
 
-    /// Le dépôt de `amount`, refusé si le vault, relu, donnerait moins que les parts `quoted` montrées à l'écran (− 0,5 %).
-    /// Revue de sécurité F-2a418790ca : `deposit` ne prend aucun minimum de parts, donc rien sur la chaîne ne borne ce que
-    /// le dépôt rapporte ; cette relecture, comme celle d'un retrait, ne fait que refuser un prix qui a déjà bougé.
-    func depositCall(venue: YieldVenue, amount: TokenAmount, authorizer: String, quoted: TokenAmount) async throws -> ContractCall {
+    func depositCall(venue: YieldVenue, amount: TokenAmount, authorizer: String) async throws -> ContractCall {
         try await verifyAsset(of: venue)
-        guard try await depositQuote(venue: venue, amount: amount).units >= Slippage.minimum(of: quoted.units, basisPoints: Self.slippageBasisPoints)
-        else { throw YieldError.fewerShares }
+        guard amount.units > 0 else { throw YieldError.amountTooSmall }
         return try DeFindexCalls.deposit(vault: venue.id, from: authorizer, units: amount.units)
     }
 
@@ -119,7 +114,7 @@ final class DeFindexAdapter {
         )
         guard shares > 0 else { throw YieldError.amountTooSmall }
         let expected = shares == shareBalance ? total : try await valueOf(shares: TokenAmount(shares), in: venue)
-        let minimum = Slippage.minimum(of: expected, basisPoints: Self.slippageBasisPoints)
+        let minimum = Slippage.minimum(of: expected, basisPoints: Self.withdrawSlippageBasisPoints)
         guard minimum > 0 else { throw YieldError.amountTooSmall }
         return WithdrawQuote(shares: TokenAmount(shares), expected: TokenAmount(expected), minimum: TokenAmount(minimum))
     }
@@ -271,8 +266,6 @@ enum YieldError: Error, Equatable, LocalizedError {
     case amountTooSmall
     /// Le vault rendrait moins que le minimum signé.
     case belowMinimum
-    /// Le vault donnerait moins de parts que le devis montré : le prix d'une part a bougé.
-    case fewerShares
     /// Le vault ne peut pas rendre ce montant maintenant (fonds prêtés).
     case notEnoughLiquidity
     /// Stratégie en pause ou en erreur.
@@ -292,7 +285,6 @@ enum YieldError: Error, Equatable, LocalizedError {
         case .notEnoughShares: "The position doesn't hold that much."
         case .amountTooSmall: "The amount is too small for the vault."
         case .belowMinimum: "The vault would pay back less than the minimum you agreed to."
-        case .fewerShares: "The vault would give fewer shares than it showed."
         case .notEnoughLiquidity: "The vault can't pay that much back right now."
         case .vaultUnavailable: "The vault is unavailable right now."
         case .implausibleValue: "The vault's numbers don't look right."
