@@ -93,6 +93,8 @@ struct OnboardingProblem: Equatable {
         case unrecognisedAccount
         /// Carte à PIN qui n'en a pas : elle ne signe rien avant d'en recevoir un (« Change PIN »).
         case noPIN
+        /// Avant le PIN : la passkey, son compte de frais ou le code publié a refusé. La phrase à montrer.
+        case passkey(String)
     }
 
     /// Une DUOX refusée sur ce réseau (`NetworkFeatures.duoxCards`), sinon `nil`.

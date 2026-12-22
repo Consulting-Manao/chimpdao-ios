@@ -273,7 +273,7 @@ struct UpdatesFlowTests {
         #expect(service.sendCount == 0)
     }
 
-    @Test("Envoyée mais pas encore relue : « Check again » relit ; toujours pas là → retour à la vérification, sans renvoi")
+    @Test("Envoyée mais pas encore relue : « Check again » relit ; un code plus récent publié entre-temps → « mettez l'app à jour », pas une panne ; toujours pas là → retour à la vérification, sans renvoi")
     func notConfirmed() async throws {
         let service = MockUpdatesService(scenario: .notConfirmedYet, delay: .zero)
         let model = try #require(await flow(service))
@@ -282,6 +282,11 @@ struct UpdatesFlowTests {
         await model.scan()
         #expect(model.isFailed)
         #expect(model.screen == .updating)
+        service.newerHead = String(repeating: "44", count: 32)
+        await model.checkAgain()
+        let refused = UpdateError.notOffered
+        #expect(model.phase == .failed(message: refused.localizedDescription, details: refused.technicalDetails))
+        service.newerHead = nil
         await model.checkAgain()
         #expect(model.screen == .review)
         #expect(service.sendCount == 1)

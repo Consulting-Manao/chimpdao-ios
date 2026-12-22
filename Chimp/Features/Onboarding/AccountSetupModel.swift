@@ -325,7 +325,11 @@ final class AccountSetupModel {
             return false
         } catch {
             phase = .editing
-            tapProblem = OnboardingProblem(kind: .couldntCheck, technicalDetails: error.technicalDetails)
+            let kind: OnboardingProblem.Kind = switch error {
+            case is PasskeyError, is FeeAccountError, is PasskeyBirthError: .passkey(PasskeyOnboardingModel.wording(error))
+            default: .couldntCheck
+            }
+            tapProblem = OnboardingProblem(kind: kind, technicalDetails: error.technicalDetails)
             return false
         }
     }

@@ -174,7 +174,10 @@ final class MockUpdatesService: UpdatesService {
         case .wasmMissing:
             throw UpdateError.wasmMissing(hash: target.wasmHash)
         default:
-            guard UpdateRun.runs(current(target.address), target.wasmHash) else { return .needed }
+            guard UpdateRun.runs(current(target.address), target.wasmHash) else {
+                if newerHead != nil { throw UpdateError.notOffered }
+                return .needed
+            }
             try await UpdateRun.applyOwed(target, transactionHash: nil, chainHead: { fleet.pocket.head }) {
                 if failsApply { throw StellarError.rpc("The request timed out.") }
                 owedApplies.remove(target.address)

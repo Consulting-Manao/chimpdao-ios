@@ -319,6 +319,21 @@ struct RealOnboardingTests {
         #expect(offline.tapProblem?.kind == .couldntCheck)
     }
 
+    @Test("« Create my account » refusé avant le PIN : une app plus ancienne que la chaîne, une passkey sans compte de frais ou une feuille fermée se disent avec leurs mots, pas comme une panne ; le réseau reste le réseau, et le PIN ne s'ouvre pas")
+    func refusedBeforeThePIN() async throws {
+        let refusals: [any Error] = [PasskeyBirthError.wasmNotRecognised("6907d84f"), FeeAccountError.noPRF, PasskeyError(fault: .cancelled, reason: "x")]
+        for error in refusals + [URLError(.notConnectedToInternet)] {
+            let onboarding = makeOnboardingModel(makeSetup: { self.ceremony($0, signer: RecordingSigner(), feeSetup: { _ in throw error }) })
+            onboarding.startNewAccount(with: choice())
+            onboarding.path = [.confirmCreate]
+            onboarding.confirmCreate(.real)
+            let setup = try #require(onboarding.setup)
+            await setup.feeWait?.value
+            #expect(setup.tapProblem?.kind == (error is URLError ? .couldntCheck : .passkey(PasskeyOnboardingModel.wording(error))))
+            #expect(onboarding.path == [.confirmCreate] && setup.needsFees, "On peut réessayer d'ici")
+        }
+    }
+
     @Test("Saisies de la cérémonie : prénom et nom de carte bornés ; PIN à choisir, à saisir ou absent selon la carte, 4 chiffres seulement, deux saisies différentes = on recommence")
     func ceremonyInputs() throws {
         let model = ceremony(signer: RecordingSigner())
@@ -431,16 +446,19 @@ struct RealOnboardingTests {
         signer: ChipSigner,
         service: AccountSetupService = MockAccountSetupService(delay: .zero),
         session: AppSession? = nil,
-        chain: AccountCreationChain = FakeAccountChain()
+        chain: AccountCreationChain = FakeAccountChain(),
+        feeSetup: AccountSetupModel.FeeSetup? = nil
     ) -> AccountSetupModel {
         let choice = choice ?? self.choice()
         #if CHIMP_ADMIN
         return AccountSetupModel(
             choice: choice, service: service, creator: AccountCreator(chain: chain), signer: signer, session: session,
-            rehearsal: service as? AccountRehearsing
+            rehearsal: service as? AccountRehearsing, feeSetup: feeSetup
         )
         #else
-        return AccountSetupModel(choice: choice, service: service, creator: AccountCreator(chain: chain), signer: signer, session: session)
+        return AccountSetupModel(
+            choice: choice, service: service, creator: AccountCreator(chain: chain), signer: signer, session: session, feeSetup: feeSetup
+        )
         #endif
     }
 

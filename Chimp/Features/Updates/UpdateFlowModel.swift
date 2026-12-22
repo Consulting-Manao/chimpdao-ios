@@ -301,7 +301,8 @@ final class UpdateFlowModel {
                 screen = .review
             }
         } catch {
-            phase = .failed(message: String(localized: "I couldn't reach Stellar to check."), details: error.technicalDetails)
+            let refusal = (error as? UpdateError)?.localizedDescription ?? FeeAccountError.wording(error)
+            phase = .failed(message: refusal ?? String(localized: "I couldn't reach Stellar to check."), details: error.technicalDetails)
         }
     }
 
