@@ -3,18 +3,15 @@ import Testing
 @testable import ChimpDAO
 
 /// « Erase everything on this phone » efface vraiment tout (décision de Barth du 2026-10-19) : en plus du compte, de
-/// l'historique et des réglages, l'historique de Grow et le dernier ledger vu par l'horloge.
+/// l'historique et des réglages, l'historique de Grow.
 /// `.serialized` : ces tests touchent les préférences partagées du téléphone.
 @Suite(.serialized)
 struct EraseEverythingTests {
-    @Test("L'historique de Grow et le dernier ledger vu sont effacés, sans copie en mémoire qui le réécrive ; l'horloge en mémoire et les déverrouillages ratés du compte de frais sont oubliés")
-    func growHistoryAndLedgerClock() throws {
+    @Test("L'historique de Grow est effacé, sans copie en mémoire qui le réécrive ; les déverrouillages ratés du compte de frais sont oubliés")
+    func growHistory() throws {
         let defaults = UserDefaults.standard
         let pots = DefaultsPotHistoryStore()
         pots.record(PotReading(day: .now.addingTimeInterval(-86_400), value: 1), potID: "defindex:CTEST")
-        defaults.set(Data("anchor".utf8), forKey: "ledgerClock.testnet")
-        defaults.set(Data("anchor".utf8), forKey: "ledgerClock.mainnet")
-        let clockBefore = LedgerClock.shared(for: .testnet)
         #expect(defaults.data(forKey: DefaultsPotHistoryStore.key) != nil)
         // Sinon, le même Main rouvert ici ne proposerait plus ses passkeys pour retrouver son compte de frais.
         FeeAccounts.unlockFailed.insert(ContractUpdateRunTests.account)
@@ -25,9 +22,6 @@ struct EraseEverythingTests {
 
         #expect(defaults.data(forKey: DefaultsPotHistoryStore.key) == nil)
         #expect(pots.readings("defindex:CTEST").isEmpty)
-        #expect(defaults.data(forKey: "ledgerClock.testnet") == nil)
-        #expect(defaults.data(forKey: "ledgerClock.mainnet") == nil)
-        #expect(LedgerClock.shared(for: .testnet) !== clockBefore, "Une horloge neuve, repartie du repère de Config/")
         #expect(FeeAccounts.unlockFailed.isEmpty)
 
         pots.record(PotReading(day: .now, value: 2), potID: "defindex:CTEST")

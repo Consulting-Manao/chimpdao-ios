@@ -19,9 +19,6 @@ struct ChimpNetworkConfig: Equatable, Sendable {
     /// Testnet seulement : où obtenir de l'USDC de test à la main (`faucet` de l'USDC dans `chain/assets.ts`).
     /// `nil` sur mainnet (« mainnet: USDC must not carry a faucet »).
     let usdcFaucet: URL?
-    /// Repère de l'horloge des ledgers (revue de sécurité F3) : un ledger vu fermé à une heure connue. Sans repère, le
-    /// plafond ne s'appuie que sur le dernier ledger vu par ce téléphone.
-    var ledgerAnchor: LedgerAnchor? = nil
     /// Fonctions proposées sur ce réseau (décision de Barth du 2026-10-19) : une fonction éteinte n'est nulle part
     /// visible, aucun onglet en erreur.
     var features: NetworkFeatures
@@ -111,8 +108,6 @@ struct ChimpNetworkConfig: Equatable, Sendable {
         legacyDeployer: "GDZE7UWGO3PS6R6RI6F3XIJLX7WGIEFD3X4YQO4AJH4LS3KDY6LLFXG2",
         usdcIssuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5",
         usdcFaucet: URL(string: "https://faucet.circle.com/")!,
-        // Ledger 5 223 554, fermé le 2026-10-16 à 09:02:37 UTC (retrait XOXNO de la carte n°7, lu sur la chaîne).
-        ledgerAnchor: LedgerAnchor(ledger: 5_223_554, time: Date(timeIntervalSince1970: 1_792_141_357)),
         features: .all
     )
 
@@ -180,8 +175,7 @@ extension ChimpNetworkConfig {
         }
     }
 
-    /// Mainnet, depuis le 2026-12-07 : contrats relevés dans `chimpdao-contracts/.config/stellar/*_mainnet*`, payeur de
-    /// frais mainnet, repère de l'horloge lu sur un ledger mainnet (celui du testnet ferait refuser toutes les signatures).
+    /// Mainnet, depuis le 2026-12-07 : contrats relevés dans `chimpdao-contracts/.config/stellar/*_mainnet*`.
     static let mainnet = ChimpNetworkConfig(
         network: .mainnet,
         passphrase: "Public Global Stellar Network ; September 2015",
@@ -209,8 +203,6 @@ extension ChimpNetworkConfig {
         legacyDeployer: "GATMYDU4FEPGJUGFPAE4ADAWZPDUVLNSIX5A2QJ2JC67BNQV5LPGPCLW",
         usdcIssuer: "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
         usdcFaucet: nil,
-        // Lu sur le RPC mainnet le 2026-12-07 : ledger 65 875 703, fermé à 18:05:56 UTC.
-        ledgerAnchor: LedgerAnchor(ledger: 65_875_703, time: Date(timeIntervalSince1970: 1_796_666_756)),
         // Allumé pour la tranche 3 (plan validé par Barth le 2026-12-11) : le swap, Grow et les CETES (échangés
         // sur Aquarius). Add money reste éteint, et les DUOX refusées tant que F1 n'est pas fait (décisions du 2026-10-19).
         features: NetworkFeatures(swap: true, grow: true, addMoney: false, cetes: true, duoxCards: false)
