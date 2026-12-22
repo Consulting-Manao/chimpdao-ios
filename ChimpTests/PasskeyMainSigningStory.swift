@@ -102,7 +102,11 @@ struct PasskeyMainSigningStory {
         #expect(authenticator.signedWith.suffix(5) == [first, second, second, second, second], "ajout, passage du compte de frais et sa reprise, retrait, paiement")
 
         // Friendbot a mis 10 000 XLM sur le compte de frais : tout ce qui dépasse 5 XLM part au Main, une fois le
-        // compte resté calme. Le calme est lu sur la chaîne ; on ne l'attend pas, on le constate au ledger d'après.
+        // compte resté calme. Le calme est lu sur la chaîne ; on ne l'attend pas, on le constate au ledger d'après. Le Main
+        // tient déjà des XLM : au loyer du testnet, ouvrir son premier solde déclare parfois plus de frais que les 4 XLM que
+        // le renvoi peut y mettre (8,3 le 2026-12-22). Sur mainnet, le plafond de 3 XLM l'exclut.
+        try await TestnetFees.friendbot(born.account)
+        let held = try #require(try await SACClient(client: client).balance(token: xlm, holder: born.account, source: try config.readAccount()))
         let state = try #require(try await client.feeAccountState(fee.address))
         let latest = Int(try await client.latestLedger())
         #expect(state.sweep(latestLedger: latest) == nil, "the account just paid: not quiet yet")
@@ -111,7 +115,7 @@ struct PasskeyMainSigningStory {
         let after = try #require(try await client.feeAccountState(fee.address))
         // Il reste 5 XLM moins les frais de ce virement, que le testnet fait varier ; le Main reçoit tout l'excédent.
         #expect(after.balance <= FeeAccount.keep)
-        #expect(try await SACClient(client: client).balance(token: xlm, holder: born.account, source: try config.readAccount()) == Decimal(excess))
+        #expect(try await SACClient(client: client).balance(token: xlm, holder: born.account, source: try config.readAccount()) == held + Decimal(excess))
 
         // La recharge : une Send ordinaire du Main vers le compte de frais, approuvée par la passkey. 5 XLM : une
         // recharge d'1 XLM n'a pas fait monter le solde une fois (cause non établie : frais du testnet ou lecture en retard).

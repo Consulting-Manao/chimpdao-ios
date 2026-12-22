@@ -36,16 +36,22 @@ enum TestnetFees {
         }
     }
 
-    /// Ouvre `address` par friendbot, et attend de le voir sur la chaîne.
+    /// Des XLM de friendbot sur `address`, un compte à ouvrir ou un contrat, et attend de les voir sur la chaîne.
     static func friendbot(_ address: String) async throws {
         let config = ChimpNetworkConfig.testnet
         let client = SorobanClient(config: config)
         let request = try #require(config.friendbotRequest(for: address))
+        let xlm = try #require(try SACClient.stellarAssets(config: config).first { $0.code == "XLM" }?.contract)
         let deadline = ContinuousClock.now + .seconds(60)
         var lastError: (any Error)?
         while ContinuousClock.now < deadline {
             do { _ = try await URLSession.shared.data(for: request) } catch { lastError = error }
-            if try await client.feeAccountState(address) != nil { return }
+            let arrived = if address.hasPrefix("C") {
+                try await SACClient(client: client).balance(token: xlm, holder: address, source: try config.readAccount()) ?? 0 > 0
+            } else {
+                try await client.feeAccountState(address) != nil
+            }
+            if arrived { return }
             try await Task.sleep(for: .seconds(3))
         }
         throw StellarError.rpc("friendbot did not fund \(address) within 60 s: \(lastError.map { "\($0)" } ?? "no answer")")
