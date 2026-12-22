@@ -138,7 +138,7 @@ struct AccountSwitchTests {
         let model = OnboardingModel(
             session: session, reader: MockChipReader(scenario: reader, delay: .zero),
             service: MockOnboardingService(scenario: scenario, delay: .zero), signer: MockChipSigner(delay: .zero),
-            mode: .addAccount, makeSetup: { _ in throw CancellationError() }
+            mode: .addAccount, makeSetup: { _ in fatalError() }
         )
         return (model, store)
     }

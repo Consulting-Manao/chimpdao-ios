@@ -158,7 +158,7 @@ final class OnboardingModel {
     private let service: OnboardingService
     /// Vérification du PIN à la reconnexion (second tap).
     private let signer: ChipSigner
-    private let makeSetup: (CardChoice) throws -> AccountSetupModel
+    private let makeSetup: (CardChoice) -> AccountSetupModel
     /// La feuille des passkeys. `SystemPasskeyAuthenticator` dans l'app, un faux dans les tests —
     /// comme chaque service de `Core/`, pour que les écrans tournent sans vraie passkey.
     private let passkeyAuthenticator: any PasskeyAuthenticator
@@ -176,7 +176,7 @@ final class OnboardingModel {
         oracle: PriceOracle? = nil,
         mode: Mode = .onboarding,
         passkeyAuthenticator: any PasskeyAuthenticator = SystemPasskeyAuthenticator(),
-        makeSetup: @escaping (CardChoice) throws -> AccountSetupModel
+        makeSetup: @escaping (CardChoice) -> AccountSetupModel
     ) {
         self.mode = mode
         self.passkeyAuthenticator = passkeyAuthenticator
@@ -447,7 +447,7 @@ final class OnboardingModel {
 
     /// « Start a new account » : une nouvelle cérémonie pour la carte lue en A2.
     func startNewAccount(with choice: CardChoice) {
-        guard let model = try? makeSetup(choice) else { return }
+        let model = makeSetup(choice)
         model.startScan = { [weak self] in await self?.scanForSetup() }
         setup = model
         path.append(.yourName)

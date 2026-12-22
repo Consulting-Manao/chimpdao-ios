@@ -187,19 +187,19 @@ struct TransportSigner: ChipSigner {
     }
 }
 
-/// Un nœud Stellar écrit par l'histoire, derrière le vrai client : il répond ce qu'un vrai pourrait répondre, mensonge
-/// compris. `answer` reçoit la méthode et ses paramètres, et rend son `result`.
+/// Un nœud Stellar écrit par l'histoire, derrière le vrai client : il répond ce qu'un vrai pourrait répondre. `answer` reçoit
+/// la méthode et ses paramètres, et rend son `result`.
 nonisolated final class ScriptedRPC: URLProtocol {
     typealias Answer = @MainActor (_ method: String, _ params: [String: Any]) -> [String: Any]
     @MainActor private static var answers: [String: Answer] = [:]
 
-    @MainActor static func client(_ config: ChimpNetworkConfig = .testnet, answer: @escaping Answer) -> SorobanClient {
+    @MainActor static func client(answer: @escaping Answer) -> SorobanClient {
         let story = UUID().uuidString
         answers[story] = answer
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ScriptedRPC.self]
         configuration.httpAdditionalHeaders = ["Story": story]
-        return SorobanClient(config: config, session: URLSession(configuration: configuration))
+        return SorobanClient(config: .testnet, session: URLSession(configuration: configuration))
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }

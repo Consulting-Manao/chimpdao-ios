@@ -261,7 +261,7 @@ func makeOnboardingModel(
     reader: MockChipReader.Scenario = .infineon,
     service: OnboardingService = MockOnboardingService(scenario: .fresh, delay: .zero),
     joinService: AddCardService? = nil,
-    makeSetup: ((CardChoice) throws -> AccountSetupModel)? = nil
+    makeSetup: ((CardChoice) -> AccountSetupModel)? = nil
 ) -> OnboardingModel {
     OnboardingModel(
         session: session, reader: MockChipReader(scenario: reader, delay: .zero), service: service,

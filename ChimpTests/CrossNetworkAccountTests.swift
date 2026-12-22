@@ -24,10 +24,13 @@ struct CrossNetworkAccountTests {
     private final class FakeResolver: CardResolving {
         var accounts: [String: String] = [:]
         var failing: Set<String> = []
+        /// Ce qui se passe sur le téléphone pendant la lecture.
+        var meanwhile: () throws -> Void = {}
         private(set) var asked: [String] = []
 
         func resolve(_ publicKey: ChipPublicKey, hint: String?) async throws -> CardResolution {
             asked.append(publicKey.hex)
+            try meanwhile()
             if failing.contains(publicKey.hex) { throw ChipError.timeout }
             guard let account = accounts[publicKey.hex] else { return .orphan(lastKnown: nil) }
             return .signIn(account: account, source: .pocket)
@@ -166,8 +169,9 @@ struct CrossNetworkAccountTests {
         #expect(resolver.asked == [key(0x11), key(0x22)])
     }
 
-    /// Un compte est déjà ouvert sur ce réseau : on ne touche à rien et on n'interroge pas la chaîne.
-    @Test("Un compte déjà ouvert sur ce réseau n'est jamais remplacé, et la chaîne n'est pas interrogée")
+    /// Un compte est déjà ouvert sur ce réseau : on ne touche à rien et on n'interroge pas la chaîne. Ouvert d'un tap pendant
+    /// les lectures : gardé aussi, sans demander Face ID.
+    @Test("Un compte déjà ouvert sur ce réseau n'est jamais remplacé, et la chaîne n'est pas interrogée ; ouvert pendant la recherche, il reste aussi")
     func anOpenAccountIsNeverReplaced() async {
         var wallet = LocalWallet()
         wallet.account = SavedAccount(address: mainnetAccount, cards: [])
@@ -184,6 +188,15 @@ struct CrossNetworkAccountTests {
         #expect(found == .nothingKnown)
         #expect(session.wallet.account?.address == mainnetAccount)
         #expect(resolver.asked.isEmpty, "Aucune lecture inutile")
+
+        let arriving = self.session()
+        let owner = Owner()
+        resolver.meanwhile = { try arriving.signIn(account: self.mainnetAccount, card: self.card(0x22)) }
+        let late = await CrossNetworkSignIn(
+            session: arriving, resolver: resolver, verifyOwner: owner.verify, otherWallets: { _ in [other] }
+        ).run()
+        #expect(late == .nothingKnown)
+        #expect(arriving.wallet.account?.address == mainnetAccount && owner.asked == 0)
     }
 
     /// Le cas que Barth a soulevé : deux cartes réunies sur un compte du testnet peuvent très bien

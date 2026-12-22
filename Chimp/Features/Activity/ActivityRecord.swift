@@ -312,7 +312,7 @@ enum ActivityKind: Equatable, Sendable {
 
 /// Ce que le téléphone garde de l'historique d'un compte.
 struct AccountActivity: Codable, Equatable, Sendable {
-    /// Les plus récentes d'abord, `ActivityLog.maximum` au plus.
+    /// Les plus récentes d'abord, bornées par `ActivityLog.merging`.
     var records: [ActivityRecord] = []
     /// Ledgers déjà relus sur la chaîne pour ces tiroirs (adaptation à l'iPhone : le RPC public met
     /// jusqu'à 2 minutes à relire 7 jours ; on ne relit que ce qui manque).

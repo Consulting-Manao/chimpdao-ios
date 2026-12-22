@@ -198,10 +198,7 @@ final class ChainVaultService: VaultService {
         }
         do {
             let integration = try await integrations.prepare(call: call, authorizer: authorizer, shape: adapter.authShape(), pocketCard: pocketCard)
-            let prepared = PreparedVault(draft: draft, integration: integration)
-            // La trace de « Check again » d'abord : si elle ne se construit pas, rien n'a encore été signé.
-            _ = try Self.trace(of: prepared, integration: integration, asset: venue.asset.contract)
-            return prepared
+            return PreparedVault(draft: draft, integration: integration)
         } catch {
             // La simulation du Main account exécute l'appel : un refus du vault a un nom.
             throw DeFindexAdapter.yieldError(for: error) ?? error

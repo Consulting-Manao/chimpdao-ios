@@ -140,7 +140,7 @@ struct SendOutcomeTests {
         await eventually { outcome(model) != nil }
         #expect(outcome(model) == .nothingSent)
         #expect(service.submitted.isEmpty, "Rien n'est parti")
-        #expect(model.failureReason == .notSaved && !model.pendingSaveFailed)
+        #expect(model.failureReason == .notSaved)
         #expect(model.canTryAgain && service.pendingSend == nil)
     }
 

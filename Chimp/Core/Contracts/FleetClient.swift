@@ -132,8 +132,7 @@ enum FleetClient {
     static let keysPerRequest = 100
 
     /// Le code de plusieurs contrats, en aussi peu de requêtes que possible (une pour un Main account et ses cartes).
-    /// Un contrat jamais déployé est simplement absent du résultat, ce n'est jamais une raison de deviner un hash
-    /// (« unknown » pour l'appelant).
+    /// Un contrat jamais déployé est simplement absent du résultat, ce n'est jamais une raison de deviner un hash.
     static func readExecutables(_ addresses: [String], reader: LedgerEntryReading) async throws -> [String: ContractExecutable] {
         var unique: [String] = []
         for address in addresses where !unique.contains(address) { unique.append(address) }

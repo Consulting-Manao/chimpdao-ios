@@ -114,7 +114,7 @@ struct UpdateReviewView: View {
                     .padding(.top, ChimpSpacing.sm)
 
                     VStack(alignment: .leading, spacing: ChimpSpacing.sm) {
-                        // Les hash en entier (revue de sécurité F-98949d6da3) : ce que la carte signe se vérifie ici.
+                        // Les hash en entier (revue de sécurité F-98949d6da3), à comparer à ceux que ChimpDAO publie.
                         detail("From version", value: fromHash)
                         detail("To version", value: ContractUpdates.normHash(model.target.wasmHash))
                         if model.row.isAccount {

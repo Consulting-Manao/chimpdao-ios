@@ -322,7 +322,7 @@ struct AddCardTests {
         let choice = CardChoice(kind: .fresh, card: ChipKeyInfo(kind: .infineon2Go, publicKey: k1, pinActive: false), tokenID: 913, pocket: nil, pocketIsEmpty: true)
         let session = AppSession(store: InMemoryLocalWalletStore(), config: .testnet)
         let withJoin = OnboardingModel(session: session, reader: MockChipReader(delay: .zero), service: MockOnboardingService(delay: .zero),
-                                       signer: RecordingSigner(), joinService: MockAddCardService(delay: .zero), makeSetup: { _ in throw CancellationError() })
+                                       signer: RecordingSigner(), joinService: MockAddCardService(delay: .zero), makeSetup: { _ in fatalError() })
         withJoin.startJoin(with: choice)
         #expect(withJoin.path.last == .join)
         #expect(withJoin.join != nil)
@@ -334,7 +334,7 @@ struct AddCardTests {
         #expect(withJoin.join == nil, "Une carte orpheline ne rejoint pas (décision du 2026-09-29)")
 
         let withoutJoin = OnboardingModel(session: session, reader: MockChipReader(delay: .zero), service: MockOnboardingService(delay: .zero),
-                                          signer: RecordingSigner(), makeSetup: { _ in throw CancellationError() })
+                                          signer: RecordingSigner(), makeSetup: { _ in fatalError() })
         #expect(!withoutJoin.canJoin)
     }
 

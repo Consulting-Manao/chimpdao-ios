@@ -102,7 +102,7 @@ struct PasskeyOnboardingTests {
             session: session, reader: MockChipReader(scenario: .infineon, delay: .zero),
             service: MockOnboardingService(scenario: .member, delay: .zero), signer: MockChipSigner(delay: .zero),
             mode: mode, passkeyAuthenticator: MockPasskeyAuthenticator(),
-            makeSetup: { _ in throw CancellationError() }
+            makeSetup: { _ in fatalError() }
         )
     }
 

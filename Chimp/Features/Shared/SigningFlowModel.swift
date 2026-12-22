@@ -96,8 +96,6 @@ class SigningFlowModel<Draft: SigningDraft, Prepared: Sendable, Signed, Receipt:
     private(set) var blockedByPendingPayment = false
     /// Vérification en cours de l'opération qui bloque (« Check again »).
     private(set) var isCheckingPendingPayment = false
-    /// Le téléphone n'a pas pu enregistrer l'opération en attente (rare) : l'écran le dit.
-    private(set) var pendingSaveFailed = false
     /// Pourquoi l'envoi a échoué après la signature (réseau, compte de frais, refus de Stellar…), pour l'écran d'attente.
     private(set) var failureReason: SendFailureReason?
     /// La revérification prévue à l'expiration de l'autorisation.
@@ -524,19 +522,12 @@ class SigningFlowModel<Draft: SigningDraft, Prepared: Sendable, Signed, Receipt:
                 if alreadyOut { await check() } else { finish(with: .nothingSent) }
                 return
             }
-            keepPending(record(signed, trace: failure.trace))
+            // Le téléphone la garde depuis avant l'envoi : si cette écriture rate, il n'y manque que le hash, et la
+            // vérification conclut par le nonce.
+            let waiting = record(signed, trace: failure.trace)
+            pending = waiting
+            try? service.setPendingSend(waiting)
             await check()
-        }
-    }
-
-    /// L'opération en attente, sortie du téléphone, en mémoire et sur le téléphone ; un échec d'écriture est dit (« ne
-    /// réessayez pas avant d'avoir vérifié »).
-    private func keepPending(_ waiting: PendingSend) {
-        pending = waiting
-        do {
-            try service.setPendingSend(waiting)
-        } catch {
-            pendingSaveFailed = true
         }
     }
 

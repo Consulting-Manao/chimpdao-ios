@@ -338,7 +338,7 @@ final class AppSession {
         try balances.erase()
         try store.erase()
         preferences.reset()
-        // Les fichiers des autres réseaux, l'historique de Grow, le dernier ledger vu, toutes les préférences : rien ne reste.
+        // Les fichiers des autres réseaux, l'historique de Grow, toutes les préférences : rien ne reste.
         try erasePhoneData()
         wallet = LocalWallet()
         isFinishingOnboarding = false

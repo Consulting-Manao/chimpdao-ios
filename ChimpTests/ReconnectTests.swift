@@ -149,7 +149,7 @@ struct ReconnectTests {
             reader: MockChipReader(scenario: reader, delay: .zero),
             service: MockOnboardingService(scenario: .member, delay: .zero),
             signer: signer ?? MockChipSigner(delay: .zero),
-            makeSetup: { _ in throw CancellationError() }
+            makeSetup: { _ in fatalError() }
         )
         model.path = [.reading]
         await model.scan()

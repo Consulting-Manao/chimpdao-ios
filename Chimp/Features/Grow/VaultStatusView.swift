@@ -96,12 +96,6 @@ struct VaultStatusView: View {
                         .chimpFont(.caption)
                         .foregroundStyle(Color(.chimpOnHeaderSecondary))
                 }
-                if model.pendingSaveFailed {
-                    Text("This phone couldn't save this operation. Don't try again before you've checked it.")
-                        .chimpFont(.captionStrong)
-                        .foregroundStyle(Color(.chimpOnHeaderPrimary))
-                        .multilineTextAlignment(.center)
-                }
                 if let details = model.technicalDetails {
                     ChimpTechnicalDetails(details: details)
                 }
@@ -124,9 +118,6 @@ struct VaultStatusView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: ChimpSpacing.l) {
                     content
-                    if model.pendingSaveFailed {
-                        ChimpNoticeBanner(text: "This phone couldn't save this operation. Don't try again before you've checked it.", marker: .error)
-                    }
                     if let summary = model.summary {
                         ChimpDetailList(items: details(summary))
                     }

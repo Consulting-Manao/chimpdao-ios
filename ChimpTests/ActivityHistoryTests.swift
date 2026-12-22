@@ -185,7 +185,7 @@ struct ActivityHistoryTests {
 
     // MARK: Stockage (lib/history.ts)
 
-    @Test("Une ligne par identifiant, la plus récente d'abord, 200 au plus ; la ligne écrite par le téléphone remplace celle de la chaîne")
+    @Test("Une ligne par identifiant, la plus récente d'abord, 200 vraies lignes au plus, la poussière dans ses 200 places à elle ; la ligne écrite par le téléphone remplace celle de la chaîne")
     func merging() async throws {
         let merged = ActivityLog.merging([Self.record("a", at: 1)], [Self.record("a", at: 9), Self.record("b", at: 5)])
         #expect(merged.map(\.id) == ["a", "b"])
