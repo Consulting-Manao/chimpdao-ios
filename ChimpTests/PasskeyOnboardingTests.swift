@@ -9,10 +9,6 @@ struct PasskeyOnboardingTests {
     private let account = "CBQLAV2TUVCGRT4ECUIJVAKSP6VHLUGTJRK6RE3M3PXALJ5VTLP25VKA"
     private let other = "CAOL3K7VQTDZELQMKTAJB3WUQGL5JLXJKZ2Y44F77NH4CZNLW5I755XI"
 
-    private func fleet(head: String?) -> Fleet {
-        Fleet(epoch: 1, pocket: FleetTarget(head: nil, history: []), account: FleetTarget(head: head, history: []))
-    }
-
     private func session(_ wallet: LocalWallet = LocalWallet()) -> (AppSession, InMemoryLocalWalletStore) {
         let store = InMemoryLocalWalletStore(wallet)
         return (AppSession(store: store, config: .testnet), store)
@@ -113,8 +109,7 @@ struct PasskeyOnboardingTests {
     /// Un compte ouvert par passkey doit pouvoir se rouvrir ici, sinon la carte serait la seule entrée du parcours. Dans
     /// l'onboarding la passkey a ses propres écrans (« I already have one »). Un réseau où aucun compte à passkey ne peut
     /// naître n'en a aucun à rouvrir : lien caché. Tant que la flotte n'a pas répondu, rien n'est proposé ni ne s'ouvre.
-    /// Une app en retard sur la chaîne ne crée plus de compte, mais rouvre encore le sien : la connexion ne signe aucun code.
-    @Test("« + Add an account » propose la passkey dès que la flotte publie une tête de compte, même plus récente que l'app ; la création demande la tête livrée")
+    @Test("« + Add an account » propose la passkey seulement si un compte à passkey peut exister")
     func passkeyAvailability() async {
         #expect(OnboardingModel.offersPasskeySignIn(mode: .addAccount, networkHasPasskeyAccounts: true))
         #expect(!OnboardingModel.offersPasskeySignIn(mode: .onboarding, networkHasPasskeyAccounts: true))
@@ -124,16 +119,6 @@ struct PasskeyOnboardingTests {
         #expect(!model.canSignInWithPasskey)
         await model.signInWithPasskey()
         #expect(model.passkey == nil, "Aucune feuille du système n'a été ouverte : le bouton caché n'est pas la seule barrière")
-
-        let published = ChimpNetworkConfig.testnet.contracts.accountCode
-        #expect(PasskeyAvailability.canCreate(fleet: fleet(head: published.head), published: published))
-        #expect(!PasskeyAvailability.canCreate(fleet: fleet(head: nil), published: published), "Le lien reste caché, plutôt que montré puis refusé")
-        #expect(!PasskeyAvailability.canCreate(fleet: fleet(head: published.history[0]), published: published), "Une autre tête sur la chaîne : caché aussi")
-
-        model.setPasskeyAvailability(fleet(head: String(repeating: "66", count: 32)))
-        #expect(model.canSignInWithPasskey && !model.canCreateWithoutCard, "Une tête publiée depuis cette version de l'app")
-        model.setPasskeyAvailability(fleet(head: nil))
-        #expect(!model.canSignInWithPasskey)
     }
 
     /// Le tap efface le refus précédent de la passkey : un seul message à la fois.

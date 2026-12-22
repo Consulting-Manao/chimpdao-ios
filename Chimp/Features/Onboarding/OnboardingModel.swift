@@ -137,12 +137,9 @@ final class OnboardingModel {
     private(set) var passkey: PasskeyOnboardingModel?
     /// Ce que la recherche des cartes connues d'un autre réseau a conclu, `nil` tant qu'elle n'a pas eu lieu.
     private(set) var crossNetwork: CrossNetworkOutcome?
-    /// Lus une fois à l'ouverture de l'écran (`setPasskeyAvailability`). Un compte à passkey peut-il exister ici ? Tant
-    /// que c'est faux, les liens « sans carte » restent cachés plutôt que montrés puis refusés — ceux de l'accueil comme
-    /// celui de « + Add an account ».
+    /// Un compte à passkey peut-il exister ici ? Lu une fois à l'ouverture de l'écran ; tant que c'est faux, les liens
+    /// « sans carte » restent cachés plutôt que montrés puis refusés — ceux de l'accueil comme celui de « + Add an account ».
     private(set) var networkHasPasskeyAccounts = false
-    /// Une naissance sans carte serait-elle permise par cette version de l'app ?
-    private(set) var canCreateWithoutCard = false
 
     /// D'où vient le parcours.
     enum Mode: Equatable {
@@ -567,10 +564,10 @@ final class OnboardingModel {
     /// Le parcours « Add a passkey too » d'A7, quand il est ouvert.
     private(set) var addPasskey: PasskeyChangeModel?
 
-    /// A7 propose d'ajouter une passkey là où le Main vient de naître sur le code qui les connaît : la flotte publie la
-    /// tête du compte (`canCreateWithoutCard`, la même barrière que la création sans carte). Pas dans la répétition.
+    /// A7 propose d'ajouter une passkey : le Main vient de naître sur le code livré avec l'app, qui les connaît. Pas dans
+    /// la répétition.
     var offersPasskey: Bool {
-        canCreateWithoutCard && setup?.isRehearsal == false && setup?.createdResult != nil
+        setup?.isRehearsal == false && setup?.createdResult != nil
     }
 
     func startAddPasskey() {
@@ -621,17 +618,11 @@ final class OnboardingModel {
     // MARK: Sans carte (§5.8 et §5.9)
 
     /// Lit la flotte pour savoir si les comptes sans carte ont un sens sur ce réseau — en créer un
-    /// comme en rouvrir un. Silencieux : une lecture ratée laisse simplement le lien caché.
+    /// comme en rouvrir un. Silencieux : une lecture ratée laisse simplement le lien caché. Une tête de compte plus récente
+    /// que l'app suffit : la connexion ne signe aucun code, et la création refuse d'elle-même (`birthWasmHash`).
     func refreshPasskeyAvailability() async {
         guard let fleet = try? await FleetClient.readFleet(ChainFleetReader(SorobanClient(config: session.config))) else { return }
-        setPasskeyAvailability(fleet)
-    }
-
-    /// Deux barrières : la création demande la tête du code livré avec l'app ; la connexion, seulement que la flotte
-    /// publie une tête de compte, car elle ne signe aucun code. Une app en retard sur la chaîne rouvre encore un compte.
-    func setPasskeyAvailability(_ fleet: Fleet) {
         networkHasPasskeyAccounts = fleet.account.head != nil
-        canCreateWithoutCard = PasskeyAvailability.canCreate(fleet: fleet, published: session.config.contracts.accountCode)
     }
 
     /// Arrivée sur un réseau où ce téléphone n'a pas de compte : essayer les cartes qu'il connaît d'un

@@ -134,15 +134,3 @@ struct PasskeySignIn {
         }
     }
 }
-
-/// La barrière réseau de la création par passkey.
-///
-/// Un compte ne naît que sur la tête du code livré avec l'app, quand la chaîne nomme la même (§5.8,
-/// `PasskeyAccountBirth.birthWasmHash`). Sinon il n'y a rien à proposer : le lien reste caché, plutôt
-/// que montré puis refusé.
-enum PasskeyAvailability {
-    /// Une naissance serait-elle permise ? La vraie barrière.
-    static func canCreate(fleet: Fleet, published: PublishedCode) -> Bool {
-        (try? PasskeyAccountBirth.birthWasmHash(chain: fleet.account, published: published)) != nil
-    }
-}
