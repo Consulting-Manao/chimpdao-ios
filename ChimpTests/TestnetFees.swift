@@ -15,7 +15,7 @@ enum TestnetFees {
     static func account() async throws -> FeeAccount {
         if let opening, let fee = try? await opening.value { return fee }
         let task = Task {
-            let fee = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair(), network: .testnet)
+            let fee = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair())
             try await friendbot(fee.address)
             return fee
         }

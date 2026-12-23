@@ -143,7 +143,7 @@ struct SendStatusView: View {
     static func message(for reason: SendFailureReason) -> LocalizedStringKey {
         switch reason {
         case .network: "Stellar couldn't be reached."
-        case .feeAccount: "Your fee account couldn't pay for it."
+        case .feeAccount(let message): "\(message)"
         case .signatureRejected: "The card's signature didn't check out."
         case .refused: "Stellar refused it."
         case .notSaved: "This phone couldn't save it before sending it. Free up some space, then try again."

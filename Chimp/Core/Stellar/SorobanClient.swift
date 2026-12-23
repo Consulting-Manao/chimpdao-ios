@@ -272,15 +272,14 @@ struct SorobanClient {
     /// une nouvelle préparation reprend la bonne taille.
     func refitAndSubmit(_ transaction: Transaction, fee: FeeAccount, onSent: (() -> Void)? = nil) async throws -> String {
         try await refit(transaction)
-        return try await submitAndWait(try fee.sign(transaction, network: network), onSent: onSent)
+        return try await submitAndWait(try await signed(transaction, paidBy: fee), onSent: onSent)
     }
 
     /// Pour les transactions sans signature de puce (déploiement d'un compte) : `prepareTransaction` puis envoi
     /// (`sendSoroban` du terminal). Simulation, assemblage, enveloppe signée par le compte de frais, envoi et attente.
     func prepareAndSubmit(_ transaction: Transaction, fee: FeeAccount) async throws -> String {
         try assemble(transaction, with: try await simulate(transaction))
-        let signed = try fee.sign(transaction, network: network)
-        return try await submitAndWait(signed)
+        return try await submitAndWait(try await signed(transaction, paidBy: fee))
     }
 
     /// Envoie une transaction déjà signée et attend son résultat (`submit` : 1ʳᵉ vérification à ~3 s,

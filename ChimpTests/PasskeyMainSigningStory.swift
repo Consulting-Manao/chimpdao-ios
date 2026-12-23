@@ -103,15 +103,15 @@ struct PasskeyMainSigningStory {
 
         // Friendbot a mis 10 000 XLM sur le compte de frais : tout ce qui dépasse 5 XLM part au Main, une fois le
         // compte resté calme. Le calme est lu sur la chaîne ; on ne l'attend pas, on le constate au ledger d'après. Le Main
-        // tient déjà des XLM : au loyer du testnet, ouvrir son premier solde déclare parfois plus de frais que les 4 XLM que
-        // le renvoi peut y mettre (8,3 le 2026-12-22). Sur mainnet, le plafond de 3 XLM l'exclut.
+        // tient déjà des XLM : au loyer du testnet, ouvrir son premier solde coûte parfois plus d'1 XLM (8,3 le 2026-12-22),
+        // et le renvoi ne part alors pas.
         try await TestnetFees.friendbot(born.account)
         let held = try #require(try await SACClient(client: client).balance(token: xlm, holder: born.account, source: try config.readAccount()))
         let state = try #require(try await client.feeAccountState(fee.address))
         let latest = Int(try await client.latestLedger())
         #expect(state.sweep(latestLedger: latest) == nil, "the account just paid: not quiet yet")
         let excess = try #require(state.sweep(latestLedger: state.lastModifiedLedger + FeeAccount.quietLedgers))
-        #expect(try await client.moveToMain(fee, units: excess, main: born.account).count == 64)
+        #expect(try await client.moveToMain(fee, units: excess, main: born.account)?.count == 64)
         let after = try #require(try await client.feeAccountState(fee.address))
         // Il reste 5 XLM moins les frais de ce virement, que le testnet fait varier ; le Main reçoit tout l'excédent.
         #expect(after.balance <= FeeAccount.keep)
@@ -273,9 +273,9 @@ struct PasskeyMainSigningStory {
         // Au stroop près : une fusion déclare `classicOperationFee` par opération.
         let fee = Int64(FeeAccount.classicOperationFee)
         func xlm(_ stroops: Int64) -> Decimal { Decimal(stroops) / 10_000_000 }
-        let nearly = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair(), network: .testnet)
-        let two = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair(), network: .testnet)
-        let enough = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair(), network: .testnet)
+        let nearly = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair())
+        let two = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair())
+        let enough = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair())
         let open = try Transaction(
             sourceAccount: try await client.source(paidBy: funder),
             operations: [
@@ -323,6 +323,53 @@ struct PasskeyMainSigningStory {
         #expect(try #require(try await TestnetFees.state(client, fresh) { $0 != nil }).balance >= FeeAccount.openingBalance)
         try await client.mergeFeeAccount(two, into: funder.address)
         #expect(try await TestnetFees.state(client, two.address) { $0 == nil } == nil)
+    }
+
+    /// Ce qui arrive quand le code d'un Main ou d'une carte a expiré : la transaction qui en a besoin en paie le retour, des
+    /// dizaines d'XLM sur mainnet, plus que ce que le compte de frais tient. Ici c'est le compte de frais qui est presque vide :
+    /// la même chose, sans attendre qu'un code expire.
+    @Test("Des frais au-dessus de ce que tient le compte de frais : rien ne part, l'app dit combien envoyer ; ces XLM y restent, sans repartir au Main, et la même création passe")
+    func feesAboveWhatTheFeeAccountHolds() async throws {
+        let config = ChimpNetworkConfig.testnet
+        let client = SorobanClient(config: config)
+        let accounts = ChimpAccountClient(client: client, config: config)
+        let funder = try await TestnetFees.account()
+        func pay(_ operation: stellarsdk.Operation) async throws {
+            let transaction = try Transaction(
+                sourceAccount: try await client.source(paidBy: funder), operations: [operation],
+                memo: Memo.none, maxOperationFee: FeeAccount.classicOperationFee
+            )
+            _ = try await client.submitAndWait(try funder.sign(transaction, network: client.network))
+        }
+        // Un millième au-dessus de sa réserve : moins que n'importe quelle transaction Soroban.
+        let fee = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair())
+        try await pay(try CreateAccountOperation(
+            sourceAccountId: nil, destinationAccountId: fee.address,
+            startBalance: Decimal(FeeAccount.openingBalance + Int64(FeeAccount.classicOperationFee)) / 10_000_000
+        ))
+        let opened = try #require(try await client.feeAccountState(fee.address))
+
+        let head = try PasskeyAccountBirth.birthWasmHash(
+            chain: try await FleetClient.readFleet(ChainFleetReader(client)).account, published: config.contracts.accountCode
+        )
+        let passkey = SoftwarePasskeys().signer()
+        let salt = SorobanAuth.randomBytes(count: 32)
+        func create() async throws -> String { try await accounts.ensureAccount(passkeys: [passkey], salt: salt, wasmHash: head, fee: fee).address }
+
+        let refusal = await #expect(throws: FeeAccountError.self) { try await create() }
+        guard case .needsMore(fee.address, let declared, let add, _) = refusal else { Issue.record("\(String(describing: refusal))"); return }
+        #expect(declared > opened.spendable && declared <= FeeAccount.cap)
+        #expect(try await client.feeAccountState(fee.address) == opened, "nothing was sent")
+
+        try await pay(try PaymentOperation(
+            sourceAccountId: nil, destinationAccountId: fee.address, asset: Asset(type: AssetType.ASSET_TYPE_NATIVE)!,
+            amount: Decimal(FeeAccount.wholeXLM(add))
+        ))
+        // Assez, et resté calme assez longtemps, pour repartir au Main ; mais la création les attend.
+        let toppedUp = try #require(try await TestnetFees.state(client, fee.address) { $0?.balance != opened.balance })
+        #expect(toppedUp.balance - FeeAccount.keep >= FeeAccount.sweepAtLeast)
+        #expect(toppedUp.sweep(latestLedger: toppedUp.lastModifiedLedger + FeeAccount.quietLedgers) == nil)
+        #expect(try await client.isDeployed(try await create()))
     }
 
     /// Un Main né comme le faisait l'app publiée : une passkey, déployé par un payeur (le compte de frais des histoires)

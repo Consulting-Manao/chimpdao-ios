@@ -135,17 +135,15 @@ struct ContractUpdatesTests {
         }
     }
 
-    // MARK: readExecutables, wasmState
+    // MARK: readExecutables
 
     final class FakeLedger: LedgerEntryReading {
-        var latest: UInt32 = 500
-        var stored: [String: (data: LedgerEntryDataXDR?, liveUntil: UInt32?)] = [:]
+        var stored: [String: LedgerEntryDataXDR] = [:]
         private(set) var requests: [[String]] = []
 
-        func latestLedger() async throws -> UInt32 { latest }
-        func entries(_ base64Keys: [String]) async throws -> [(key: String, data: LedgerEntryDataXDR?, liveUntil: UInt32?)] {
+        func entries(_ base64Keys: [String]) async throws -> [(key: String, data: LedgerEntryDataXDR?)] {
             requests.append(base64Keys)
-            return base64Keys.compactMap { key in stored[key].map { (key: key, data: $0.data, liveUntil: $0.liveUntil) } }
+            return base64Keys.compactMap { key in stored[key].map { (key: key, data: $0) } }
         }
     }
 
@@ -165,11 +163,11 @@ struct ContractUpdatesTests {
     @Test("Code de plusieurs contrats en UNE requête, chacun rendu à son adresse ; un contrat jamais déployé est absent, jamais deviné")
     func readExecutables() async throws {
         let ledger = FakeLedger()
-        ledger.stored[try Self.key(Self.a)] = (try Self.instance(Self.a, .wasm(WrappedData32(Data(hex: Self.r2)!))), 900)
-        ledger.stored[try Self.key(Self.b)] = (try Self.instance(Self.b, .externalRef(
+        ledger.stored[try Self.key(Self.a)] = try Self.instance(Self.a, .wasm(WrappedData32(Data(hex: Self.r2)!)))
+        ledger.stored[try Self.key(Self.b)] = try Self.instance(Self.b, .externalRef(
             ContractExecutableExternalRefXDR(executableOwner: try SCAddressXDR(contractId: Self.a), tag: "pocket")
-        )), 900)
-        ledger.stored[try Self.key(Self.c)] = (try Self.instance(Self.c, .token), 900)
+        ))
+        ledger.stored[try Self.key(Self.c)] = try Self.instance(Self.c, .token)
         let got = try await FleetClient.readExecutables([Self.a, Self.b, Self.c], reader: ledger)
         #expect(got[Self.a] == .wasm(hash: Self.r2))
         #expect(got[Self.b] == .fleet(owner: Self.a, tag: "pocket"))
@@ -178,7 +176,7 @@ struct ContractUpdatesTests {
 
         // Un contrat jamais déployé est absent du résultat, jamais deviné.
         let sparse = FakeLedger()
-        sparse.stored[try Self.key(Self.a)] = (try Self.instance(Self.a, .wasm(WrappedData32(Data(hex: Self.r1)!))), 900)
+        sparse.stored[try Self.key(Self.a)] = try Self.instance(Self.a, .wasm(WrappedData32(Data(hex: Self.r1)!)))
         #expect(try await FleetClient.readExecutables([Self.a, Self.b], reader: sparse).keys.sorted() == [Self.a])
     }
 
@@ -192,22 +190,6 @@ struct ContractUpdatesTests {
         }
         _ = try await FleetClient.readExecutables(many, reader: ledger)
         #expect(ledger.requests.map(\.count) == [100, 50])
-    }
-
-    static func codeEntry(liveUntil: UInt32?) -> (data: LedgerEntryDataXDR?, liveUntil: UInt32?) { (nil, liveUntil) }
-
-    @Test("Code d'une version : vivant tant que son TTL est devant le ledger ; archivé après, ou à 0 comme le rend le RPC ; absent")
-    func wasmState() async throws {
-        let ledger = FakeLedger()
-        let key = try FleetClient.codeKey(Self.r1).xdrEncoded!
-        ledger.stored[key] = Self.codeEntry(liveUntil: 900)
-        #expect(try await FleetClient.wasmState(Self.r1, reader: ledger) == .live)
-        for lapsed: UInt32 in [100, 0] {
-            ledger.stored[key] = Self.codeEntry(liveUntil: lapsed)
-            #expect(try await FleetClient.wasmState(Self.r1, reader: ledger) == .archived)
-        }
-        ledger.stored = [:]
-        #expect(try await FleetClient.wasmState(Self.r1, reader: ledger) == .missing)
     }
 
     /// Clés du ledger comparées à `@stellar/stellar-sdk` 14.1.1 (`LedgerKey.contractData(… instance, persistent)` et

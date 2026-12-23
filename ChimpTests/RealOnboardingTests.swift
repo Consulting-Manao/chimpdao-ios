@@ -142,8 +142,8 @@ struct RealOnboardingTests {
     @Test("Classement des erreurs : réseau, compte de frais, non confirmé, signature expirée ou refusée")
     func problemKinds() {
         #expect(CreationProblem.from(StellarError.rpc("x")).kind == .network)
-        #expect(CreationProblem.from(FeeAccountError.notFunded("GCCEZQBG5KTHWXPU3FJWHWISNIUHENXKXZKY4QMVA4BL3ZRLGIBPLRFY")).kind == .feeAccount)
-        #expect(CreationProblem.from(FeeAccountError.aboveCap(fee: 40_000_000, cap: 30_000_000)).kind == .feeAccount)
+        let short = FeeAccountError.aboveCap(fee: FeeAccount.cap + 1)
+        #expect(CreationProblem.from(short).kind == .feeAccount(short.localizedDescription))
         #expect(CreationProblem.from(StellarError.notConfirmed(hash: "h")).kind == .notConfirmed)
         #expect(CreationProblem.from(AccountCreationError.signatureExpired).needsNewTap)
         #expect(CreationProblem.from(StellarError.signatureRejected("x")).needsNewTap)
@@ -205,7 +205,8 @@ struct RealOnboardingTests {
         let store = InMemoryLocalWalletStore()
         let session = AppSession(store: store, config: .testnet)
         let chain = FakeAccountChain()
-        chain.linkError = FeeAccountError.notFunded("GCCEZQBG5KTHWXPU3FJWHWISNIUHENXKXZKY4QMVA4BL3ZRLGIBPLRFY")
+        let unfunded = FeeAccountError.notFunded("GCCEZQBG5KTHWXPU3FJWHWISNIUHENXKXZKY4QMVA4BL3ZRLGIBPLRFY")
+        chain.linkError = unfunded
         let signer = RecordingSigner()
         let model = ceremony(signer: signer, session: session, chain: chain)
         await model.pinEnter("1234", "1234")
@@ -213,7 +214,7 @@ struct RealOnboardingTests {
         #expect(await model.scan() == .signed)
         await model.create()
         guard case .failed(let problem) = model.phase else { Issue.record("expected a failure"); return }
-        #expect(problem.kind == .feeAccount)
+        #expect(problem == .from(unfunded))
         #expect(store.saveCount == 0)
         #expect(model.lastReachedStep == .linkingCard)
         chain.linkError = nil

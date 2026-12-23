@@ -18,7 +18,7 @@ struct StrangerTransfersStory {
         let config = ChimpNetworkConfig.testnet
         let client = ChimpDAO.SorobanClient(config: config)
         let victim = try SorobanAuth.randomBytes(count: 32).encodeContractId()
-        let stranger = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair(), network: .testnet)
+        let stranger = FeeAccount(keyPair: try KeyPair.generateRandomKeyPair())
         try await TestnetFees.friendbot(stranger.address)
         let before = try await client.latestLedger()
 

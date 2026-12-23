@@ -9,8 +9,6 @@ import stellarsdk
 /// la route, autorisation préparée), puis **après le tap** (envoi, puis relecture du contrat, quoi qu'il arrive).
 ///
 /// Écarts avec le terminal :
-/// - code de la version **archivé** : refus avec une phrase, pas de restauration par l'app (le terminal la paie avec sa
-///   propre clé de frais ; restaurer une version archivée de wasm n'est pas un appel de contrat) ;
 /// - compte v2 sans factory (saut interrompu) : `set_factory` puis `update()` **en un seul lot du router**, une seule
 ///   signature (le terminal fait deux signatures ; deux taps d'affilée sur iPhone) ;
 /// - compte v2 dont le factory enregistré n'est pas celui de `Config/` : refus, rien n'est signé (`update()` installerait
@@ -68,8 +66,6 @@ enum UpdateError: Error, Equatable, LocalizedError {
     case followsFleet
     /// Le code de la version n'est pas installé sur le réseau (`update-wasm-missing`).
     case wasmMissing(hash: String)
-    /// Le code de la version est archivé (il se restaure, mais pas depuis l'app).
-    case wasmArchived(hash: String)
     /// Le compte demande à un autre factory que celui de ChimpDAO ce qu'il doit installer : rien n'est signé.
     case unexpectedFactory(found: String, expected: String)
     /// Relue juste avant la vérification, la mise à jour n'est plus proposée vers cette version (la chaîne a changé de
@@ -87,7 +83,6 @@ enum UpdateError: Error, Equatable, LocalizedError {
         switch self {
         case .followsFleet: "This follows ChimpDAO's code and updates by itself. Nothing to sign."
         case .wasmMissing: "The new version isn't on the network yet. Nothing was signed."
-        case .wasmArchived: "The new version is asleep on the network and must be woken up by ChimpDAO first. Nothing was signed."
         case .unexpectedFactory: "This account takes its updates from an unknown source. For your safety, nothing was signed."
         case .notOffered: "This version of the app no longer offers this update. Update the app, or try again later. Nothing was signed."
         case .unverified: "The update was sent, but the account doesn't run the new version yet."
@@ -101,7 +96,7 @@ enum UpdateError: Error, Equatable, LocalizedError {
 protocol UpdateChainReading {
     /// Le code que le contrat fait tourner, lu **sur la chaîne**, jamais dans un cache.
     func executable(of address: String) async throws -> ContractExecutable
-    func wasmState(_ hash: String) async throws -> WasmState
+    func isInstalled(_ hash: String) async throws -> Bool
     /// La flotte du factory, lue sur la chaîne, jamais dans un cache.
     func fleet() async throws -> Fleet
 }
@@ -134,7 +129,7 @@ enum UpdateRun {
     }
 
     /// Avant le tap (`inspectUpdate` + les refus du début de `performUpdate`) : y a-t-il quelque chose à faire, et
-    /// peut-on le faire ? Une Pocket qui suit la flotte, ou une version absente ou archivée : refus, sans tap.
+    /// peut-on le faire ? Une Pocket qui suit la flotte, ou une version absente : refus, sans tap.
     ///
     /// Revue de sécurité H5-b : la cible vient de la dernière lecture de l'écran, peut-être ancienne. Le code du contrat
     /// et la flotte sont donc relus et jugés de nouveau contre le code livré (`published`) : la mise à jour doit toujours
@@ -147,11 +142,8 @@ enum UpdateRun {
         guard case .available(_, let to) = status, to == ContractUpdates.normHash(target.wasmHash) else {
             throw UpdateError.notOffered
         }
-        switch try await chain.wasmState(ContractUpdates.normHash(target.wasmHash)) {
-        case .live: return .needed
-        case .missing: throw UpdateError.wasmMissing(hash: ContractUpdates.normHash(target.wasmHash))
-        case .archived: throw UpdateError.wasmArchived(hash: ContractUpdates.normHash(target.wasmHash))
-        }
+        guard try await chain.isInstalled(to) else { throw UpdateError.wasmMissing(hash: to) }
+        return .needed
     }
 
     /// Le wallet d'une carte qui fait tourner la version peut encore devoir un `apply_upgrade_policy` (CLIENT-INTEGRATION
@@ -167,6 +159,8 @@ enum UpdateRun {
         do {
             guard try await chainHead().map(ContractUpdates.normHash) == ContractUpdates.normHash(target.wasmHash) else { return }
             try await apply()
+        } catch let error as FeeAccountError {
+            throw error // Sa phrase dit combien envoyer : sans ces XLM, « Check again » échouerait toujours.
         } catch {
             throw UpdateError.applyOwed(transactionHash: transactionHash)
         }
@@ -249,8 +243,8 @@ struct ContractUpdateClient: UpdateChainReading {
         return found
     }
 
-    func wasmState(_ hash: String) async throws -> WasmState {
-        try await FleetClient.wasmState(hash, reader: ledger)
+    func isInstalled(_ hash: String) async throws -> Bool {
+        try await FleetClient.isInstalled(hash, reader: ledger)
     }
 
     func fleet() async throws -> Fleet {

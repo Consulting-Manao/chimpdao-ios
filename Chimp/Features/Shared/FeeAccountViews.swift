@@ -196,7 +196,7 @@ struct FeeAccountSettingsView: View {
                 ChimpSettingsRow(title: "Receive XLM", value: String(localized: "From another wallet"), action: onReceive)
             }
             .padding(.top, ChimpSpacing.s)
-            if isReady {
+            if let state = funded, state.canPay, !FeeTopUp.isExpected(on: state.address) {
                 caption("Above \(FeeAccount.xlm(FeeAccount.keep)) XLM, the extra goes back to Main.")
             }
             // Comme « Erase everything on this phone » : rare et sans retour, en bas, en rouge. Seulement quand le compte

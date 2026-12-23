@@ -20,7 +20,8 @@ import stellarsdk
 /// Aucun code n'en est copié ; les seuils sont les nôtres.
 ///
 /// Ce qui est exposé : toute page de `chimpdao.xyz` à qui la personne présente sa passkey peut demander la même sortie
-/// PRF. Le solde reste donc petit par construction (`keep`), et rien d'autre que des frais n'en dépend.
+/// PRF. Le solde reste donc petit par construction (`keep`, plus les XLM demandés pour une transaction chère, `FeeTopUp`),
+/// et rien d'autre que des frais n'en dépend.
 nonisolated enum FeeKey {
     /// L'entrée PRF. La changer changerait tous les comptes de frais : elle est figée.
     static let prfInput = Data("chimpdao:fee:v1".utf8)
@@ -50,8 +51,12 @@ nonisolated enum FeeAccountError: Error, Equatable, LocalizedError {
     case needsPasskey
     /// La passkey n'a pas rendu de sortie PRF (gestionnaire de mots de passe qui ne la gère pas).
     case noPRF
-    /// La transaction coûterait plus que le plafond de frais.
-    case aboveCap(fee: Int64, cap: Int64)
+    /// La transaction coûterait plus que le plafond de frais (`FeeAccount.cap`). Deux codes expirés à la fois y mènent, comme
+    /// une mise à jour dont l'ancien et le nouveau le sont : un paiement en fait revenir un, elle ne paie plus que l'autre.
+    case aboveCap(fee: Int64)
+    /// La transaction déclare plus de frais que ce que le compte de frais peut payer : `add`, ce qu'il faut y envoyer.
+    /// `renews` : elle fait revenir du code ou des données expirés, dont elle paie le loyer.
+    case needsMore(String, fee: Int64, add: Int64, renews: Bool)
     /// Aucun Main n'est ouvert sur ce téléphone : personne pour qui payer.
     case noAccount
     /// Le compte de frais existe mais ne peut plus payer une transaction ordinaire (`FeeAccount.oneTransaction`).
@@ -102,8 +107,10 @@ nonisolated enum FeeAccountError: Error, Equatable, LocalizedError {
             "That's a contract address, like your Main. Closing needs a classic wallet address (G…)."
         case .onlyReserve(let address):
             "This fee account holds only the 1 XLM the network locks, which can't pay to move itself. Send 0.01 XLM to \(address), then try again."
-        case .aboveCap(let fee, let cap):
-            "This transaction would cost \(FeeAccount.xlm(fee)) XLM in fees, above the \(FeeAccount.xlm(cap)) XLM limit. Try again later."
+        case .aboveCap(let fee):
+            "This transaction would cost \(FeeAccount.xlm(fee)) XLM in fees, above the \(FeeAccount.xlm(FeeAccount.cap)) XLM limit. Make a small payment from your Main first, or try again later."
+        case .needsMore(let address, let fee, let add, let renews):
+            "\(renews ? "Something this needs has expired on Stellar, and renewing it" : "This") costs up to \(FeeAccount.wholeXLM(fee)) XLM in network fees, more than your fee account can pay. Send \(FeeAccount.wholeXLM(add)) XLM to \(address) from an exchange or another wallet, then try again."
         }
     }
 }
@@ -129,21 +136,18 @@ extension PreparingProblem {
 /// Le compte de frais déverrouillé : il est la source de chaque transaction envoyée et la seule signature d'enveloppe.
 nonisolated struct FeeAccount: Sendable {
     let keyPair: KeyPair
-    /// Le plafond de frais d'une transaction, en stroops. Sur mainnet, la plus chère relevée (une naissance) a coûté
-    /// 0,28 XLM ; restaurer un contrat archivé coûte davantage. Le testnet, plus encombré, a vu 6 XLM pour une naissance.
-    let cap: Int64
 
-    init(keyPair: KeyPair, network: StellarNetwork) {
-        self.keyPair = keyPair
-        cap = network == .mainnet ? 30_000_000 : 100_000_000
-    }
+    init(keyPair: KeyPair) { self.keyPair = keyPair }
 
-    init(seed: Data, network: StellarNetwork) throws {
-        self.init(keyPair: try FeeKey.keyPair(seed: seed), network: network)
-    }
+    init(seed: Data) throws { keyPair = try FeeKey.keyPair(seed: seed) }
 
     var address: String { keyPair.accountId }
 
+    /// Le plafond de frais d'une transaction, en stroops : au-delà, rien n'est signé. D'ordinaire elle en déclare 0,3 XLM au
+    /// plus (`oneTransaction`). Mais le code d'un Main ou du wallet d'une carte expire au bout de quelques mois, même s'il
+    /// sert, et la première transaction qui en a besoin en paie le retour, pour tout le monde : de 13 à 35 XLM sur mainnet,
+    /// d'après nos calculs. Ce sont les XLM de la personne : elle paie ce qu'il faut (décision du 2026-12-23).
+    static let cap: Int64 = 500_000_000
     /// Ce qu'on demande d'envoyer pour l'activer, et le solde au-dessus duquel l'excédent part vers le Main.
     static let activationXLM = 5
     static let keep: Int64 = 50_000_000
@@ -170,6 +174,8 @@ nonisolated struct FeeAccount: Sendable {
     static let openingBalance: Int64 = 2 * baseReserve
 
     static func xlm(_ stroops: Int64) -> String { "\(Decimal(stroops) / 10_000_000)" }
+    /// Des frais à payer, arrondis au-dessus : un montant à envoyer se tape sans décimales.
+    static func wholeXLM(_ stroops: Int64) -> Int64 { (stroops + 9_999_999) / 10_000_000 }
 
     /// Signe une copie de l'enveloppe, après avoir vérifié qu'elle part de ce compte et qu'elle ne coûte pas plus que le
     /// plafond. Une copie : le SDK ajoute chaque signature à la transaction qu'on lui donne, et celle de l'appelant reste
@@ -178,7 +184,7 @@ nonisolated struct FeeAccount: Sendable {
         guard transaction.sourceAccount.keyPair.accountId == address else {
             throw StellarError.invalidResponse("the transaction is not paid by this fee account")
         }
-        guard Int64(transaction.fee) <= cap else { throw FeeAccountError.aboveCap(fee: Int64(transaction.fee), cap: cap) }
+        guard Int64(transaction.fee) <= Self.cap else { throw FeeAccountError.aboveCap(fee: Int64(transaction.fee)) }
         let signed = try Transaction(envelopeXdr: transaction.encodedEnvelope())
         try signed.sign(keyPair: keyPair, network: network)
         return signed
@@ -203,10 +209,12 @@ nonisolated struct FeeAccountState: Equatable, Sendable {
     /// Ce qu'une recharge depuis le Main envoie : de quoi revenir à `keep`.
     var refill: Int64 { max(0, FeeAccount.keep - balance) }
 
-    /// L'excédent à renvoyer au Main, ou `nil` s'il n'y a rien à faire (trop peu, ou le compte vient de bouger).
+    /// L'excédent à renvoyer au Main, ou `nil` s'il n'y a rien à faire (trop peu, le compte vient de bouger, ou une
+    /// transaction attend ces XLM).
     func sweep(latestLedger: Int) -> Int64? {
         let excess = balance - FeeAccount.keep
-        guard excess >= FeeAccount.sweepAtLeast, latestLedger - lastModifiedLedger >= FeeAccount.quietLedgers else { return nil }
+        guard excess >= FeeAccount.sweepAtLeast, latestLedger - lastModifiedLedger >= FeeAccount.quietLedgers,
+              !FeeTopUp.isExpected(on: address) else { return nil }
         return excess
     }
 }
@@ -238,12 +246,12 @@ struct FeeAccounts {
     /// Le compte de frais que ce téléphone garde pour `main`, ouvert (`FeeKeyVault`) : attend le déverrouillage de l'app
     /// si elle est verrouillée ; `nil` s'il n'y en a pas ici.
     func known(for main: String) async throws -> FeeAccount? {
-        try await FeeKeyVault.shared.seed(for: main).map { try FeeAccount(seed: $0, network: config.network) }
+        try await FeeKeyVault.shared.seed(for: main).map { try FeeAccount(seed: $0) }
     }
 
     /// Déjà ouvert dans cette session, sans rien attendre ni demander.
     func opened(for main: String) -> FeeAccount? {
-        FeeKeyVault.shared.seeds[main].flatMap { try? FeeAccount(seed: $0, network: config.network) }
+        FeeKeyVault.shared.seeds[main].flatMap { try? FeeAccount(seed: $0) }
     }
 
     /// Le compte de frais de `main`, déverrouillé. La première fois sur ce téléphone, la personne présente une des
@@ -278,7 +286,7 @@ struct FeeAccounts {
         guard let prf else { throw FeeAccountError.noPRF }
         let seed = FeeKey.seed(prf: prf)
         try FeeKeyVault.shared.save(seed: seed, credential: credential, for: main)
-        return try FeeAccount(seed: seed, network: config.network)
+        return try FeeAccount(seed: seed)
     }
 
     /// La sortie PRF de cette passkey-là : celle de sa création, sinon demandée à elle (Face ID). Certains authentificateurs
@@ -296,7 +304,7 @@ struct FeeAccounts {
     /// Le compte de frais d'une sortie PRF, sans le garder.
     func derive(prf: Data?) throws -> FeeAccount {
         guard let prf else { throw FeeAccountError.noPRF }
-        return try FeeAccount(seed: FeeKey.seed(prf: prf), network: config.network)
+        return try FeeAccount(seed: FeeKey.seed(prf: prf))
     }
 
     static func live(_ config: ChimpNetworkConfig) -> FeeAccounts {
@@ -355,6 +363,22 @@ extension SorobanClient {
         return try Account(accountId: fee.address, sequenceNumber: state.sequence)
     }
 
+    /// L'enveloppe signée par le compte de frais, s'il a de quoi la payer : le réseau exige les frais **déclarés**, et le
+    /// refuserait sans dire ce qui manque. Sinon rien ne part, et l'erreur dit combien envoyer : de quoi la payer et revenir à
+    /// `keep`, ce qui laisse 4 XLM de marge si le prix du réseau monte d'ici là.
+    func signed(_ transaction: Transaction, paidBy fee: FeeAccount) async throws -> Transaction {
+        let signed = try fee.sign(transaction, network: network)
+        guard let state = try await feeAccountState(fee.address) else { throw FeeAccountError.notFunded(fee.address) }
+        let declared = Int64(transaction.fee)
+        guard declared > state.spendable else { return signed }
+        FeeTopUp.expect(on: fee.address)
+        var renews = false
+        if case .sorobanTransactionData(let data) = transaction.transactionXDR.ext, case .resourceExt(let ext) = data.ext {
+            renews = !ext.archivedSorobanEntries.isEmpty
+        }
+        throw FeeAccountError.needsMore(fee.address, fee: declared, add: declared + FeeAccount.keep - state.balance, renews: renews)
+    }
+
     /// Renvoie au Main ce qui dépasse `keep`, si le compte est resté calme assez longtemps et qu'aucune transaction de
     /// l'app ne l'utilise. Rend le hash, ou `nil`.
     func sweep(_ fee: FeeAccount, to main: String) async throws -> String? {
@@ -396,16 +420,34 @@ extension SorobanClient {
     }
 
     /// `transfer` d'XLM du compte de frais vers le Main, par le SAC natif : le compte de frais est la source, donc son
-    /// autorisation est celle de la source (aucune entrée à signer à part).
-    func moveToMain(_ fee: FeeAccount, units: Int64, main: String) async throws -> String {
+    /// autorisation est celle de la source (aucune entrée à signer à part). `nil` s'il coûtait plus que le moins qu'il rend :
+    /// au-delà de 4 XLM de frais, le virement ne passerait même plus, et chaque rafraîchissement en brûlerait.
+    func moveToMain(_ fee: FeeAccount, units: Int64, main: String) async throws -> String? {
         let xlm = try SACClient.contractID(for: Asset(type: AssetType.ASSET_TYPE_NATIVE)!, network: network)
         guard let state = try await feeAccountState(fee.address) else { throw FeeAccountError.notFunded(fee.address) }
         let transaction = try contractCall(
             source: try Account(accountId: fee.address, sequenceNumber: state.sequence), contract: xlm, function: "transfer",
             arguments: try SACClient.transferArguments(from: fee.address, to: main, units: UInt64(units))
         )
-        return try await prepareAndSubmit(transaction, fee: fee)
+        try assemble(transaction, with: try await simulate(transaction))
+        guard Int64(transaction.fee) <= FeeAccount.sweepAtLeast else { return nil }
+        return try await submitAndWait(try fee.sign(transaction, network: network))
     }
+}
+
+/// Les XLM que l'app vient de demander pour un compte de frais (`needsMore`) y restent : renvoyés au Main, ils manqueraient à
+/// la transaction qui les attend, et un Main dont le code a expiré ne les rendrait qu'une fois ce code payé. Gardé sur le
+/// téléphone, un mois : la personne quitte l'app pour les acheter.
+nonisolated enum FeeTopUp {
+    static func expect(on address: String) {
+        UserDefaults.standard.set(Date.now.addingTimeInterval(30 * 24 * 3600), forKey: key(address))
+    }
+
+    static func isExpected(on address: String) -> Bool {
+        (UserDefaults.standard.object(forKey: key(address)) as? Date).map { $0 > .now } ?? false
+    }
+
+    private static func key(_ address: String) -> String { "feeTopUp.\(address)" }
 }
 
 /// Un renvoi et une transaction de l'app partagent le numéro de séquence du compte de frais : ils ne se croisent pas.

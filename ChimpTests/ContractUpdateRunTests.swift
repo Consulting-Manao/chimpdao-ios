@@ -16,17 +16,17 @@ struct ContractUpdateRunTests {
     let target = UpdateTarget(kind: .account, address: account, wasmHash: head)
     let published = PublishedCode(head: head, history: [old, head])
 
-    /// Une chaîne scriptée : les codes lus, dans l'ordre (le dernier se répète), l'état du code de la version et la tête
+    /// Une chaîne scriptée : les codes lus, dans l'ordre (le dernier se répète), si le code de la version y est, et la tête
     /// de compte que nomme sa flotte.
     final class FakeChain: UpdateChainReading {
         var executables: [Result<ContractExecutable, Error>]
-        var wasm: WasmState
+        var installed: Bool
         var accountHead: String?
         private(set) var reads = 0
 
-        init(_ executables: [Result<ContractExecutable, Error>], wasm: WasmState = .live, accountHead: String? = ContractUpdateRunTests.head) {
+        init(_ executables: [Result<ContractExecutable, Error>], installed: Bool = true, accountHead: String? = ContractUpdateRunTests.head) {
             self.executables = executables
-            self.wasm = wasm
+            self.installed = installed
             self.accountHead = accountHead
         }
 
@@ -35,7 +35,7 @@ struct ContractUpdateRunTests {
             return try executables[min(reads, executables.count - 1)].get()
         }
 
-        func wasmState(_ hash: String) async throws -> WasmState { wasm }
+        func isInstalled(_ hash: String) async throws -> Bool { installed }
 
         func fleet() async throws -> Fleet {
             Fleet(
@@ -50,15 +50,14 @@ struct ContractUpdateRunTests {
     /// Revue de sécurité H5-b : la cible vient de la dernière lecture de l'écran. Juste avant la vérification, le contrat
     /// et la flotte sont relus et jugés de nouveau contre le code livré : une chaîne qui a changé de tête, un contrat passé
     /// sur un code jamais publié, ou une cible qui n'est pas la tête livrée, et rien n'est signé.
-    @Test("Avant le tap : déjà sur la version, rien à signer ; plus ancienne, à faire ; suit la flotte, code de la version absent ou archivé, chaîne qui a changé de tête, code jamais publié ou cible qui n'est pas la tête livrée : refus (sinon échec ou mauvaise signature après le tap)")
+    @Test("Avant le tap : déjà sur la version, rien à signer ; plus ancienne, à faire ; suit la flotte, code de la version absent, chaîne qui a changé de tête, code jamais publié ou cible qui n'est pas la tête livrée : refus (sinon échec ou mauvaise signature après le tap)")
     func preflight() async throws {
         let stranger = String(repeating: "99", count: 32)
         let rows: [(String, UpdateTarget, FakeChain, Result<UpdateRun.Preflight, UpdateError>)] = [
             ("déjà sur la version", target, FakeChain([.success(.wasm(hash: Self.head.uppercased()))]), .success(.current)),
-            ("version plus ancienne, code vivant", target, FakeChain([.success(.wasm(hash: Self.old))]), .success(.needed)),
+            ("version plus ancienne", target, FakeChain([.success(.wasm(hash: Self.old))]), .success(.needed)),
             ("suit la flotte : pas de code à lui", target, FakeChain([.success(.fleet(owner: Self.factory, tag: "pocket"))]), .failure(.followsFleet)),
-            ("code absent", target, FakeChain([.success(.wasm(hash: Self.old))], wasm: .missing), .failure(.wasmMissing(hash: Self.head))),
-            ("code archivé", target, FakeChain([.success(.wasm(hash: Self.old))], wasm: .archived), .failure(.wasmArchived(hash: Self.head))),
+            ("code absent", target, FakeChain([.success(.wasm(hash: Self.old))], installed: false), .failure(.wasmMissing(hash: Self.head))),
             ("la chaîne nomme une autre tête", target, FakeChain([.success(.wasm(hash: Self.old))], accountHead: stranger), .failure(.notOffered)),
             ("la chaîne ne nomme aucune tête", target, FakeChain([.success(.wasm(hash: Self.old))], accountHead: nil), .failure(.notOffered)),
             ("contrat passé sur un code jamais publié", target, FakeChain([.success(.wasm(hash: stranger))]), .failure(.notOffered)),
@@ -112,13 +111,17 @@ struct ContractUpdateRunTests {
         #expect(!UpdateRun.isAmbiguous(StellarError.transactionFailed(hash: "x", detail: "no")))
     }
 
-    @Test("Wallet d'une carte mis à jour, l'apply qu'il pouvait devoir refusé : la mise à jour reste faite et l'erreur le dit ; « Check again » le refait ; un compte ou un choix n'en paie pas ; payé seulement tant que la chaîne nomme la version que la carte vient d'accepter")
+    @Test("Wallet d'une carte mis à jour, l'apply qu'il pouvait devoir refusé : la mise à jour reste faite et l'erreur le dit, ou combien il manque au compte de frais ; « Check again » le refait ; un compte ou un choix n'en paie pas ; payé seulement tant que la chaîne nomme la version que la carte vient d'accepter")
     func pocketApplyOwed() async throws {
         let pocket = UpdateTarget(kind: .pocket, address: Self.pocket, wasmHash: Self.head)
         let outcome = try await UpdateRun.sendAndConfirm(pocket, chain: FakeChain([.success(.wasm(hash: Self.head))]), send: { "abc" }, sleep: { _ in })
         #expect(outcome == .updated(transactionHash: "abc"))
         await #expect(throws: UpdateError.applyOwed(transactionHash: "abc")) {
             try await UpdateRun.applyOwed(pocket, transactionHash: "abc", chainHead: { Self.head }) { throw StellarError.rpc("timeout") }
+        }
+        let short = FeeAccountError.needsMore("G", fee: 160_000_000, add: 160_000_000, renews: true)
+        await #expect(throws: short) {
+            try await UpdateRun.applyOwed(pocket, transactionHash: "abc", chainHead: { Self.head }) { throw short }
         }
         var applied = 0
         try await UpdateRun.applyOwed(pocket, transactionHash: nil, chainHead: { Self.head.uppercased() }) { applied += 1 }

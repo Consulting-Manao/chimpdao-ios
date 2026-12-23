@@ -6,8 +6,8 @@ struct CreationProblem: Equatable {
     enum Kind: Equatable {
         /// Stellar injoignable : on peut réessayer, rien n'est perdu.
         case network
-        /// Le compte de frais n'a pas pu payer (vide, trop cher) : les détails disent quoi faire.
-        case feeAccount
+        /// Le compte de frais n'a pas pu payer (vide, trop cher) : sa phrase, qui dit quoi faire.
+        case feeAccount(String)
         /// Envoyé mais pas encore confirmé : vérifier à nouveau, **jamais** renvoyer à l'aveugle.
         case notConfirmed
         /// La signature `set_owner` de la carte a expiré : un nouveau tap est nécessaire.
@@ -33,8 +33,8 @@ struct CreationProblem: Equatable {
             return .init(kind: .signatureExpired, technicalDetails: details)
         case AccountCreationError.notConfirmedOnChain, StellarError.notConfirmed, StellarError.sendUnanswered:
             return .init(kind: .notConfirmed, technicalDetails: details)
-        case is FeeAccountError:
-            return .init(kind: .feeAccount, technicalDetails: details)
+        case let error as FeeAccountError:
+            return .init(kind: .feeAccount(error.localizedDescription), technicalDetails: details)
         case is CardPossession.PossessionError, StellarError.signatureRejected:
             return .init(kind: .cardCheckFailed, technicalDetails: details)
         case StellarError.rpc, is URLError:

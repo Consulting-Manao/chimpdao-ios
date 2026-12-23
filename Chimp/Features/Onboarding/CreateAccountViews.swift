@@ -225,7 +225,7 @@ struct CreatingAccountView: View {
     static func message(for kind: CreationProblem.Kind) -> LocalizedStringKey {
         switch kind {
         case .network: "I couldn't reach Stellar. Check your connection and try again: I'll pick up where I stopped."
-        case .feeAccount: "Your fee account couldn't pay for this. The details below say why."
+        case .feeAccount(let message): "\(message)"
         case .notConfirmed: "It was sent, but Stellar hasn't confirmed it yet. Check again in a moment. Don't worry, nothing is sent twice."
         case .signatureExpired: "The card's signature is too old now. Tap your card once more to finish."
         case .cardCheckFailed: "The card's signature didn't check out. Tap the same card again."

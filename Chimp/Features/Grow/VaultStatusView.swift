@@ -67,7 +67,10 @@ struct VaultStatusView: View {
     /// « The network said no. Your 50 XLM is still in Main, safe and sound. Probably a hiccup. » Retirer : la position.
     private var nothingMovedText: LocalizedStringKey {
         // Le réseau n'a rien vu : la raison, dessous, dit pourquoi.
-        if model.failureReason == .notSaved { return "Nothing left your phone, so nothing moved." }
+        switch model.failureReason {
+        case .notSaved, .feeAccount: return "Nothing left your phone, so nothing moved."
+        default: break
+        }
         guard let summary = model.summary else { return "The network said no. Nothing moved. Probably a hiccup." }
         if summary.action == .deposit {
             return "The network said no. Your \(summary.asset.formattedWithCode(summary.amount, locale: locale)) is still in \(summary.drawerShortTitle), safe and sound. Probably a hiccup."

@@ -41,7 +41,7 @@ struct FeeKeyVectorTests {
     /// frais gonflés videraient le compte de la personne) ; il ne dépense pas des frais pour rendre une poussière.
     @Test("Le compte de frais refuse une autre source et des frais au-dessus du plafond, et ne rend au Main qu'un excédent qui vaut une transaction")
     func feeAccountSignsOnlyItsOwnUnderTheCap() throws {
-        let fee = FeeAccount(keyPair: try FeeKey.keyPair(seed: FeeKey.seed(prf: Data(count: 32))), network: .mainnet)
+        let fee = try FeeAccount(seed: FeeKey.seed(prf: Data(count: 32)))
         func transaction(source: String, fee stroops: UInt32) throws -> Transaction {
             try Transaction(
                 sourceAccount: try Account(accountId: source, sequenceNumber: 0),
@@ -49,9 +49,9 @@ struct FeeKeyVectorTests {
                 memo: Memo.none, maxOperationFee: stroops
             )
         }
-        _ = try fee.sign(try transaction(source: fee.address, fee: UInt32(fee.cap)), network: .public)
-        #expect(throws: FeeAccountError.aboveCap(fee: fee.cap + 1, cap: fee.cap)) {
-            try fee.sign(try transaction(source: fee.address, fee: UInt32(fee.cap + 1)), network: .public)
+        _ = try fee.sign(try transaction(source: fee.address, fee: UInt32(FeeAccount.cap)), network: .public)
+        #expect(throws: FeeAccountError.aboveCap(fee: FeeAccount.cap + 1)) {
+            try fee.sign(try transaction(source: fee.address, fee: UInt32(FeeAccount.cap + 1)), network: .public)
         }
         #expect(throws: StellarError.self) {
             try fee.sign(try transaction(source: ChimpNetworkConfig.mainnet.legacyDeployer, fee: 100), network: .public)

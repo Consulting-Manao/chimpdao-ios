@@ -13,7 +13,7 @@ struct UpdateProblem: Equatable, PreparingProblem {
         case network
         /// Un paiement signé attend encore son issue : rien d'autre ne se signe tant qu'il n'est pas tranché.
         case pendingPayment
-        /// Refus avant tout tap (`UpdateError`) : suit la flotte, version absente ou archivée, factory inconnu.
+        /// Refus avant tout tap (`UpdateError`) : suit la flotte, version absente, factory inconnu.
         case refused(UpdateError)
         /// La passkey n'a pas approuvé : la phrase à montrer.
         case passkey(String)
@@ -312,7 +312,7 @@ final class UpdateFlowModel {
         case let error as UpdateError: error.localizedDescription
         case StellarError.notConfirmed, StellarError.sendUnanswered:
             String(localized: "Stellar didn't answer in time. It may still go through.")
-        default: String(localized: "The update didn't go through. Nothing changed.")
+        default: FeeAccountError.wording(error) ?? String(localized: "The update didn't go through. Nothing changed.")
         }
     }
 

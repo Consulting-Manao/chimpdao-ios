@@ -2,12 +2,12 @@ import Foundation
 import stellarsdk
 
 /// Mises à jour du code des contrats, partie **lecture de la chaîne** : portage fidèle de
-/// `fleet.ts` du terminal (lectures seulement ; `restoreWasm` viendra avec la mise à jour elle-même).
+/// `fleet.ts` du terminal (lectures seulement : un code expiré revient avec la transaction qui en a besoin).
 /// Ici on lit, jamais on ne décide : `ContractUpdates` juge.
 ///
 /// - `FleetClient.readFleet` : la vue `fleet()` du factory, jamais une source de hash à signer.
 /// - `FleetClient.readExecutables` : le code de plusieurs contrats en **un** `getLedgerEntries`, sans simulation.
-/// - `FleetClient.wasmState` : le code d'une version est-il installé et vivant ?
+/// - `FleetClient.isInstalled` : le code d'une version est-il installé ?
 
 /// La vue `fleet()` du factory, décodée. Forme exacte (historique du plus ancien au plus récent, tête en dernier) :
 /// `Fleet { epoch: u32, pocket: Option<BytesN<32>>, account: Option<BytesN<32>>, pocket_history: Vec<BytesN<32>>,
@@ -35,16 +35,8 @@ protocol FleetReading {
 
 /// Les entrées du ledger dont ces lectures ont besoin (`LedgerReader`), derrière un protocole pour les tests.
 protocol LedgerEntryReading {
-    func latestLedger() async throws -> UInt32
-    /// Les entrées présentes, clé en base64 telle que rendue par le RPC. Une entrée archivée y est, avec un TTL de 0.
-    func entries(_ base64Keys: [String]) async throws -> [(key: String, data: LedgerEntryDataXDR?, liveUntil: UInt32?)]
-}
-
-/// Le code d'une version sur le ledger. `archived` se restaure (par n'importe qui) ; `missing`, non.
-enum WasmState: Equatable, Sendable {
-    case live
-    case archived
-    case missing
+    /// Les entrées présentes, clé en base64 telle que rendue par le RPC. Une entrée expirée y est, avec un TTL de 0.
+    func entries(_ base64Keys: [String]) async throws -> [(key: String, data: LedgerEntryDataXDR?)]
 }
 
 enum FleetClient {
@@ -149,16 +141,10 @@ enum FleetClient {
         return out
     }
 
-    /// Le code de cette version est-il installé et vivant (`wasmState`) ? Demandé avant toute mise à jour : un code absent
-    /// ferait échouer la mise à jour **après** le tap ; un code archivé aussi, sa restauration dépassant le plafond de
-    /// frais. Le RPC rend une entrée archivée avec un TTL de 0 (testnet, 2026-12-22 : trois codes à 0, une fois
-    /// restaurés, ont retrouvé un ledger d'expiration).
-    static func wasmState(_ hash: String, reader: LedgerEntryReading) async throws -> WasmState {
-        let encoded = try codeKey(hash).base64Key
-        let latest = try await reader.latestLedger()
-        guard let entry = try await reader.entries([encoded]).first else { return .missing }
-        if let until = entry.liveUntil, until < latest { return .archived }
-        return .live
+    /// Le code de cette version est-il installé ? Demandé avant toute mise à jour : un code absent la ferait échouer **après**
+    /// le tap. Un code expiré l'est encore (le RPC rend son entrée, avec un TTL de 0) : la mise à jour le fait revenir.
+    static func isInstalled(_ hash: String, reader: LedgerEntryReading) async throws -> Bool {
+        try await !reader.entries([try codeKey(hash).base64Key]).isEmpty
     }
 }
 
@@ -185,11 +171,7 @@ extension ChainFleetReader {
 struct SorobanLedgerEntryReader: LedgerEntryReading {
     let client: SorobanClient
 
-    func latestLedger() async throws -> UInt32 { try await client.latestLedger() }
-
-    func entries(_ base64Keys: [String]) async throws -> [(key: String, data: LedgerEntryDataXDR?, liveUntil: UInt32?)] {
-        try await client.ledgerEntries(base64Keys).map { entry in
-            (key: entry.key, data: entry.valueXdr, liveUntil: entry.liveUntilLedgerSeq.map { UInt32(clamping: $0) })
-        }
+    func entries(_ base64Keys: [String]) async throws -> [(key: String, data: LedgerEntryDataXDR?)] {
+        try await client.ledgerEntries(base64Keys).map { (key: $0.key, data: $0.valueXdr) }
     }
 }

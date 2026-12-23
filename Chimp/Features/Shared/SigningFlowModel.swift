@@ -713,8 +713,8 @@ enum SigningStep: Equatable {
 enum SendFailureReason: Equatable {
     /// Stellar injoignable (réseau, RPC).
     case network
-    /// Le compte de frais n'a pas pu payer (vide, trop cher, pas de passkey).
-    case feeAccount
+    /// Le compte de frais n'a pas pu payer (vide, trop cher, pas de passkey) : sa phrase, qui dit quoi faire.
+    case feeAccount(String)
     /// Aucun `recovery_id` accepté : la signature de la carte ne correspond pas.
     case signatureRejected
     /// Refus de Stellar (simulation, envoi ou transaction échouée).
@@ -725,7 +725,7 @@ enum SendFailureReason: Equatable {
     init?(_ error: Error) {
         let underlying = (error as? PaymentFailure)?.underlying ?? error
         switch underlying {
-        case is FeeAccountError: self = .feeAccount
+        case let error as FeeAccountError: self = .feeAccount(error.localizedDescription)
         case StellarError.signatureRejected: self = .signatureRejected
         case StellarError.rpc, StellarError.sendUnanswered, is URLError: self = .network
         case StellarError.notConfirmed: return nil
