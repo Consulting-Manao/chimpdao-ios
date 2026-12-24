@@ -51,8 +51,8 @@ nonisolated enum FeeAccountError: Error, Equatable, LocalizedError {
     case needsPasskey
     /// La passkey n'a pas rendu de sortie PRF (gestionnaire de mots de passe qui ne la gère pas).
     case noPRF
-    /// La transaction coûterait plus que le plafond de frais (`FeeAccount.cap`). Deux codes expirés à la fois y mènent, comme
-    /// une mise à jour dont l'ancien et le nouveau le sont : un paiement en fait revenir un, elle ne paie plus que l'autre.
+    /// La transaction coûterait plus que le plafond de frais (`FeeAccount.cap`). Plusieurs codes expirés à la fois peuvent y
+    /// mener, comme une mise à jour dont l'ancien et le nouveau le sont : un paiement fait revenir l'ancien, elle paie le reste.
     case aboveCap(fee: Int64)
     /// La transaction déclare plus de frais que ce que le compte de frais peut payer : `add`, ce qu'il faut y envoyer.
     /// `renews` : elle fait revenir du code ou des données expirés, dont elle paie le loyer.
@@ -145,8 +145,10 @@ nonisolated struct FeeAccount: Sendable {
 
     /// Le plafond de frais d'une transaction, en stroops : au-delà, rien n'est signé. D'ordinaire elle en déclare 0,3 XLM au
     /// plus (`oneTransaction`). Mais le code d'un Main ou du wallet d'une carte expire au bout de quelques mois, même s'il
-    /// sert, et la première transaction qui en a besoin en paie le retour, pour tout le monde : de 13 à 35 XLM sur mainnet,
-    /// d'après nos calculs. Ce sont les XLM de la personne : elle paie ce qu'il faut (décision du 2026-12-23).
+    /// sert, et la première transaction qui en a besoin en paie le retour, pour tout le monde. Aux prix de mainnet du
+    /// 2026-12-24, elle déclare 28 XLM pour un Main, 13 pour une carte, 43 pour une mise à jour depuis le premier code ; ces
+    /// prix montent dès que le réseau stocke 20 % de plus. Ce sont les XLM de la personne : elle paie ce qu'il faut (décision
+    /// du 2026-12-23).
     static let cap: Int64 = 500_000_000
     /// Ce qu'on demande d'envoyer pour l'activer, et le solde au-dessus duquel l'excédent part vers le Main.
     static let activationXLM = 5
