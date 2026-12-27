@@ -230,8 +230,14 @@ struct PreparedUpdate {
 struct ContractUpdateClient: UpdateChainReading {
     let client: SorobanClient
     let config: ChimpNetworkConfig
+    private let reader: any ContractReading
 
-    private var reader: SimulationReader { SimulationReader(client: client) }
+    init(client: SorobanClient, config: ChimpNetworkConfig, reader: (any ContractReading)? = nil) {
+        self.client = client
+        self.config = config
+        self.reader = reader ?? SimulationReader(client: client)
+    }
+
     private var ledger: SorobanLedgerEntryReader { SorobanLedgerEntryReader(client: client) }
 
     // MARK: Lectures
@@ -333,6 +339,7 @@ struct ContractUpdateClient: UpdateChainReading {
     /// jour paie de même l'apply qu'il peut encore devoir (`UpdateRun.applyOwed`).
     func check(_ target: UpdateTarget, fee: FeeAccount) async throws -> UpdateRun.Preflight {
         if let managed = target.managed {
+            _ = try await trustedFactory(target)
             guard try await upgradePolicy(target.address) == managed else { return .needed }
             if try await !follows(target.address, managed: managed) { try await applyUpgradePolicy(target.address, fee: fee) }
             return .current
@@ -350,20 +357,27 @@ struct ContractUpdateClient: UpdateChainReading {
         return preflight
     }
 
+    /// Le factory du compte (`nil` : aucun, ou un wallet de carte), refusé s'il n'est pas celui de `Config/`. `update()`,
+    /// un changement de politique et son apply installent le code que ce factory désigne, et un signataire retiré depuis a
+    /// pu en laisser un autre.
+    private func trustedFactory(_ target: UpdateTarget) async throws -> String? {
+        guard target.kind == .account, let factory = try await accountFactory(target.address) else { return nil }
+        guard factory == config.contracts.factory else {
+            throw UpdateError.unexpectedFactory(found: factory, expected: config.contracts.factory)
+        }
+        return factory
+    }
+
     /// La route, lue sur la chaîne et jamais retenue (`updateAccountCode`, `upgradePurse`).
     func route(for target: UpdateTarget) async throws -> PreparedUpdate.Route {
+        let factory = try await trustedFactory(target)
         if let managed = target.managed { return .setPolicy(managed: managed) }
         switch target.kind {
         case .pocket:
             return .pocketUpgrade
         case .account:
             guard try await accountVersion(target.address) >= 2 else { return .accountHop }
-            guard let factory = try await accountFactory(target.address) else { return .accountSetFactoryThenUpdate }
-            // Seul point de confiance de `update()` : le factory vient de `Config/`, jamais du compte ni du réseau.
-            guard factory == config.contracts.factory else {
-                throw UpdateError.unexpectedFactory(found: factory, expected: config.contracts.factory)
-            }
-            return .accountUpdate
+            return factory == nil ? .accountSetFactoryThenUpdate : .accountUpdate
         }
     }
 

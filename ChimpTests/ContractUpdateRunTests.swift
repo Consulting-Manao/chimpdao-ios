@@ -171,6 +171,32 @@ struct ContractUpdateRunTests {
         #expect(pocket.root == ContractCall(contract: Self.pocket, function: "upgrade", arguments: [.bytes(Data(hex: Self.head)!)]))
     }
 
+    /// `update()` et un changement de politique installent le code que désigne le factory du compte. Un signataire volé,
+    /// retiré depuis, a pu en laisser un autre.
+    @Test("Compte qui suit un autre factory que celui de Config/ : ni mise à jour ni changement de politique ne se signe, et l'app ne paie pas l'apply")
+    func foreignFactory() async throws {
+        struct FakeAccount: ContractReading {
+            let factory: String
+            func readValue(contract: String, function: String, arguments: [SCValXDR]) async throws -> SCValXDR {
+                function == "version" ? .u32(2) : try ContractArgument.address(factory)
+            }
+        }
+        let config = ChimpNetworkConfig.testnet
+        func updates(factory: String) -> ContractUpdateClient {
+            ContractUpdateClient(client: SorobanClient(config: config), config: config, reader: FakeAccount(factory: factory))
+        }
+        func target(managed: Bool?) -> UpdateTarget {
+            UpdateTarget(kind: .account, address: Self.account, wasmHash: Self.head, managed: managed)
+        }
+        for managed in [nil, true, false] {
+            await #expect(throws: UpdateError.self) { try await updates(factory: Self.pocket).route(for: target(managed: managed)) }
+        }
+        let fee = try FeeAccount(seed: Data(repeating: 7, count: 32))
+        await #expect(throws: UpdateError.self) { try await updates(factory: Self.pocket).check(target(managed: true), fee: fee) }
+        #expect(try await updates(factory: Self.factory).route(for: target(managed: nil)) == .accountUpdate)
+        #expect(try await updates(factory: Self.factory).route(for: target(managed: true)) == .setPolicy(managed: true))
+    }
+
     @Test("La forme d'une carte ne réclame que ses propres contrats, par adresse ET fonction")
     func lifecycleShape() {
         let shape = CardLifecycleShape(pocket: Self.pocket, account: Self.account)
